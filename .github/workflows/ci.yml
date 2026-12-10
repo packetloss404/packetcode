@@ -169,7 +169,8 @@ jobs:
             -ldflags "-s -w -X main.version=ci -X main.commit=${GITHUB_SHA::7}" \
             -o "dist/packetcode-${GOOS}-${GOARCH}${ext}" \
             ./cmd/packetcode
-          sha256sum "dist/packetcode-${GOOS}-${GOARCH}${ext}" > "dist/packetcode-${GOOS}-${GOARCH}${ext}.sha256"
+          cd dist
+          sha256sum "packetcode-${GOOS}-${GOARCH}${ext}" > "packetcode-${GOOS}-${GOARCH}${ext}.sha256"
       - name: Retain Apple silicon rebuild
         if: matrix.goos == 'darwin' && matrix.goarch == 'arm64'
         uses: actions/upload-artifact@v4
