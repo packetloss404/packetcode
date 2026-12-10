@@ -213,7 +213,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	for _, m := range parsed.Models {
 		// Enrich each model with /api/show (context length + tool capability).
 		// Best-effort: if it fails, fall back to the static name allow-list and
-		// an unknown (0) context window.
+		// the configured context window (or 0 when auto-sizing is unknown).
 		meta, ok := p.fetchMeta(ctx, m.Name)
 		supportsTools := meta.supportsTools
 		if !ok {
@@ -222,7 +222,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		out = append(out, provider.Model{
 			ID:            m.Name,
 			DisplayName:   m.Name,
-			ContextWindow: meta.contextLength,
+			ContextWindow: p.ContextWindow(m.Name),
 			SupportsTools: supportsTools,
 		})
 	}
@@ -412,10 +412,7 @@ func estimateTokens(msgs []chatMessage, tools []chatTool) int {
 // model's own trained context length modelMax — asking for more than the model
 // supports wastes memory and Ollama clamps it anyway.
 func numCtxFor(msgs []chatMessage, tools []chatTool, modelMax int) int {
-	limit := ollamaMaxNumCtx
-	if modelMax > 0 && modelMax < limit {
-		limit = modelMax
-	}
+	limit := effectiveContextLimit(modelMax, 0)
 	need := estimateTokens(msgs, tools) + ollamaReplyHeadroom
 	for _, bucket := range numCtxBuckets {
 		if bucket >= limit {
@@ -424,6 +421,20 @@ func numCtxFor(msgs []chatMessage, tools []chatTool, modelMax int) int {
 		if need <= bucket {
 			return bucket
 		}
+	}
+	return limit
+}
+
+// effectiveContextLimit is the largest context this provider can request.
+// Explicit configuration may exceed the automatic sizing ceiling, but neither
+// mode may exceed the model's trained maximum when it is known.
+func effectiveContextLimit(modelMax, configured int) int {
+	limit := ollamaMaxNumCtx
+	if configured > 0 {
+		limit = configured
+	}
+	if modelMax > 0 && modelMax < limit {
+		limit = modelMax
 	}
 	return limit
 }
@@ -526,10 +537,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 	// otherwise auto-size to the prompt.
 	numCtx := numCtxFor(msgs, tools, modelMax)
 	if p.opts.NumCtx > 0 {
-		numCtx = p.opts.NumCtx
-		if modelMax > 0 && numCtx > modelMax {
-			numCtx = modelMax
-		}
+		numCtx = effectiveContextLimit(modelMax, p.opts.NumCtx)
 	}
 	keepAlive := defaultKeepAlive
 	if p.opts.KeepAlive != "" {
@@ -721,11 +729,17 @@ func (p *Provider) parseOllamaStream(ctx, sctx context.Context, guard *provider.
 // Pricing — local inference is free.
 func (p *Provider) Pricing(modelID string) (float64, float64) { return 0, 0 }
 
-// ContextWindow returns the model's trained context length, read from
-// /api/show and cached by ListModels/ChatCompletion. Returns 0 (unknown) if the
-// model hasn't been queried yet, so the UI can hide the bar or show a dash.
+// ContextWindow returns the effective budget for the context meter and
+// automatic compaction: configured num_ctx, or the automatic sizing ceiling,
+// capped to the model's cached trained maximum. Automatic sizing can grow to
+// this ceiling; reporting its current bucket would compact prematurely.
+// Without model metadata, an explicit num_ctx is usable; auto remains unknown.
 func (p *Provider) ContextWindow(modelID string) int {
-	return p.cachedContextLength(modelID)
+	modelMax := p.cachedContextLength(modelID)
+	if modelMax <= 0 && p.opts.NumCtx <= 0 {
+		return 0
+	}
+	return effectiveContextLimit(modelMax, p.opts.NumCtx)
 }
 
 // SupportsTools reports whether the model advertises the "tools" capability via

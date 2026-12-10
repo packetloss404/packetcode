@@ -274,6 +274,13 @@ default_model = "qwen2.5-coder:14b"
 
 A stock local Ollama needs zero configuration — packetcode auto-sizes the context window to each prompt (capped to the model's real maximum, read from `/api/show`), keeps the model loaded for 30 minutes to avoid reload latency, and detects per-model tool support automatically. The tuning keys above are only for overriding those defaults.
 
+The context meter, model catalog, and automatic compaction use the configured
+`num_ctx`, capped to the model's supported maximum. With automatic sizing, they
+use the largest window PacketCode can grow to (up to 131,072 tokens), rather
+than each request's smaller allocation or the model's larger advertised limit.
+For example, `num_ctx = 65536` on a 262,144-token model reports a 65,536-token
+window and uses that window when deciding when to compact.
+
 `host` is only used for Ollama. If omitted, packetcode defaults to `http://localhost:11434`. A bare host like `ollama.internal` is normalized to `http://ollama.internal:11434`. You can also set `PACKETCODE_OLLAMA_HOST` to override the saved host for one machine.
 
 ## Custom OpenAI-Compatible Providers

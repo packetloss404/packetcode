@@ -5,6 +5,10 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+- Ollama's context meter, model catalog, and automatic compaction use the
+  configured `num_ctx` limit, capped to the model's supported maximum. Automatic
+  sizing reports its 128K ceiling instead of a larger advertised model window.
+
 - Successful releases automatically regenerate website screenshots from the
   verified published executable using an isolated local demo provider. The
   workflow updates provenance and release labels, checks the website, commits
