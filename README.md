@@ -143,9 +143,8 @@ download by hand, and how release signing is configured.
 
 Building from source requires Go 1.26.0 or newer.
 
-Use Go 1.26.10 or newer for the certificate-security fix in
-[GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809). CI and releases pin 1.26.10;
-the module's language minimum remains 1.26.0.
+Use Go 1.26.12 or newer for the current standard-library security fixes.
+CI and releases pin 1.26.12; the module's language minimum remains 1.26.0.
 
 ```bash
 make build

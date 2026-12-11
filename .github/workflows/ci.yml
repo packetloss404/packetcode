@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: '1.26.10'
+  GO_VERSION: '1.26.12'
   GOLANGCI_LINT_VERSION: v2.9.0
   GOVULNCHECK_VERSION: v1.3.0
   GORELEASER_VERSION: v2.9.0
@@ -169,6 +169,15 @@ jobs:
             -ldflags "-s -w -X main.version=ci -X main.commit=${GITHUB_SHA::7}" \
             -o "dist/packetcode-${GOOS}-${GOARCH}${ext}" \
             ./cmd/packetcode
+          cd dist
+          sha256sum "packetcode-${GOOS}-${GOARCH}${ext}" > "packetcode-${GOOS}-${GOARCH}${ext}.sha256"
+      - name: Retain Apple silicon rebuild
+        if: matrix.goos == 'darwin' && matrix.goarch == 'arm64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: packetcode-darwin-arm64
+          path: dist/packetcode-darwin-arm64*
+          retention-days: 7
 
   smoke:
     name: smoke (${{ matrix.os }})

@@ -16,7 +16,7 @@ permissions:
   attestations: write
 
 env:
-  GO_VERSION: '1.26.10'
+  GO_VERSION: '1.26.12'
   GORELEASER_VERSION: v2.9.0
   COSIGN_VERSION: v2.4.1
 

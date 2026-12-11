@@ -350,8 +350,8 @@ func TestFetchMeta_ContextLengthAndTools(t *testing.T) {
 	if _, _ = p.fetchMeta(context.Background(), "qwen3-coder:30b"); hits != 1 {
 		t.Fatalf("expected 1 /api/show hit (cached), got %d", hits)
 	}
-	if p.ContextWindow("qwen3-coder:30b") != 262144 {
-		t.Fatalf("ContextWindow not served from cache")
+	if got := p.ContextWindow("qwen3-coder:30b"); got != ollamaMaxNumCtx {
+		t.Fatalf("ContextWindow = %d, want automatic ceiling %d", got, ollamaMaxNumCtx)
 	}
 	if !p.SupportsTools("qwen3-coder:30b") {
 		t.Fatalf("SupportsTools not served from cache")
