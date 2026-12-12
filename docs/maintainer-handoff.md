@@ -26,8 +26,9 @@ retires it on 2026-12-23. It was packetcode's default Codex model. On `main`:
   model offers is reported at startup and by `doctor`.
 - Retirement notices come from the model cache's `upgrade` entries, so the
   next retirement needs no code change.
-
-Background jobs do not show these notices yet; see [backlog.md](backlog.md).
+- Background jobs capture notices for their own provider and model at queue
+  time. The TUI shows them once per job and in the job transcript. The notices
+  are session-only and stay out of agent context.
 
 **Also landed 2026-12-12:**
 

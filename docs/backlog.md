@@ -366,13 +366,6 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 - Evaluate `api.minimax.io/anthropic` as an alternate MiniMax transport, where
   thinking blocks are first-class and the existing Anthropic parser already
   handles them. Trade-off: MiniMax stops sharing `openaicompat`.
-- Show Codex model notices for background jobs. The foreground TUI, `run` and
-  `acp` print a model's retirement notice (from the Codex model cache's
-  `upgrade` entry) and any configured `reasoning_effort` the model cannot use;
-  a job started with `/spawn --model <hidden-model>` runs correctly but shows
-  neither. Surface them in the job's queued line or Agent View detail.
-  Context: `gpt-5.6-sol`, the previous default, retires on 2026-12-23; the
-  default is now `gpt-6.3-astra`.
 
 ## Packet Computers
 

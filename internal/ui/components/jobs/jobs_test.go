@@ -32,6 +32,28 @@ func fakeSnap() jobspkg.Snapshot {
 	return s
 }
 
+func TestJobModelNoticesWrapAndStayOutOfSessionTranscript(t *testing.T) {
+	m := New()
+	m.Resize(48, 22)
+	s := fakeSnap()
+	s.ModelNotices = []string{
+		"Old model retires on 2099-12-23; switch with /model current",
+		"reasoning effort \"high\" is not supported; using \"low\"\x1b]52;c;untrusted\a",
+	}
+	m.Show(s, nil)
+	assert.True(t, m.RefreshJob(s, []provider.Message{{Role: provider.RoleUser, Content: "inspect"}}))
+	view := m.View()
+	assert.Equal(t, 1, strings.Count(view, "2099-12-23"))
+	assert.Contains(t, view, "/model current")
+	assert.Contains(t, view, `using "low"`)
+	assert.NotContains(t, view, "untrusted")
+	assert.Contains(t, view, "inspect")
+
+	m.ShowSession("session", "", nil)
+	assert.NotContains(t, m.View(), "2099-12-23")
+	assert.NotContains(t, m.View(), "reasoning effort")
+}
+
 // TestJobsPanel_RendersTranscript verifies the modal shows each
 // transcript message's authoring role / name and content. We feed
 // three messages — user, assistant, tool — and look for each marker

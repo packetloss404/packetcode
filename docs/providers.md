@@ -52,8 +52,10 @@ in the picker, and `packetcode doctor` reports the credential source as the
   the cache is missing, a built-in fallback list is used.
 - Models the backend hides ahead of retirement (such as `gpt-5.6-sol`, which
   retires on 2026-12-23) leave the picker but keep working if you already use
-  them, and `/model <id>` still accepts them. packetcode warns when such a model
-  is active and names its replacement, as the Codex CLI does.
+  them. Both `/model <id>` and `/spawn --provider codex --model <id>` accept
+  IDs that Codex still recognizes. Background jobs show retirement and
+  reasoning effort warnings for their own model, even when the foreground
+  uses another provider.
 - `/effort` shows the active model's advertised reasoning levels;
   `/effort high` (or `max`/`ultra` when offered) changes and persists the
   level, while `/effort default` returns to the model's catalog default.

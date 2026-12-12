@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1018,7 +1019,7 @@ func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
 		return Snapshot{}, perr
 	}
 
-	provSlug, modelID, perr := m.resolveProviderModel(req)
+	binding, perr := m.resolveProviderModel(req)
 	if perr != nil {
 		return Snapshot{}, perr
 	}
@@ -1048,8 +1049,9 @@ func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
 		SessionID:         subID,
 		ParentJobID:       req.ParentJobID,
 		Prompt:            req.Prompt,
-		Provider:          provSlug,
-		Model:             modelID,
+		Provider:          binding.provider,
+		Model:             binding.model,
+		modelNotices:      binding.notices,
 		State:             StateQueued,
 		CreatedAt:         now,
 		UpdatedAt:         now,
@@ -1142,6 +1144,11 @@ func (m *Manager) buildJobProviderRegistry(j *Job) (*provider.Registry, error) {
 	return sub, nil
 }
 
+type modelBinding struct {
+	provider, model string
+	notices         []string
+}
+
 // resolveProviderModel walks the spec's precedence ladder to bind a job
 // to a single (provider, model) pair at spawn time:
 //  1. Explicit SpawnRequest overrides.
@@ -1149,7 +1156,7 @@ func (m *Manager) buildJobProviderRegistry(j *Job) (*provider.Registry, error) {
 //  3. The main Registry's Active() pair.
 //
 // At each step, missing slots fall through to the next.
-func (m *Manager) resolveProviderModel(req SpawnRequest) (string, string, *SpawnError) {
+func (m *Manager) resolveProviderModel(req SpawnRequest) (modelBinding, *SpawnError) {
 	m.mu.RLock()
 	reg := m.cfg.Registry
 	defaultProvider := m.cfg.DefaultProvider
@@ -1178,18 +1185,23 @@ func (m *Manager) resolveProviderModel(req SpawnRequest) (string, string, *Spawn
 		}
 	}
 	if provSlug == "" || modelID == "" {
-		return "", "", &SpawnError{Code: "no_provider", Reason: "no default (provider, model) pair available"}
+		return modelBinding{}, &SpawnError{Code: "no_provider", Reason: "no default (provider, model) pair available"}
 	}
+	binding := modelBinding{provider: provSlug, model: modelID}
 	if reg != nil {
 		prov, ok := reg.Get(provSlug)
 		if !ok {
-			return "", "", &SpawnError{Code: "unknown_provider", Reason: provSlug}
+			return modelBinding{}, &SpawnError{Code: "unknown_provider", Reason: provSlug}
 		}
 		if perr := validateSpawnModel(baseCtx, reg, prov, modelID); perr != nil {
-			return "", "", perr
+			return modelBinding{}, perr
+		}
+		// Capture the job's notices before a foreground model or effort change.
+		if n, ok := prov.(provider.ModelNoticer); ok {
+			binding.notices = slices.Clone(n.ModelNotices(modelID))
 		}
 	}
-	return provSlug, modelID, nil
+	return binding, nil
 }
 
 func validateSpawnModel(ctx context.Context, reg *provider.Registry, prov provider.Provider, modelID string) *SpawnError {
@@ -1214,6 +1226,10 @@ func validateSpawnModel(ctx context.Context, reg *provider.Registry, prov provid
 		if m.ID == modelID {
 			return nil
 		}
+	}
+	// A provider can still serve a model hidden from the picker.
+	if r, ok := prov.(provider.ModelRecognizer); ok && r.RecognizesModel(modelID) {
+		return nil
 	}
 	return &SpawnError{
 		Code:   "unknown_model",

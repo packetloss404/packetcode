@@ -56,7 +56,9 @@ Test filenames are relative to the owning package. See
   replace live transport fields in test fixtures.
 - The Codex catalog keeps models the backend hides; only the picker leaves them
   out. A configured `reasoning_effort` is applied per model and never dropped
-  silently: report a model that cannot use it through `ModelNotices`. Tests
+  silently: report a model that cannot use it through `ModelNotices`.
+  Background jobs use `ModelRecognizer` for hidden IDs and capture notices
+  at spawn time. See `internal/app/app_jobs_notices_test.go`. Tests
   must not read the developer's real `~/.codex`; point `CODEX_HOME` (or the
   provider's auth path) at a temp directory with a fixture catalog.
 - Highlight a selected row with `theme.Highlight`, not by wrapping styled text

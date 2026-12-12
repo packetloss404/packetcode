@@ -44,8 +44,13 @@ func (a *App) handleJobUpdate(snap jobs.Snapshot) (tea.Model, tea.Cmd) {
 		if a.jobSeqSeen == nil {
 			a.jobSeqSeen = map[string]int64{}
 		}
-		if prev, ok := a.jobSeqSeen[snap.ID]; ok && snap.Seq <= prev {
+		prev, seen := a.jobSeqSeen[snap.ID]
+		if seen && snap.Seq <= prev {
 			return a, nil
+		}
+		// A worker can finish before the queued update reaches the UI.
+		if !seen && !a.jobAnnounced[snap.ID] {
+			a.announceJobModelNotices(snap)
 		}
 		a.jobSeqSeen[snap.ID] = snap.Seq
 	}
@@ -75,6 +80,12 @@ func (a *App) handleJobUpdate(snap jobs.Snapshot) (tea.Model, tea.Cmd) {
 		}
 	}
 	return a, nil
+}
+
+func (a *App) announceJobModelNotices(snap jobs.Snapshot) {
+	for _, notice := range snap.ModelNotices {
+		a.conversation.AppendSystem(fmt.Sprintf("[job:%s model] %s", snap.ID, notice))
+	}
 }
 
 // hasErrorDetail reports whether a snapshot's Error text should be surfaced.
@@ -329,6 +340,7 @@ func (a *App) handleSpawnCommand(args []string) (tea.Model, tea.Cmd) {
 		target = snap.ComputerName
 	}
 	a.conversation.AppendSystem(fmt.Sprintf("[job:%s queued — %s · %s · %s] %s", snap.ID, prov, target, mode, snap.Prompt))
+	a.announceJobModelNotices(snap)
 	if a.jobAnnounced == nil {
 		a.jobAnnounced = map[string]bool{}
 	}

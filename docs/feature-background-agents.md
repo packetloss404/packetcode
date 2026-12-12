@@ -16,6 +16,13 @@ The model can delegate through `spawn_agent` using the same manager. `wait=true`
 returns a compact result when the child finishes; asynchronous children can be
 joined with the read-only `collect_agent_results` tool.
 
+If Codex reports a model retirement or cannot use the configured reasoning
+effort, the TUI shows the warning beside the job ID. For `/spawn` it appears
+after the queued line. For agent and workflow jobs it appears on the first
+update. To review it during the same session, open `/agents <id>` or
+`/jobs <id>` and press `g` to scroll to the top. The notices stay out of
+the job's messages and result.
+
 Concurrency is bounded by:
 
 ```toml

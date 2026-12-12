@@ -284,6 +284,10 @@ func (m *Model) refreshContent(followBottom bool) {
 	var b strings.Builder
 	contentW := m.vp.Width
 	if m.mode == "job" {
+		for _, notice := range m.snap.ModelNotices {
+			b.WriteString(theme.StyleWarning.Width(contentW - 2).Render("model: " + terminaltext.Clean(notice)))
+			b.WriteByte('\n')
+		}
 		if manifest := jobs.ArtifactManifest(m.snap.Artifacts, 12); manifest != "" {
 			b.WriteString(theme.StyleSecondary.Bold(true).Render("artifacts"))
 			b.WriteByte('\n')

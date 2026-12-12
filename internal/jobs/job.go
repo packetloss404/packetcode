@@ -11,6 +11,7 @@
 package jobs
 
 import (
+	"slices"
 	"time"
 
 	"github.com/packetcode/packetcode/internal/computers"
@@ -181,12 +182,13 @@ func normalizeResultStatus(s ResultStatus) ResultStatus {
 // Manager owns the canonical Job; UI/test code should consume Snapshots
 // to avoid sharing mutable state.
 type Job struct {
-	ID            string // 8-char short id, also the subsession suffix
-	SessionID     string // full id of the job's underlying session.Session
-	ParentJobID   string // "" when spawned from the main session
-	Prompt        string // initial user message
-	Provider      string // slug; may differ from main session
-	Model         string // model id under that provider
+	ID            string   // 8-char short id, also the subsession suffix
+	SessionID     string   // full id of the job's underlying session.Session
+	ParentJobID   string   // "" when spawned from the main session
+	Prompt        string   // initial user message
+	Provider      string   // slug; may differ from main session
+	Model         string   // model id under that provider
+	modelNotices  []string // UI only, never included in persisted results or agent context
 	State         State
 	CreatedAt     time.Time
 	StartedAt     time.Time
@@ -274,6 +276,7 @@ type Snapshot struct {
 	LastActivity, LastMessage                                string
 	State                                                    State
 	Todos                                                    []TodoItem
+	ModelNotices                                             []string
 	AbandonCause                                             AbandonCause
 	ResultStatus                                             ResultStatus
 	CreatedAt, StartedAt, FinishedAt, UpdatedAt              time.Time
@@ -316,6 +319,7 @@ func snapshotOf(j *Job) Snapshot {
 		Prompt:            j.Prompt,
 		Provider:          j.Provider,
 		Model:             j.Model,
+		ModelNotices:      slices.Clone(j.modelNotices),
 		Summary:           j.Summary,
 		Error:             j.Error,
 		State:             j.State,

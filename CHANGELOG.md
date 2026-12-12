@@ -5,6 +5,10 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+- Background jobs now accept Codex models hidden from the picker when Codex
+  still recognizes the ID. Retirement and unsupported reasoning effort
+  warnings appear once per job in chat and at the top of its transcript.
+
 - Codex models the backend hides ahead of retirement keep working. A model
   such as `gpt-5.6-sol` (retiring 2026-12-23) used to lose its context
   window, reasoning levels and catalog default as soon as the Codex CLI
