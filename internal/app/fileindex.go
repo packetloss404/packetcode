@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -32,13 +33,59 @@ var fileIndexSkipDirs = map[string]struct{}{
 // listProjectFiles returns project-relative, slash-separated paths for the
 // files under root that make sense to @-mention. It prefers git's own view
 // of the working tree (tracked + untracked, honouring .gitignore) and falls
-// back to a bounded filesystem walk when root isn't a repo or git isn't
-// available.
+// back to a bounded filesystem walk outside Git worktrees.
 func listProjectFiles(root string) []string {
-	if files, ok := gitListFiles(root); ok {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	return listWithGitDeadline(ctx, root)
+}
+
+func listWithGitDeadline(ctx context.Context, root string) []string {
+	if files, ok := gitListFiles(ctx, root); ok {
 		return files
 	}
+	// A slow, unavailable or untrusted Git must not turn ignored files into
+	// suggestions. Only walk when we can rule out a containing worktree.
+	if mayBeGitWorktree(root) {
+		return nil
+	}
 	return walkListFiles(root)
+}
+
+func mayBeGitWorktree(root string) bool {
+	dir, err := filepath.Abs(root)
+	if err != nil {
+		return true
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return true
+	}
+	for {
+		if hasGitMarker(dir) {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
+func hasGitMarker(dir string) bool {
+	marker := filepath.Join(dir, ".git")
+	info, err := os.Lstat(marker)
+	if err != nil {
+		return !os.IsNotExist(err)
+	}
+	// Linked worktrees and submodules use a .git file. A normal worktree
+	// has a HEAD even before the first commit.
+	if !info.IsDir() {
+		return true
+	}
+	_, err = os.Lstat(filepath.Join(marker, "HEAD"))
+	return !os.IsNotExist(err)
 }
 
 // ListProjectFiles is the exported form of listProjectFiles, for callers
@@ -52,11 +99,8 @@ func ListProjectFiles(root string) []string {
 
 // gitListFiles shells out to `git ls-files` for the cached + untracked set
 // with .gitignore applied. ok is false when git isn't installed, root isn't
-// a repo, or the command errors/times out, signalling the caller to fall
-// back to a filesystem walk.
-func gitListFiles(root string) (files []string, ok bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
-	defer cancel()
+// a repo, or the command errors or times out.
+func gitListFiles(ctx context.Context, root string) (files []string, ok bool) {
 	out, err := exec.CommandContext(ctx, "git", "-C", root,
 		"ls-files", "--cached", "--others", "--exclude-standard").Output()
 	if err != nil {
@@ -91,7 +135,7 @@ func walkListFiles(root string) []string {
 			if _, skip := fileIndexSkipDirs[name]; skip {
 				return filepath.SkipDir
 			}
-			if strings.HasPrefix(name, ".") {
+			if strings.HasPrefix(name, ".") || hasGitMarker(p) {
 				return filepath.SkipDir
 			}
 			return nil

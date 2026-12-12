@@ -20,6 +20,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
   write was already committed remotely, cancellation cannot undo it.
 - Transcript panels keep their frame within the terminal, wrap long tool
   output and ignore stale job updates.
+- File suggestions in Git worktrees no longer include ignored files when
+  Git times out or fails. If suggestions are empty, check Git and restart
+  the session to rebuild the index.
 - The project website restores focus after clipboard fallback, supports
   keyboard dismissal on mobile and provides install commands without JavaScript.
 
