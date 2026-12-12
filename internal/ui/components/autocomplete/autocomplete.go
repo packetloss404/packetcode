@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/packetcode/packetcode/internal/ui/components/picker"
 	"github.com/packetcode/packetcode/internal/ui/theme"
@@ -276,7 +275,7 @@ func (m Model) renderRow(e Entry, cursorOn bool, usageW, descW int) string {
 
 	line := "  " + usageCol + " " + descCol
 	if cursorOn {
-		return lipgloss.NewStyle().Background(theme.BaseSurfaceBright).Render(line)
+		return theme.Highlight(line, 2+usageW+1+descW)
 	}
 	return line
 }

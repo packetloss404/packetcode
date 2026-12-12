@@ -38,53 +38,25 @@ sha256_file() {
   fi
 }
 
-OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-ARCH="$(uname -m)"
-case "$ARCH" in
-  x86_64|amd64)   ARCH="amd64" ;;
-  aarch64|arm64)  ARCH="arm64" ;;
-  *)
-    echo "packetcode: unsupported architecture: $ARCH" >&2
-    exit 1
-    ;;
-esac
-
-case "$OS" in
-  linux|darwin) ;;
-  *)
-    echo "packetcode: unsupported OS: $OS (use the .exe from GitHub Releases on Windows)" >&2
-    exit 1
-    ;;
-esac
-
-need_cmd curl
-need_cmd tar
-need_cmd install
-
-if [[ -z "${VERSION:-}" ]]; then
-  VERSION="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
+# Resolve the newest release tag.
+#
+# Read it from where github.com/<repo>/releases/latest redirects to. The API is
+# only the fallback: unauthenticated it allows 60 requests an hour per IP, which
+# a shared CI runner or office NAT uses up, and the install then fails.
+latest_version() {
+  local url tag
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+    "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
+  tag="${url##*/tag/}"
+  if [[ "$url" == */tag/* && "$tag" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+    echo "$tag"
+    return
+  fi
+  curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
     | grep '"tag_name"' \
     | head -1 \
-    | sed -E 's/.*"(v[^"]+)".*/\1/')"
-  if [[ -z "$VERSION" ]]; then
-    echo "packetcode: could not determine latest version" >&2
-    exit 1
-  fi
-fi
-
-INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
-TMPDIR="$(mktemp -d)"
-trap 'rm -rf "$TMPDIR"' EXIT
-
-ARCHIVE="${BINARY}-${OS}-${ARCH}.tar.gz"
-URL="https://github.com/${REPO}/releases/download/${VERSION}/${ARCHIVE}"
-CHECKSUMS_URL="https://github.com/${REPO}/releases/download/${VERSION}/checksums.txt"
-
-echo "Downloading packetcode ${VERSION} for ${OS}/${ARCH}..."
-curl -fsSL "$URL" -o "$TMPDIR/$ARCHIVE"
-
-echo "Verifying checksum..."
-curl -fsSL "$CHECKSUMS_URL" -o "$TMPDIR/checksums.txt"
+    | sed -E 's/.*"(v[^"]+)".*/\1/'
+}
 
 # Check the checksum file before believing it.
 #
@@ -132,55 +104,106 @@ verify_signature() {
   fi
 }
 
-verify_signature
+# Everything runs from main, called on the last line, so a download cut off
+# part-way through `curl | bash` defines a function and runs nothing.
+main() {
+  OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  ARCH="$(uname -m)"
+  case "$ARCH" in
+    x86_64|amd64)   ARCH="amd64" ;;
+    aarch64|arm64)  ARCH="arm64" ;;
+    *)
+      echo "packetcode: unsupported architecture: $ARCH" >&2
+      exit 1
+      ;;
+  esac
 
-EXPECTED_SHA="$(awk -v file="$ARCHIVE" '$2 == file {print $1}' "$TMPDIR/checksums.txt" | head -1)"
-if [[ -z "$EXPECTED_SHA" ]]; then
-  echo "packetcode: checksum for $ARCHIVE not found in checksums.txt" >&2
-  exit 1
-fi
-ACTUAL_SHA="$(sha256_file "$TMPDIR/$ARCHIVE")"
-if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
-  echo "packetcode: checksum mismatch for $ARCHIVE" >&2
-  echo "  expected: $EXPECTED_SHA" >&2
-  echo "  actual:   $ACTUAL_SHA" >&2
-  exit 1
-fi
+  case "$OS" in
+    linux|darwin) ;;
+    *)
+      echo "packetcode: unsupported OS: $OS (on Windows, run install.ps1 from PowerShell)" >&2
+      exit 1
+      ;;
+  esac
 
-tar -xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
+  need_cmd curl
+  need_cmd tar
+  need_cmd install
 
-if [[ ! -f "$TMPDIR/$BINARY" ]]; then
-  echo "packetcode: binary not found in archive" >&2
-  exit 1
-fi
-chmod +x "$TMPDIR/$BINARY"
-
-if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then
-  echo "packetcode: INSTALL_DIR exists but is not a directory: $INSTALL_DIR" >&2
-  exit 1
-fi
-
-if [[ ! -d "$INSTALL_DIR" ]]; then
-  if ! mkdir -p "$INSTALL_DIR" 2>/dev/null; then
-    need_cmd sudo
-    echo "Creating $INSTALL_DIR (sudo required)..."
-    sudo mkdir -p "$INSTALL_DIR"
+  if [[ -z "${VERSION:-}" ]]; then
+    VERSION="$(latest_version || true)"
+    if [[ -z "$VERSION" ]]; then
+      echo "packetcode: could not determine latest version" >&2
+      exit 1
+    fi
   fi
-fi
 
-if [[ -w "$INSTALL_DIR" ]]; then
-  install -m 0755 "$TMPDIR/$BINARY" "$INSTALL_DIR/$BINARY"
-else
-  need_cmd sudo
-  echo "Installing to $INSTALL_DIR (sudo required)..."
-  sudo install -m 0755 "$TMPDIR/$BINARY" "$INSTALL_DIR/$BINARY"
-fi
+  INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
+  TMPDIR="$(mktemp -d)"
+  trap 'rm -rf "$TMPDIR"' EXIT
 
-echo "packetcode ${VERSION} installed to ${INSTALL_DIR}/${BINARY}"
-case ":$PATH:" in
-  *":$INSTALL_DIR:"*) ;;
-  *)
-    echo "warning: $INSTALL_DIR is not on PATH; add it to run '${BINARY}' without a full path." >&2
-    ;;
-esac
-echo "  Run '${BINARY} --version' to verify."
+  ARCHIVE="${BINARY}-${OS}-${ARCH}.tar.gz"
+  URL="https://github.com/${REPO}/releases/download/${VERSION}/${ARCHIVE}"
+  CHECKSUMS_URL="https://github.com/${REPO}/releases/download/${VERSION}/checksums.txt"
+
+  echo "Downloading packetcode ${VERSION} for ${OS}/${ARCH}..."
+  curl -fsSL "$URL" -o "$TMPDIR/$ARCHIVE"
+
+  echo "Verifying checksum..."
+  curl -fsSL "$CHECKSUMS_URL" -o "$TMPDIR/checksums.txt"
+
+  verify_signature
+
+  EXPECTED_SHA="$(awk -v file="$ARCHIVE" '$2 == file {print $1}' "$TMPDIR/checksums.txt" | head -1)"
+  if [[ -z "$EXPECTED_SHA" ]]; then
+    echo "packetcode: checksum for $ARCHIVE not found in checksums.txt" >&2
+    exit 1
+  fi
+  ACTUAL_SHA="$(sha256_file "$TMPDIR/$ARCHIVE")"
+  if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
+    echo "packetcode: checksum mismatch for $ARCHIVE" >&2
+    echo "  expected: $EXPECTED_SHA" >&2
+    echo "  actual:   $ACTUAL_SHA" >&2
+    exit 1
+  fi
+
+  tar -xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
+
+  if [[ ! -f "$TMPDIR/$BINARY" ]]; then
+    echo "packetcode: binary not found in archive" >&2
+    exit 1
+  fi
+  chmod +x "$TMPDIR/$BINARY"
+
+  if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then
+    echo "packetcode: INSTALL_DIR exists but is not a directory: $INSTALL_DIR" >&2
+    exit 1
+  fi
+
+  if [[ ! -d "$INSTALL_DIR" ]]; then
+    if ! mkdir -p "$INSTALL_DIR" 2>/dev/null; then
+      need_cmd sudo
+      echo "Creating $INSTALL_DIR (sudo required)..."
+      sudo mkdir -p "$INSTALL_DIR"
+    fi
+  fi
+
+  if [[ -w "$INSTALL_DIR" ]]; then
+    install -m 0755 "$TMPDIR/$BINARY" "$INSTALL_DIR/$BINARY"
+  else
+    need_cmd sudo
+    echo "Installing to $INSTALL_DIR (sudo required)..."
+    sudo install -m 0755 "$TMPDIR/$BINARY" "$INSTALL_DIR/$BINARY"
+  fi
+
+  echo "packetcode ${VERSION} installed to ${INSTALL_DIR}/${BINARY}"
+  case ":$PATH:" in
+    *":$INSTALL_DIR:"*) ;;
+    *)
+      echo "warning: $INSTALL_DIR is not on PATH; add it to run '${BINARY}' without a full path." >&2
+      ;;
+  esac
+  echo "  Run '${BINARY} --version' to verify."
+}
+
+main "$@"
