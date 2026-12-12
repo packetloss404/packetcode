@@ -164,7 +164,7 @@ budgets. Steps without verifiers remain unverified. See
 Cancellation is cascading and race-safe: registered children are cancelled, sibling fan-out jobs are stopped after a failure, and terminal results are drained with bounded waits.
 
 Explicit pipeline stages beyond the current ordered phases/steps remain in the
-[BACKLOG](../BACKLOG.md).
+[BACKLOG](backlog.md).
 
 ## Loops
 

@@ -1,8 +1,8 @@
 # Developing Packetcode
 
-Updated 2026-10-25. Start with [the maintainer handoff](../HANDOFF.md),
+Updated 2026-10-25. Start with [the maintainer handoff](maintainer-handoff.md),
 [the changelog](../CHANGELOG.md), and `git status --short --branch`. The
-[backlog](../BACKLOG.md) records remaining work; historical audits are evidence,
+[backlog](backlog.md) records remaining work; historical audits are evidence,
 not instructions to reapply old patches.
 
 ## Code and regression map

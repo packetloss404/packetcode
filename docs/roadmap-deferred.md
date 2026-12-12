@@ -1,6 +1,6 @@
 # Completed Foundation Roadmap
 
-> Historical record. All items below shipped; current work is tracked only in [BACKLOG.md](../BACKLOG.md).
+> Historical record. All items below shipped; current work is tracked only in [backlog.md](backlog.md).
 
 The original seven-round roadmap established the current TUI and extension foundation:
 

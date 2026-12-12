@@ -7,7 +7,7 @@ dist/
 __pycache__/
 *.py[cod]
 
-# Generated QA workbook (regenerate with: python build_qa_workbook.py)
+# Generated QA workbook (regenerate with: python scripts/build_qa_workbook.py)
 packetcode-qa-workbook.pdf
 
 # Coverage

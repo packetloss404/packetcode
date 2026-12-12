@@ -9,7 +9,7 @@ extensibility/UX.
 > clean-room design/evidence record. By 2026-08-31, cached-input telemetry,
 > no-progress loop detection, bounded `fetch`, skills, `todo_write` with Agent
 > View integration, POSIX process-group release, and structured local teardown
-> evidence had shipped. [BACKLOG.md](../../BACKLOG.md) is the current queue;
+> evidence had shipped. [backlog.md](../backlog.md) is the current queue;
 > do not infer open work from unchecked prose below.
 
 - [`upstream-opencode.md`](upstream-opencode.md) — MIT, TypeScript/Effect, server-first
@@ -921,7 +921,7 @@ two-subscribers-one-job test; skip the feature.
 
 From opencode, take the **typed-contract discipline**, not the transport: a
 versioned RPC + event manifest written **before** PCMP4 code. Content: the method
-list from `PACKETCOMPUTERS.md` (`ping`, `capabilities`, `project.list`, `job.*`,
+list from `packet-computers.md` (`ping`, `capabilities`, `project.list`, `job.*`,
 `tool.execute`, `fs.*`), the snapshot/event payloads, a version field on every
 message, and a changelog. Skip swagger (wrong artifact for JSON-RPC over a
 socket) and skip generated SDKs (there is one client).

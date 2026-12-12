@@ -13,7 +13,7 @@ alongside it:
 | 9. Smoke test | `smoke.sh` and `tools/smokestub` at the repository root; `make smoke-e2e` |
 | 10. Ops runbooks | [docs/runbooks.md](../runbooks.md) |
 | 11. Handoff brief | [docs/handoff.md](../handoff.md) |
-| 12. QA workbook | `build_qa_workbook.py` and [workbook.md](../../workbook.md) at the repository root |
+| 12. QA workbook | `build_qa_workbook.py` and [workbook.md](../qa-workbook.md) at the repository root |
 
 Every behavioural claim cites `file:line`. Line numbers are against the baseline
 `c1bca77` unless marked "(patched)". Where a patch moved lines, the patch commit

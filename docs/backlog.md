@@ -1,13 +1,13 @@
 # Backlog
 
-packetcode is pre-1.0. This file contains only work that has not shipped; completed work belongs in [CHANGELOG.md](CHANGELOG.md).
+packetcode is pre-1.0. This file contains only work that has not shipped; completed work belongs in [CHANGELOG.md](../CHANGELOG.md).
 
 Several items below came from reading two upstream agents against this tree.
-[`docs/research/upstream-adoption-plan.md`](docs/research/upstream-adoption-plan.md)
+[`docs/research/upstream-adoption-plan.md`](research/upstream-adoption-plan.md)
 carries the evidence, effort, risk, and sequencing, plus the list of things
 deliberately **not** taken and why; the per-upstream notes are
-[`upstream-opencode.md`](docs/research/upstream-opencode.md) and
-[`upstream-crush.md`](docs/research/upstream-crush.md). crush is FSL-licensed
+[`upstream-opencode.md`](research/upstream-opencode.md) and
+[`upstream-crush.md`](research/upstream-crush.md). crush is FSL-licensed
 and packetcode competes with it, so those documents are written as clean-room
 specifications: implement from them with the upstream source closed, and never
 copy its code or prompt text.
@@ -46,14 +46,14 @@ copy its code or prompt text.
   focused contract tests plus build/CI help smoke coverage.
 - ~~Benchmark `packetcode run` against the ACP harness with identical provider,
   model, prompt, and permission policy.~~ **Completed 2026-09-01.** The
-  [controlled result](docs/benchmarks/run-vs-acp-2026-09-01.md) matched output,
+  [controlled result](benchmarks/run-vs-acp-2026-09-01.md) matched output,
   provider calls, tool calls, input/output tokens, and zero approvals. Median
   wall time differed by only 3%, with ACP slightly faster; live-provider
   variance was much larger. There is no residual ACP penalty to optimize and
   no evidence yet that public phase observability is warranted.
 - ~~Automate signed/notarized macOS, Linux, and Windows release artifacts and
   checksum verification.~~ **Mostly shipped 2026-08-30.** See
-  [docs/releases.md](docs/releases.md).
+  [docs/releases.md](releases.md).
   Done and verifiable today: Sigstore keyless signing of `checksums.txt` (the
   missing half — both installers verified an archive *against* a checksum file
   that nothing established as ours, so the check was circular); SLSA build
@@ -74,7 +74,7 @@ copy its code or prompt text.
   fails chain validation exactly as it should.
 - ~~Define compatibility and migration policy for config, sessions, persisted
   jobs, workflow TOML, and MCP definitions.~~ **Shipped 2026-08-30** as
-  [docs/compatibility.md](docs/compatibility.md), with `internal/compat` as its
+  [docs/compatibility.md](compatibility.md), with `internal/compat` as its
   executable form and a doc test that fails when the two disagree — a published
   contract that can drift from the code silently is a document, not a contract.
   The policy was previously spelled six different ways by six packages, which is
@@ -343,7 +343,7 @@ $//'`.
 ## Tools, Execution, and Code Intelligence
 
 Most of this section came out of the upstream research in
-[`docs/research/`](docs/research/upstream-adoption-plan.md); that plan carries
+[`docs/research/`](research/upstream-adoption-plan.md); that plan carries
 the evidence, effort, and risk for each item.
 
 - Prune session backups. `internal/session/backup.go` copies the whole file on
@@ -581,7 +581,7 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 ## MCP and Extensions
 
 - Implement Streamable HTTP MCP against the approved
-  [`packetcode-mcp-http-trust-v1`](docs/mcp-http-trust-contract.md) contract and
+  [`packetcode-mcp-http-trust-v1`](mcp-http-trust-contract.md) contract and
   existing fail-closed validator. Do not add a second policy or weaken exact
   origin/address, redirect, credential, provenance, approval, or reconnect
   rules.
@@ -650,8 +650,8 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 
 ## Packet Computers
 
-Product source: [PACKETCOMPUTERS.md](PACKETCOMPUTERS.md). Bounded Phase 1
-ledger: [docs/packet-computers-loop.md](docs/packet-computers-loop.md)
+Product source: [packet-computers.md](packet-computers.md). Bounded Phase 1
+ledger: [docs/packet-computers-loop.md](packet-computers-loop.md)
 (PCMP1–PCMP10; PCMP9 cut 2026-08-14). PCMP1/PCMP2 shipped 2026-07-31. PCMP3 and a bounded foreground
 direct-SSH backend shipped 2026-08-01: pinned persistent SSH/SFTP plus
 root-confined core tools via `packetcode --computer <name>`.
@@ -722,7 +722,7 @@ root-confined core tools via `packetcode --computer <name>`.
 in PacketADE (`D:\projects\PacketADE\dev\packet-control-loop.md`, CTL1–CTL9),
 because evidence bundles need a viewer and PacketADE already has the diff,
 review-gate, and Flight surfaces to show them in. See
-[PACKETCOMPUTERS.md](PACKETCOMPUTERS.md) for the product definition.
+[packet-computers.md](packet-computers.md) for the product definition.
 
 - No packetcode work is scheduled. If Control is later wanted in the TUI, it
   must consume CTL1's manifest schema rather than defining a second evidence
@@ -785,9 +785,9 @@ review-gate, and Flight surfaces to show them in. See
 Approved 2026-07-27. The cross-repository source of truth is
 `D:\projects\PacketADE\dev\bridgemind\packetcode-bridgecode-loop.md` (PC1–PC10).
 The evidence audit and bounded follow-up ledger are
-[`docs/bridgecode-feature-truth-2026-07-27.md`](docs/bridgecode-feature-truth-2026-07-27.md)
+[`docs/bridgecode-feature-truth-2026-07-27.md`](bridgecode-feature-truth-2026-07-27.md)
 and
-[`docs/bridgecode-plus-hardening-loop-2026-07-27.md`](docs/bridgecode-plus-hardening-loop-2026-07-27.md).
+[`docs/bridgecode-plus-hardening-loop-2026-07-27.md`](bridgecode-plus-hardening-loop-2026-07-27.md).
 
 - Complete the signed clean-machine release matrix and packaged PacketADE
   compatibility gates when published artifacts/runners exist.

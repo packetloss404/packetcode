@@ -744,7 +744,7 @@ See [MCP servers](docs/mcp.md), [Hooks and statusline](docs/hooks-and-statusline
 
 ## Documentation
 
-- [Maintainer handoff](HANDOFF.md)
+- [Maintainer handoff](docs/maintainer-handoff.md)
 - [Developer guide](docs/development.md)
 - [Maintenance and recovery](docs/maintenance.md)
 - [Audit handoff and remaining decisions](docs/handoff.md)
@@ -767,8 +767,8 @@ See [MCP servers](docs/mcp.md), [Hooks and statusline](docs/hooks-and-statusline
 - [TUI parity harness](docs/tui-parity-harness.md)
 - [Supported terminals](docs/supported-terminals.md)
 - [Packet Computers registry](docs/feature-packet-computers.md)
-- [Backlog](BACKLOG.md)
-- [Packet Computers and Packet Control proposal](PACKETCOMPUTERS.md) — product
+- [Backlog](docs/backlog.md)
+- [Packet Computers and Packet Control proposal](docs/packet-computers.md) — product
   definition and the full six-phase arc. Packet Control is implemented in
   PacketADE, not here; Packet Computers Phases 1–2 are tracked in
   [docs/packet-computers-loop.md](docs/packet-computers-loop.md).
@@ -777,7 +777,7 @@ See [MCP servers](docs/mcp.md), [Hooks and statusline](docs/hooks-and-statusline
 
 Start with [the developer guide](docs/development.md) for code ownership,
 lifecycle contracts, focused tests, and documentation upkeep. Read
-[HANDOFF.md](HANDOFF.md) for the current baseline and remaining work. Run
+[the maintainer handoff](docs/maintainer-handoff.md) for the current baseline and remaining work. Run
 process-heavy checks sequentially so compilation and lint do not compete with
 timer-sensitive tests.
 

@@ -29,7 +29,7 @@ async function build() {
   await copyDirectory(join(root, 'docs', 'images'), join(output, 'assets', 'screenshots'));
   // The offline manual and reference Markdown retain their repository-relative
   // links. Publish their root document targets beside docs/ as well.
-  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'HANDOFF.md', 'BACKLOG.md', 'PACKETCOMPUTERS.md', 'workbook.md']) {
+  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE']) {
     await copyFile(join(root, file), join(output, file));
   }
   await writeFile(join(output, '.nojekyll'), '');

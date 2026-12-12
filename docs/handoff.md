@@ -10,13 +10,13 @@ session scope, and job/MCP/headless recovery gives usable next steps without
 automatically repeating actions. Concurrent job resubmission is guarded.
 
 Start new work from [the developer guide](development.md) and
-[maintenance guide](maintenance.md). [The root handoff](../HANDOFF.md) records
+[maintenance guide](maintenance.md). [The root handoff](maintainer-handoff.md) records
 the current architecture and verification baseline. The user manuals and
 [README](../README.md) describe the shipped controls.
 
 Still open: mixed-model cost estimates, backend file-read bounds and SFTP
 cancellation repros, provider replay fixtures, and the trust decisions retained
-below. These are tracked in [the backlog](../BACKLOG.md). The older proposed
+below. These are tracked in [the backlog](backlog.md). The older proposed
 Go upgrades, smoke wiring, and approval-metadata corrections are already done;
 do not apply their historical patches.
 
@@ -31,7 +31,7 @@ three supported operating systems.
 The [September 8 hardening review](audit/hardening-2026-09-08.md) covers the new
 permission, persistence, MCP, and secret-file regression tests. Use
 [the maintenance guide](maintenance.md) for routine work and recovery during
-the next month; use `BACKLOG.md` for larger feature decisions.
+the next month; use [the backlog](backlog.md) for larger feature decisions.
 
 ## September 5 historical handoff
 
@@ -40,7 +40,7 @@ half-built-feature audit. It covers what changed, what is deliberately still
 open, and what to do about each of those without a high-capability model
 available.
 
-This is the audit's handoff. `HANDOFF.md` at the repository root remains the
+This is the audit's handoff. [The maintainer handoff](maintainer-handoff.md) remains the
 general maintainer handoff and is not superseded by this file; read that for
 architecture and normal development. The audit's own reasoning, with every
 finding and its evidence, is in
@@ -112,7 +112,7 @@ a strong model.
    `release.yml` (`GO_VERSION`). That alone clears nine of the sixteen remaining
    reachable advisories, with no code change. Verify with `make vulncheck`.
 2. **Decide U3.** If yes, `git apply docs/audit/patches/P10b-*.patch`, then edit
-   the Go version in `README.md` and `HANDOFF.md`. That clears the rest.
+   the Go version in `README.md` and `docs/maintainer-handoff.md`. That clears the rest.
 3. **Wire `smoke.sh` into CI.** Add `smoke-e2e` to the `ci` target in the
    `Makefile` and a step to `.github/workflows/ci.yml`. It needs no credentials
    and takes about twenty seconds. Watch the first Windows and macOS runs: the
@@ -158,7 +158,7 @@ make vulncheck                           # confirm the dependency picture
 packetcode doctor                        # confirm this machine is sane
 ```
 
-Then run the QA workbook (`python build_qa_workbook.py`, output
+Then run the QA workbook (`python scripts/build_qa_workbook.py`, output
 `packetcode-qa-workbook.pdf`) for the manual passes that no automated check
 covers: the TUI surfaces, the approval flows, and the screenshot evidence
 shot list.

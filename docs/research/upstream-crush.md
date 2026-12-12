@@ -5,7 +5,7 @@ Reviewed: 2026-08-14, against `main` (tree read at 1,098 files; 27.4k stars).
 
 > **Point-in-time research.** Packetcode implementation-status statements in
 > this document describe the 2026-08-14 tree. Several cited gaps have since
-> shipped; use [BACKLOG.md](../../BACKLOG.md) for current work and the
+> shipped; use [backlog.md](../backlog.md) for current work and the
 > [adoption plan](upstream-adoption-plan.md) for its supersession note. The
 > clean-room evidence below is intentionally unchanged.
 

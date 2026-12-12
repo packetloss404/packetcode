@@ -8,20 +8,20 @@ The public site is [packetloss404.github.io/packetcode](https://packetloss404.gi
 Edit `site/`, run `npm run build:site` and `npm run test:site`, and use the
 dedicated GitHub Pages workflow to deploy. The site includes a getting-started
 guide and the offline HTML manual. Website maintenance and deployment settings
-are documented in [docs/website.md](docs/website.md).
+are documented in [docs/website.md](website.md).
 
 ## Platform installation documentation
 
 The README, Getting Started, user manual, and offline HTML manual describe
 prebuilt macOS, Linux, and Windows installs. The
-[release guide](docs/releases.md) maps all six platform archives and documents
+[release guide](releases.md) maps all six platform archives and documents
 native and cross-compilation commands. Go is only required for source builds.
 Local builds use the current checkout's version; published archives, signed
 checksums, and attestations come from the tagged release workflow.
 
 ## October feature validation
 
-Start with [testing and coverage limits](docs/testing.md) for the advertised
+Start with [testing and coverage limits](testing.md) for the advertised
 feature map and reproducible checks. The new executable tests drive the actual
 CLI through isolated provider, ACP, skills, and Sugar fixtures. Chromium tests
 exercise the offline HTML manual on desktop/mobile; both CI and tagged releases
@@ -41,12 +41,12 @@ Check the CI run for the current commit and the release workflow for its tag;
 the September baseline below is historical evidence, not the current result.
 
 The latest security and lifecycle hardening is documented in
-[the September 8 review](docs/audit/hardening-2026-09-08.md). For routine fixes,
+[the September 8 review](audit/hardening-2026-09-08.md). For routine fixes,
 test commands, and recovery during the next month, start with
-[the maintenance guide](docs/maintenance.md). The architecture notes below
+[the maintenance guide](maintenance.md). The architecture notes below
 remain useful; Git and the current CI run are authoritative for shipped work.
 For implementation contracts and regression locations, read
-[the developer guide](docs/development.md).
+[the developer guide](development.md).
 
 ## September verified behavior baseline
 
@@ -78,7 +78,7 @@ current tip rather than treating the hash as permanently current.
 The remaining priority issues are per-model cost accounting, backend read
 bounds/SFTP cancellation repros, and broader offline provider replay fixtures.
 Use a new session when switching models if cost attribution matters. See
-[BACKLOG.md](BACKLOG.md); these items were not fixed by the usability pass.
+[backlog.md](backlog.md); these items were not fixed by the usability pass.
 
 Historical audit baseline: `main` and `origin/main` began at `d646094` (`Merge
 fix/help-lists-commands: help names what dispatch runs`), version
@@ -88,8 +88,8 @@ commit identity. This is a capability/priority handoff, not a substitute for
 Git.
 
 This file is the quickest way to resume Packetcode work without reconstructing
-the repository's recent history. Read it together with [README.md](README.md),
-[CHANGELOG.md](CHANGELOG.md), and [BACKLOG.md](BACKLOG.md). The current commit,
+the repository's recent history. Read it together with [README.md](../README.md),
+[CHANGELOG.md](../CHANGELOG.md), and [backlog.md](backlog.md). The current commit,
 branch, and working-tree state remain authoritative:
 
 ```powershell
@@ -142,12 +142,12 @@ The 2026-07-31 pass added:
   previous app exit abandoned. It spawns a *new* job and never claims the old
   process resumed; the abandoned record keeps its state and evidence, and the
   pair links via `ResubmitOf`/`ResubmittedAs`. See
-  [docs/bridgecode-plus-hardening-loop-2026-07-27.md](docs/bridgecode-plus-hardening-loop-2026-07-27.md).
+  [docs/bridgecode-plus-hardening-loop-2026-07-27.md](bridgecode-plus-hardening-loop-2026-07-27.md).
 - **PCMP1/PCMP2 — Packet Computers registry (Milestone A).** `internal/computers`
   plus read-only `/computers`. Registry-only: no daemon, no transport, and a
   stored status is never shown as a live probe. See
-  [docs/packet-computers-loop.md](docs/packet-computers-loop.md) and
-  [docs/feature-packet-computers.md](docs/feature-packet-computers.md).
+  [docs/packet-computers-loop.md](packet-computers-loop.md) and
+  [docs/feature-packet-computers.md](feature-packet-computers.md).
 - **Packet Control split to PacketADE.** Phases 1–2 are implemented there
   (`D:\projects\PacketADE\dev\packet-control-loop.md`). No packetcode work is
   scheduled; if it ever lands here it must consume that manifest schema.
@@ -159,7 +159,7 @@ The 2026-08-01 pass added:
   without execution. Optional read-only step verifiers use a fail-closed
   `packetcode-workflow-verdict-v1` block and hard retry caps. Every work and
   verifier attempt consumes the same agent and token budgets. See
-  [docs/workflows.md](docs/workflows.md).
+  [docs/workflows.md](workflows.md).
 - **PCH5 — Streamable HTTP MCP trust gate.** The approved v1 contract and
   fail-closed validator now pin exact origins/ports, address classes, bounded
   bodyless same-origin GET/HEAD redirects, disabled ambient proxies, system-
@@ -207,7 +207,7 @@ The August 14–31 passes materially changed the product and supersede the old
   permission-mode, session resume, and versioned JSON; unavailable approval
   fails closed with exit 3 and cancellation exits 130. Plain stdout is only the
   sanitized final response.
-- The controlled [`run` versus ACP benchmark](docs/benchmarks/run-vs-acp-2026-09-01.md)
+- The controlled [`run` versus ACP benchmark](benchmarks/run-vs-acp-2026-09-01.md)
   matched output, provider/tool calls, token counts, and zero approvals. Median
   end-to-end time was 4.152 s for `run` and 4.027 s for ACP; provider variance
   exceeded the 3% path difference. ACP setup was about 79 ms, so there is no
@@ -243,7 +243,7 @@ go build -trimpath `
 ```
 
 `bin/`, `dist/`, and `*.exe` are intentionally ignored. Cross-compilation
-commands and release publication steps are in the [release guide](docs/releases.md).
+commands and release publication steps are in the [release guide](releases.md).
 
 The common Codex launch is:
 
@@ -265,39 +265,39 @@ Inside Packetcode:
 
 ## Documentation Map
 
-- [README.md](README.md): project overview, installation, daily commands, and
+- [README.md](../README.md): project overview, installation, daily commands, and
   the canonical documentation index.
-- [docs/development.md](docs/development.md): implementation contracts,
+- [docs/development.md](development.md): implementation contracts,
   regression map, validation, and documentation upkeep.
-- [docs/maintenance.md](docs/maintenance.md): routine tests and recovery.
-- [docs/handoff.md](docs/handoff.md): dated audit status and open trust decisions.
-- [docs/manual.md](docs/manual.md): progressive everyday user manual.
-- [docs/advanced-guide.md](docs/advanced-guide.md): architecture, permissions,
+- [docs/maintenance.md](maintenance.md): routine tests and recovery.
+- [docs/handoff.md](handoff.md): dated audit status and open trust decisions.
+- [docs/manual.md](manual.md): progressive everyday user manual.
+- [docs/advanced-guide.md](advanced-guide.md): architecture, permissions,
   agent orchestration, context, MCP, statusline, security, and advanced
   operating patterns.
-- [docs/cheat-sheet.md](docs/cheat-sheet.md): compact terminal reference.
-- [docs/packetcode-manual.html](docs/packetcode-manual.html): offline,
+- [docs/cheat-sheet.md](cheat-sheet.md): compact terminal reference.
+- [docs/packetcode-manual.html](packetcode-manual.html): offline,
   responsive HTML5 synthesis with printable quick-reference mode.
-- [docs/configuration.md](docs/configuration.md): configuration fields and
+- [docs/configuration.md](configuration.md): configuration fields and
   examples.
-- [docs/providers.md](docs/providers.md): provider authentication, model
+- [docs/providers.md](providers.md): provider authentication, model
   discovery, Codex, custom endpoints, and Ollama.
-- [docs/security.md](docs/security.md): permission profiles and trust
+- [docs/security.md](security.md): permission profiles and trust
   boundaries.
-- [docs/feature-background-agents.md](docs/feature-background-agents.md) and
-  [docs/feature-agent-view.md](docs/feature-agent-view.md): job orchestration
+- [docs/feature-background-agents.md](feature-background-agents.md) and
+  [docs/feature-agent-view.md](feature-agent-view.md): job orchestration
   and result lifecycle.
-- [docs/workflows.md](docs/workflows.md): versioned workflow schema, verifier
+- [docs/workflows.md](workflows.md): versioned workflow schema, verifier
   contract, retries, budgets, and offline validation.
-- [docs/feature-packet-computers.md](docs/feature-packet-computers.md): the
+- [docs/feature-packet-computers.md](feature-packet-computers.md): the
   computer registry as it actually ships, and an explicit list of what does
   not work yet.
-- [docs/mcp.md](docs/mcp.md): MCP configuration and runtime management.
-- [docs/mcp-http-trust-contract.md](docs/mcp-http-trust-contract.md): approved
+- [docs/mcp.md](mcp.md): MCP configuration and runtime management.
+- [docs/mcp-http-trust-contract.md](mcp-http-trust-contract.md): approved
   Streamable HTTP design gate; the transport is not shipped.
-- [docs/troubleshooting.md](docs/troubleshooting.md): common setup and runtime
+- [docs/troubleshooting.md](troubleshooting.md): common setup and runtime
   failures.
-- [BACKLOG.md](BACKLOG.md): unshipped work only.
+- [backlog.md](backlog.md): unshipped work only.
 
 When behavior changes, update the focused reference, the relevant manual
 section, README if the user-facing surface changed, and `CHANGELOG.md`.
@@ -406,7 +406,7 @@ make tui-golden-check
 ```
 
 The PTY harness is documented in
-[docs/tui-parity-harness.md](docs/tui-parity-harness.md). Captures under
+[docs/tui-parity-harness.md](tui-parity-harness.md). Captures under
 `testdata/tui/captures/` are ignored because they may contain local account or
 machine data.
 
@@ -420,7 +420,7 @@ For documentation changes, check:
 
 ## Recommended Next Work
 
-The authoritative queue is [BACKLOG.md](BACKLOG.md). The highest-leverage next
+The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
 steps are:
 
 1. Address per-model cost accounting and reproduce backend read-bound/SFTP
@@ -438,9 +438,9 @@ steps are:
    `packetcode-mcp-http-trust-v1`; independently, add workflow pipeline stages,
    safe worktree apply/cleanup assistance, and transcript search/jump-to-latest.
 6. Continue the PacketADE/BridgeCode ledger from
-   [docs/bridgecode-feature-truth-2026-07-27.md](docs/bridgecode-feature-truth-2026-07-27.md)
+   [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)
    and
-   [docs/bridgecode-plus-hardening-loop-2026-07-27.md](docs/bridgecode-plus-hardening-loop-2026-07-27.md).
+   [docs/bridgecode-plus-hardening-loop-2026-07-27.md](bridgecode-plus-hardening-loop-2026-07-27.md).
 
 Avoid mixing these into one large change. Prefer bounded branches with focused
 tests and a short changelog entry.
@@ -448,7 +448,7 @@ tests and a short changelog entry.
 ## Resume Checklist
 
 ```text
-1. Read HANDOFF.md, README.md, CHANGELOG.md, and BACKLOG.md.
+1. Read docs/maintainer-handoff.md, README.md, CHANGELOG.md, and docs/backlog.md.
 2. Run git status -sb and inspect the latest commits.
 3. Run packetcode doctor and the relevant focused tests.
 4. Choose one bounded backlog item.

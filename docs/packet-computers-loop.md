@@ -7,16 +7,16 @@ Created: 2026-07-31
 > current. Local teardown now reports mechanism, confirmation, and surviving
 > PIDs, with POSIX process groups and Windows Job Objects covered. The remaining
 > gap is SSH: signalling the channel leader cannot confirm that detached remote
-> descendants stopped. See [BACKLOG.md](../BACKLOG.md).
+> descendants stopped. See [backlog.md](backlog.md).
 
-Product source: [`../PACKETCOMPUTERS.md`](../PACKETCOMPUTERS.md) — research,
+Product source: [`packet-computers.md`](packet-computers.md) — research,
 product definition, and the full six-phase arc. This file is the bounded
 implementation ledger for **Phase 1 only** (BYO local/SSH computers reached by a
 session-scoped daemon). Phase 2's "persistent jobs" goal was cut on 2026-08-14
 and is not work this repo will do — see the ruling below and the PCMP9 row.
 Phases 3–6 stay in the source document until this one closes.
 
-Owner: packetcode. The Packet Control half of `PACKETCOMPUTERS.md` was split
+Owner: packetcode. The Packet Control half of `packet-computers.md` was split
 out on 2026-07-31 and is implemented in PacketADE
 (`D:\projects\PacketADE\dev\packet-control-loop.md`, CTL1–CTL9).
 
@@ -150,7 +150,7 @@ must not be claimed anywhere in packetcode's documentation or output.
 
 ## PCMP1 / PCMP2 — implemented 2026-07-31
 
-Milestone A from `PACKETCOMPUTERS.md` began data-only. The direct foreground
+Milestone A from `packet-computers.md` began data-only. The direct foreground
 SSH slice described below now adds the first runtime backend.
 
 - `internal/computers/computer.go` — `Computer`, `Kind`

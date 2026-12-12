@@ -2,12 +2,12 @@
 
 Manual verification pass for the 2026-09-05 security audit.
 
-This is the readable twin of the printable workbook. `build_qa_workbook.py`
+This is the readable twin of the printable workbook. `scripts/build_qa_workbook.py`
 renders the same content as a 23-page US Letter PDF with tick boxes, pass/fail
 columns, and screenshot slots:
 
 ```bash
-python build_qa_workbook.py            # writes packetcode-qa-workbook.pdf
+python scripts/build_qa_workbook.py    # writes packetcode-qa-workbook.pdf
 ```
 
 reportlab is the only dependency. The PDF is a build artifact and is not
@@ -19,9 +19,9 @@ UI is most of the product: whether an approval prompt reads clearly, whether the
 mode footer says what is actually in force, whether a denial is legible, whether
 the screenshots in the docs still match the program. This is that pass.
 
-Sources: [docs/audit/security-audit-2026-09-05.md](docs/audit/security-audit-2026-09-05.md)
-for the findings behind every patch row, [docs/runbooks.md](docs/runbooks.md)
-for the procedures, [docs/handoff.md](docs/handoff.md) for what is still open.
+Sources: [docs/audit/security-audit-2026-09-05.md](audit/security-audit-2026-09-05.md)
+for the findings behind every patch row, [docs/runbooks.md](runbooks.md)
+for the procedures, [docs/handoff.md](handoff.md) for what is still open.
 
 ---
 
@@ -286,7 +286,7 @@ that settles it. Several decide whether an open finding closes or becomes a patc
 
 ## Operations reference
 
-Full procedures in [docs/runbooks.md](docs/runbooks.md).
+Full procedures in [docs/runbooks.md](runbooks.md).
 
 | ID | Situation | First move |
 | --- | --- | --- |
@@ -343,7 +343,7 @@ tasks.
    - GO-2026-6354 and 6355 need v0.56.0, which requires `go 1.26.0`. That is
      what `docs/audit/patches/P10b-*.patch` does.
 
-   Either way the Go version in `README.md` and `HANDOFF.md` moves with it.
+   Either way the Go version in `README.md` and `docs/maintainer-handoff.md` moves with it.
    Left out of this branch deliberately: raising the language floor decides
    who can build the project, which is not an audit call to make.
 3. **K-03** Done. `smoke-e2e` is in the `ci` target, and the CI smoke job runs

@@ -128,7 +128,7 @@ misleading:
 Roadmap: [`packet-computers-loop.md`](packet-computers-loop.md) (PCMP1–PCMP10;
 PCMP9, persistent job reconcile, was cut on 2026-08-14).
 Product definition and the full six-phase arc:
-[`../PACKETCOMPUTERS.md`](../PACKETCOMPUTERS.md).
+[`packet-computers.md`](packet-computers.md).
 
 ## Storage
 

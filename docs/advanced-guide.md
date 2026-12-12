@@ -753,4 +753,4 @@ Ask agents for conclusions, evidence paths, commands run, and unresolved risksâ€
 | Reasoning | Codex catalog-driven `/effort` controls and status display. | A universal reasoning control for every provider/model. |
 | Security | Root-scoped native file tools, approvals/rules, worktree isolation, output hardening. | OS/container sandboxing for allowed shell, hook, statusline, or MCP processes. |
 
-For planned work, consult [Roadmap: Deferred Items](roadmap-deferred.md) and the repository [Backlog](../BACKLOG.md). Treat them as plans, not user-facing guarantees.
+For planned work, consult [Roadmap: Deferred Items](roadmap-deferred.md) and the repository [Backlog](backlog.md). Treat them as plans, not user-facing guarantees.

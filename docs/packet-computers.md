@@ -11,7 +11,7 @@ the daemon proposed below is **session-scoped**: it exists to reach Packet
 Computers, dies with the app, and holds no durable job state. Phase headings and
 ledger IDs are kept as written so commit and CHANGELOG history stays readable;
 the cut is recorded in place rather than deleted. Implementation ledger:
-[`docs/packet-computers-loop.md`](docs/packet-computers-loop.md).
+[`docs/packet-computers-loop.md`](packet-computers-loop.md).
 
 This document captures the Packet Computers and Packet Control product ideas,
 the external research behind them, and a staged implementation plan.
@@ -436,7 +436,7 @@ here. Durable execution after the originating app closes belongs to PacketAgent.
 packetcode reports anything not genuinely resumed as abandoned and offers
 `/jobs resubmit`, which starts a new job and never claims the old process
 resumed. This is a cut, not a deferral — see PCMP9 in
-[`docs/packet-computers-loop.md`](docs/packet-computers-loop.md).
+[`docs/packet-computers-loop.md`](packet-computers-loop.md).
 
 #### Phase 3: Project Workspaces — Local Foundation Shipped
 

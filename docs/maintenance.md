@@ -1,10 +1,10 @@
 # Maintaining Packetcode
 
 Updated 2026-10-25. This guide favors small, verifiable changes. Larger product
-work stays in [BACKLOG.md](../BACKLOG.md); the latest hardening evidence is in
+work stays in [backlog.md](backlog.md); the latest hardening evidence is in
 [the September 8 review](audit/hardening-2026-09-08.md).
 For implementation contracts and regression locations, use
-[the developer guide](development.md). [The maintainer handoff](../HANDOFF.md)
+[the developer guide](development.md). [The maintainer handoff](maintainer-handoff.md)
 records the latest verified behavior baseline.
 
 ## Start with the failure

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the packetcode QA workbook as a printable PDF.
 
-    python build_qa_workbook.py [-o packetcode-qa-workbook.pdf]
+    python scripts/build_qa_workbook.py [-o packetcode-qa-workbook.pdf]
 
 Why this exists. The automated suite covers what can be asserted from code:
 `go test ./...` for the packages, `smoke.sh` for the seams. What neither can

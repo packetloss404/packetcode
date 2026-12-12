@@ -54,7 +54,7 @@ type Capabilities struct {
 	Browser    bool `json:"browser"`
 }
 
-// PolicyMode is the shared approval vocabulary from PACKETCOMPUTERS.md's
+// PolicyMode is the shared approval vocabulary from docs/packet-computers.md's
 // policy model. Conservative defaults are the point: a computer that has
 // not been configured must not read as permissive.
 type PolicyMode string
@@ -74,7 +74,7 @@ func ValidPolicyMode(m PolicyMode) bool {
 	return false
 }
 
-// ApprovalMode is the approval axis from PACKETCOMPUTERS.md's shared policy
+// ApprovalMode is the approval axis from docs/packet-computers.md's shared policy
 // model.
 //
 // This is deliberately a string enum rather than a bool. The safe default is
