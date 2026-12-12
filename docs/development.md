@@ -9,10 +9,10 @@ not instructions to reapply old patches.
 
 | Area | Implementation | Focused checks |
 | --- | --- | --- |
-| Foreground turns and queue | `internal/app/app.go`, `slashcmd_queue.go`, `slashcmd_compact.go`, `slashcmd_loop.go` | `turn_recovery_test.go`, `app_cancel_test.go`, `slashcmd_loop_test.go` |
-| Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/approval_remember.go` | `clarity_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |
+| Foreground turns and queue | `internal/app/app_turns.go`, `slashcmd_queue.go`, `slashcmd_compact.go`, `slashcmd_loop.go` | `turn_recovery_test.go`, `app_cancel_test.go`, `slashcmd_loop_test.go` |
+| Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/app_approval.go`, `approval_remember.go` | `clarity_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |
 | Temporary skill authority | `internal/app/skillgrant.go` | `skillgrant_lifecycle_test.go` |
-| Background recovery and persistence | `internal/jobs/manager.go`, `resubmit.go`, `internal/app/job_recovery.go` | `resubmit_recovery_test.go`, `persistence_failure_test.go`, `recovery_guidance_test.go` |
+| Background recovery and persistence | `internal/jobs/manager.go`, `resubmit.go`, `internal/app/app_jobs.go`, `job_recovery.go` | `resubmit_recovery_test.go`, `persistence_failure_test.go`, `recovery_guidance_test.go` |
 | MCP transport and reconnection | `internal/mcp`, `internal/app/slashcmd_mcp.go` | `manager_lifecycle_test.go`, `write_cancellation_test.go`, `slashcmd_mcp_test.go` |
 | Headless runtime and failures | `cmd/packetcode/runtime.go`, `run_command.go` | `run_recovery_test.go`, `run_integration_test.go` |
 | Executable CLI workflows | `cmd/packetcode` | `cli_e2e_test.go` builds and runs the real binary |

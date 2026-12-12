@@ -4,7 +4,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -40,14 +42,33 @@ func TestBuiltinRegistryReservesEveryDispatchedVerb(t *testing.T) {
 }
 
 // dispatchedSlashVerbs returns the case values of handleSlashCommand's switch.
+// It searches every non-test file in the package, so moving the function to
+// another file cannot quietly turn this test into one that checks nothing.
 func dispatchedSlashVerbs(t *testing.T) []string {
 	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "app.go", nil, 0)
+	paths, err := filepath.Glob("*.go")
 	if err != nil {
-		t.Fatalf("parse app.go: %v", err)
+		t.Fatalf("list package files: %v", err)
 	}
+	fset := token.NewFileSet()
+	var out []string
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		out = append(out, switchVerbs(t, file)...)
+	}
+	return out
+}
 
+// switchVerbs returns the string cases of handleSlashCommand's switch on cmd,
+// if file declares handleSlashCommand.
+func switchVerbs(t *testing.T, file *ast.File) []string {
+	t.Helper()
 	var out []string
 	ast.Inspect(file, func(n ast.Node) bool {
 		fn, ok := n.(*ast.FuncDecl)
