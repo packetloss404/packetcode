@@ -321,6 +321,9 @@ type App struct {
 	jobSeqSeen         map[string]int64
 	jobTerminalSeen    map[string]bool
 	jobWorktreeSeen    map[string]bool
+	// jobAnnounced holds jobs whose queued line this session printed, so
+	// their outcome line need not repeat the target and provider.
+	jobAnnounced map[string]bool
 
 	// workflowTerminalSeen dedupes the one-shot "run finished" system
 	// message per run id (the engine may fan out several terminal snapshots).
@@ -454,6 +457,7 @@ func New(deps Deps) (*App, error) {
 		jobSeqSeen:           map[string]int64{},
 		jobTerminalSeen:      map[string]bool{},
 		jobWorktreeSeen:      map[string]bool{},
+		jobAnnounced:         map[string]bool{},
 		workflowTerminalSeen: map[string]bool{},
 	}
 
@@ -2043,17 +2047,20 @@ func (a *App) handleJobUpdate(snap jobs.Snapshot) (tea.Model, tea.Cmd) {
 		if a.jobWorktreeSeen == nil {
 			a.jobWorktreeSeen = map[string]bool{}
 		}
-		if !a.jobWorktreeSeen[snap.ID] {
+		// A job that is already finished when its worktree is first seen gets
+		// no separate line: the outcome line below names the worktree, and
+		// printing both put the same path on two consecutive lines.
+		if !a.jobWorktreeSeen[snap.ID] && !snap.State.IsTerminal() {
 			a.conversation.AppendSystem(fmt.Sprintf("[job:%s worktree] %s", snap.ID, wt))
-			a.jobWorktreeSeen[snap.ID] = true
 		}
+		a.jobWorktreeSeen[snap.ID] = true
 	}
 	if snap.State.IsTerminal() {
 		if a.jobTerminalSeen == nil {
 			a.jobTerminalSeen = map[string]bool{}
 		}
 		if !a.jobTerminalSeen[snap.ID] {
-			a.conversation.AppendSystem(formatTerminalJobLine(snap))
+			a.conversation.AppendSystem(a.terminalJobLine(snap))
 			a.jobTerminalSeen[snap.ID] = true
 		}
 		if a.jobs != nil {
@@ -2080,6 +2087,19 @@ func hasErrorDetail(snap jobs.Snapshot) bool {
 //	[job:7f3a — done · 12s · local · gemini/2.5-flash · $0.0031]
 //	14 call sites in 8 files; …
 func formatTerminalJobLine(snap jobs.Snapshot) string {
+	return formatJobOutcome(snap, true)
+}
+
+// terminalJobLine is the outcome line for the conversation. A job this
+// session queued with /spawn already has a line naming its target and
+// provider, so its outcome keeps only what is new: state, duration, cost.
+// Jobs started any other way (by the agent, a workflow, or a resubmit) get
+// no queued line here, so their outcome line carries everything.
+func (a *App) terminalJobLine(snap jobs.Snapshot) string {
+	return formatJobOutcome(snap, !a.jobAnnounced[snap.ID])
+}
+
+func formatJobOutcome(snap jobs.Snapshot, full bool) string {
 	// The default is the state's own name, not "done". A hardcoded success
 	// default means any state this switch has not been taught about announces
 	// itself in the conversation as a completed run.
@@ -2113,6 +2133,10 @@ func formatTerminalJobLine(snap jobs.Snapshot) string {
 	}
 	head := fmt.Sprintf("[job:%s — %s · %s · %s · %s · %s]",
 		snap.ID, label, roundedDuration(dur), target, prov, cost.FormatUSD(snap.CostUSD))
+	if !full {
+		head = fmt.Sprintf("[job:%s — %s · %s · %s]",
+			snap.ID, label, roundedDuration(dur), cost.FormatUSD(snap.CostUSD))
+	}
 	body := strings.TrimSpace(snap.Summary)
 	if hasErrorDetail(snap) {
 		if body != "" {
@@ -2444,6 +2468,10 @@ func (a *App) handleSpawnCommand(args []string) (tea.Model, tea.Cmd) {
 		target = snap.ComputerName
 	}
 	a.conversation.AppendSystem(fmt.Sprintf("[job:%s queued — %s · %s · %s] %s", snap.ID, prov, target, mode, snap.Prompt))
+	if a.jobAnnounced == nil {
+		a.jobAnnounced = map[string]bool{}
+	}
+	a.jobAnnounced[snap.ID] = true
 	// Reflect the new job on the top bar immediately. The Subscribe
 	// fanout will do this too, but asynchronously on a goroutine —
 	// bumping the counter here is synchronous and matches the user's

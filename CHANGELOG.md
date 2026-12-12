@@ -5,6 +5,12 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+- Background job lines no longer repeat themselves. A job queued with
+  `/spawn` finishes with `[job:ID — done · 12s · $0.01]`, since its queued
+  line already named the target and provider; jobs started by the agent or
+  a workflow keep the full line. A write job that finishes before its
+  worktree is reported no longer prints the worktree path twice.
+
 - Costs read as cents: `$0.00` instead of `$0.0000`, `$1.23` instead of
   `$1.2340`. Amounts under a cent keep up to four places (`$0.0042`) so a
   cheap job does not look free. This applies to Agent View, the workflow

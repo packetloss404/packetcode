@@ -260,3 +260,64 @@ func TestFormatTerminalJobLine_NoBodyStaysOneLine(t *testing.T) {
 	line := formatTerminalJobLine(jobs.Snapshot{ID: "bare1234", State: jobs.StateCompleted})
 	assert.NotContains(t, line, "\n", "an empty body added a trailing line:\n%q", line)
 }
+
+func jobLineTestApp(t *testing.T) *App {
+	t.Helper()
+	a := &App{
+		deps: Deps{
+			Registry:   provider.NewRegistry(),
+			Sessions:   session.NewManager(""),
+			WorkingDir: t.TempDir(),
+		},
+		conversation: conversation.New(),
+	}
+	a.conversation.Resize(160, 40)
+	return a
+}
+
+// A job that is already finished the first time its worktree is seen gets one
+// line, not a worktree line followed by an outcome line naming the same path.
+func TestWorktreeOfFinishedJobPrintedOnce(t *testing.T) {
+	a := jobLineTestApp(t)
+	_, _ = a.handleJobUpdate(jobs.Snapshot{
+		ID:             "fast1234",
+		State:          jobs.StateCompleted,
+		Seq:            1,
+		AllowWrite:     true,
+		WorktreePath:   "wt/fast1234",
+		WorktreeBranch: "packetcode-job-fast1234",
+	})
+
+	out := a.conversation.View()
+	assert.NotContains(t, out, "[job:fast1234 worktree]")
+	assert.Equal(t, 1, strings.Count(out, "wt/fast1234"), out)
+	assert.Contains(t, out, "[job:fast1234 — done")
+}
+
+// A job queued with /spawn already has a line naming its provider and target,
+// so its outcome line does not repeat them. Any other job's outcome line is
+// the only line it gets and keeps them.
+func TestOutcomeLineOmitsWhatTheQueuedLineSaid(t *testing.T) {
+	a := jobLineTestApp(t)
+	a.jobAnnounced = map[string]bool{"spawn123": true}
+
+	snap := jobs.Snapshot{ID: "spawn123", State: jobs.StateCompleted, Seq: 1, Provider: "openai", Model: "gpt-5", Summary: "ok"}
+	_, _ = a.handleJobUpdate(snap)
+	snap.ID = "agent456"
+	_, _ = a.handleJobUpdate(snap)
+
+	var announced, other string
+	for _, line := range strings.Split(a.conversation.View(), "\n") {
+		switch {
+		case strings.Contains(line, "[job:spawn123 —"):
+			announced = line
+		case strings.Contains(line, "[job:agent456 —"):
+			other = line
+		}
+	}
+	assert.NotEmpty(t, announced)
+	assert.NotContains(t, announced, "openai/gpt-5")
+	assert.NotContains(t, announced, "local")
+	assert.Contains(t, announced, "$0.00")
+	assert.Contains(t, other, "local · openai/gpt-5")
+}
