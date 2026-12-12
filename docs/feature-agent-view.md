@@ -8,7 +8,18 @@ Agent View is packetcode's full-screen workspace for background jobs. It uses th
 - Press Left Arrow from an empty, idle chat prompt.
 - Run `/agents <id>` to open one transcript directly.
 
-Agent View opens in list mode so row shortcuts cannot accidentally become prompt text. Press `n` to focus the bottom task composer, then Enter starts a read-only agent. Esc returns from the composer to the list; a second Esc closes the workspace.
+Agent View opens in list mode. Press `n` to focus the task composer, then
+Enter to start a read-only agent. Esc returns from the composer to the list
+and a second Esc closes the workspace.
+
+### Find a line in a transcript
+
+Press `/` and type part of a visible line. Search ignores case and follows
+the current terminal wrapping. While typing, use the up and down arrows
+to step through results. Press Enter to keep the query, then `n` or `N`
+to move forward or back. Esc clears the search before it closes the view.
+`G` or End returns to the latest output. The same controls work in the
+foreground `/transcript` view.
 
 ## Layout and Controls
 

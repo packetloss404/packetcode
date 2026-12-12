@@ -1533,6 +1533,43 @@ func TestApp_Agents_ViewDoesNotOverrideJobsPanelOverlay(t *testing.T) {
 	}
 }
 
+func TestApp_Agents_TranscriptOwnsSearchShortcut(t *testing.T) {
+	r := newTestApp(t)
+	mgr := wireJobsManagerForSlashTest(t, r)
+	defer func() { _ = mgr.Shutdown(testwait.Timeout(2 * time.Second)) }()
+	snap, spawnErr := mgr.Spawn(jobs.SpawnRequest{Prompt: "inspect overlay", Provider: "fake", Model: "fake-model"})
+	if spawnErr != nil {
+		t.Fatal(spawnErr)
+	}
+
+	r.app.resize(120, 40)
+	r.app.handleSlashCommand("agents", nil, "/agents")
+	const hint = "press n to describe a task"
+	if !strings.Contains(r.app.View(), hint) {
+		t.Fatal("missing Agent View task hint")
+	}
+	open := sendKey(t, r.app, tea.KeyEnter)
+	if open == nil {
+		t.Fatal("Enter did not open a job")
+	}
+	r.app.Update(open())
+	latest, ok := mgr.Get(snap.ID)
+	if !ok || !r.app.jobsPanel.RefreshJob(latest, []provider.Message{{Role: provider.RoleTool, Content: "first hit\nsecond hit"}}) {
+		t.Fatal("missing selected job transcript")
+	}
+	typeRunes(t, r.app, "/hit")
+	sendKey(t, r.app, tea.KeyEnter)
+	typeRunes(t, r.app, "n")
+	if view := r.app.View(); strings.Contains(view, hint) || !strings.Contains(view, "2/2 /hit") || r.app.agentDispatchFocused {
+		t.Fatalf("transcript should own n while searching:\n%s", view)
+	}
+	sendKey(t, r.app, tea.KeyEsc)
+	sendKey(t, r.app, tea.KeyEsc)
+	if !strings.Contains(r.app.View(), hint) {
+		t.Fatal("missing task hint after closing transcript")
+	}
+}
+
 func TestApp_Transcript_UnexpectedArg(t *testing.T) {
 	r := newTestApp(t)
 
