@@ -78,7 +78,7 @@ prompt = "Deduplicate and prioritize these findings:\n\n{{.steps.review}}"
 [phases.steps.verify]
 prompt = "Check attempt {{.attempt}} against the requested review. Candidate:\n{{.result}}"
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 pass_contract = "packetcode-workflow-verdict-v1"
 
 [phases.steps.retry]

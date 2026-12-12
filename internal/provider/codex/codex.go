@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -26,10 +27,10 @@ const (
 	// The responses client appends "/responses".
 	defaultBaseURL = "https://chatgpt.com/backend-api/codex"
 
-	// DefaultModel is the model selected when none is configured. It matches
-	// the Codex CLI's flagship default; if the account cannot use it, the live
-	// model cache surfaces the alternatives in the picker.
-	DefaultModel = "gpt-5.6-sol"
+	// DefaultModel is the Codex CLI's flagship model, the first entry of the
+	// static fallback catalog. Setup and /provider pick the first listed
+	// model, so with a live cache the cache's own flagship wins.
+	DefaultModel = "gpt-6.3-astra"
 
 	// defaultContextWindow is the fallback gauge size for a model with no
 	// cached context window.
@@ -55,6 +56,7 @@ type Provider struct {
 	mu             sync.RWMutex
 	catalog        []cachedModel
 	effortOverride string
+	now            func() time.Time
 }
 
 // New constructs a Codex provider. authPath is the path to the Codex auth.json
@@ -73,6 +75,7 @@ func New(authPath string) *Provider {
 		client:   responses.NewClient(defaultBaseURL, authAdapter{store: store}),
 		authPath: authPath,
 		catalog:  loadCatalog(authPath),
+		now:      time.Now,
 	}
 	p.client.EffortFor = p.effortFor
 	p.client.SummaryFor = p.summaryFor
@@ -95,62 +98,160 @@ func (p *Provider) effortFor(model string) string {
 }
 
 // ReasoningEffort returns the effective level for model: a supported user
-// override when set, otherwise the model's cache-advertised default.
+// override when set, otherwise the model's cache-advertised default. For a
+// model missing from the catalog (a stale cache, say) the override is still
+// sent when some catalogued model supports it, since the backend is the
+// better judge than an out-of-date list.
 func (p *Provider) ReasoningEffort(model string) string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	for _, m := range p.catalog {
-		if m.Slug != model {
-			continue
-		}
+	if m, ok := p.lookup(model); ok {
 		if p.effortOverride != "" && supportsReasoningEffort(m, p.effortOverride) {
 			return p.effortOverride
 		}
 		if m.DefaultEffort != "" {
 			return m.DefaultEffort
 		}
+		return defaultEffort
 	}
-	if p.effortOverride != "" {
+	if p.effortOverride != "" && p.anyModelSupports(p.effortOverride) {
 		return p.effortOverride
 	}
 	return defaultEffort
 }
 
+// lookup returns the catalog entry for model, hidden entries included.
+// Callers hold p.mu.
+func (p *Provider) lookup(model string) (cachedModel, bool) {
+	for _, m := range p.catalog {
+		if m.Slug == model {
+			return m, true
+		}
+	}
+	return cachedModel{}, false
+}
+
+// anyModelSupports reports whether some catalogued model offers effort.
+// Callers hold p.mu.
+func (p *Provider) anyModelSupports(effort string) bool {
+	for _, m := range p.catalog {
+		if supportsReasoningEffort(m, effort) {
+			return true
+		}
+	}
+	return false
+}
+
+// RecognizesModel reports whether model is in the account's catalog,
+// including models the backend hides from the picker. /model uses it so a
+// user can return to a legacy model they still have configured.
+func (p *Provider) RecognizesModel(model string) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	_, ok := p.lookup(model)
+	return ok
+}
+
 func (p *Provider) ReasoningEfforts(model string) []provider.ReasoningEffort {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	for _, m := range p.catalog {
-		if m.Slug == model {
-			return append([]provider.ReasoningEffort(nil), m.SupportedEfforts...)
-		}
+	if m, ok := p.lookup(model); ok {
+		return append([]provider.ReasoningEffort(nil), m.SupportedEfforts...)
 	}
 	return nil
 }
 
 // SetReasoningEffort sets the provider-wide override used for the active
-// model. "default", "auto", or an empty value clears it.
+// model. "default", "auto", or an empty value clears it. A model missing from
+// the catalog accepts any level some catalogued model offers.
 func (p *Provider) SetReasoningEffort(model, effort string) error {
-	effort = strings.ToLower(strings.TrimSpace(effort))
-	if effort == "" || effort == "default" || effort == "auto" {
-		p.mu.Lock()
-		p.effortOverride = ""
-		p.mu.Unlock()
-		return nil
-	}
-
+	effort = normalizeEffort(effort)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, m := range p.catalog {
-		if m.Slug != model {
-			continue
-		}
-		if supportsReasoningEffort(m, effort) {
-			p.effortOverride = effort
-			return nil
-		}
-		return fmt.Errorf("reasoning effort %q is not supported by %s", effort, model)
+	if effort == "" {
+		p.effortOverride = ""
+		return nil
 	}
-	return fmt.Errorf("cannot set reasoning effort for unknown model %q", model)
+	if m, ok := p.lookup(model); ok {
+		if !supportsReasoningEffort(m, effort) {
+			return fmt.Errorf("reasoning effort %q is not supported by %s", effort, model)
+		}
+	} else if !p.anyModelSupports(effort) {
+		return fmt.Errorf("reasoning effort %q is not offered by any Codex model", effort)
+	}
+	p.effortOverride = effort
+	return nil
+}
+
+// SetConfiguredReasoningEffort applies [providers.codex] reasoning_effort.
+// Unlike SetReasoningEffort it is not checked against a model: the factory
+// runs before the active model is settled, and the value has to survive a
+// switch to a model that supports it. ReasoningEffort applies it per model,
+// and ModelNotices reports when the active model cannot use it.
+func (p *Provider) SetConfiguredReasoningEffort(effort string) {
+	p.mu.Lock()
+	p.effortOverride = normalizeEffort(effort)
+	p.mu.Unlock()
+}
+
+// OffersReasoningEffort reports whether some catalogued model offers effort.
+// An empty, "default" or "auto" value always passes. Startup and doctor use
+// it to flag a [providers.codex] reasoning_effort that no model can use.
+func (p *Provider) OffersReasoningEffort(effort string) bool {
+	effort = normalizeEffort(effort)
+	if effort == "" {
+		return true
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.anyModelSupports(effort)
+}
+
+func normalizeEffort(effort string) string {
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	if effort == "default" || effort == "auto" {
+		return ""
+	}
+	return effort
+}
+
+// ModelNotices returns warnings to show when model becomes active: a
+// scheduled or past retirement from the cache's upgrade metadata, and a
+// reasoning-effort override the model cannot use.
+func (p *Provider) ModelNotices(model string) []string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	var notices []string
+	m, known := p.lookup(model)
+	if known && m.Upgrade != nil {
+		name := firstNonEmpty(m.Display, m.Slug)
+		target := m.Upgrade.Model
+		switch {
+		case m.Upgrade.RetirementAt.IsZero():
+			notices = append(notices, fmt.Sprintf("%s is being retired; switch with /model %s", name, target))
+		case p.now().Before(m.Upgrade.RetirementAt):
+			notices = append(notices, fmt.Sprintf("%s retires on %s; switch with /model %s",
+				name, m.Upgrade.RetirementAt.UTC().Format("2006-01-02"), target))
+		default:
+			notices = append(notices, fmt.Sprintf("%s was retired on %s; switch with /model %s",
+				name, m.Upgrade.RetirementAt.UTC().Format("2006-01-02"), target))
+		}
+	}
+	if p.effortOverride != "" {
+		supported := p.anyModelSupports(p.effortOverride)
+		if known {
+			supported = supportsReasoningEffort(m, p.effortOverride)
+		}
+		if !supported {
+			effective := defaultEffort
+			if known && m.DefaultEffort != "" {
+				effective = m.DefaultEffort
+			}
+			notices = append(notices, fmt.Sprintf("reasoning effort %q is not supported by %s; using %q",
+				p.effortOverride, model, effective))
+		}
+	}
+	return notices
 }
 
 func supportsReasoningEffort(model cachedModel, effort string) bool {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -60,15 +61,11 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 		"codex": func(_ string) provider.Provider {
 			p := codex.New(codexAuthPath(cfg))
 			if cfg != nil {
-				pc := cfg.Providers["codex"]
-				model := pc.DefaultModel
-				if model == "" && cfg.Default.Provider == "codex" {
-					model = cfg.Default.Model
-				}
-				if model == "" {
-					model = codex.DefaultModel
-				}
-				_ = p.SetReasoningEffort(model, pc.ReasoningEffort)
+				// Not validated against a model here: the active model is
+				// settled later (--model, a resumed session, default.model),
+				// and the catalog may not list it. The provider applies the
+				// level per model and reports a mismatch via ModelNotices.
+				p.SetConfiguredReasoningEffort(cfg.Providers["codex"].ReasoningEffort)
 			}
 			return p
 		},
@@ -177,6 +174,26 @@ func configuredSugarBaseURL(cfg *config.Config) string {
 		}
 	}
 	return ""
+}
+
+// providerConfigProblems lists provider settings only the provider can judge,
+// such as a reasoning effort no model in its catalog offers.
+// config.ValidationProblems cannot check these without importing providers.
+func providerConfigProblems(cfg *config.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	effort := strings.TrimSpace(cfg.Providers["codex"].ReasoningEffort)
+	if effort == "" || codex.New(codexAuthPath(cfg)).OffersReasoningEffort(effort) {
+		return nil
+	}
+	return []string{fmt.Sprintf("[providers.codex] reasoning_effort %q is not offered by any Codex model; each model uses its own default", effort)}
+}
+
+// configProblems is every config warning printed at startup by the TUI, run
+// and acp, and reported by doctor, so they cannot disagree.
+func configProblems(cfg *config.Config) []string {
+	return append(cfg.ValidationProblems(), providerConfigProblems(cfg)...)
 }
 
 // codexAuthPath resolves the Codex auth.json location. An explicit

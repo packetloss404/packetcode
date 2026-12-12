@@ -408,7 +408,7 @@
       <section class="quick-banner" aria-labelledby="at-a-glance">
         <h2 id="at-a-glance">At a glance</h2>
         <p>Run packetcode from the project you want it to inspect. Type a request and press <kbd>Enter</kbd>. Use <kbd>Shift</kbd>+<kbd>Tab</kbd> to move from Manual to Accept Edits, Auto, or Plan. The footer always shows the effective policy.</p>
-        <pre><code>packetcode --provider codex --model gpt-5.6-sol
+        <pre><code>packetcode --provider codex --model gpt-6.3-astra
 /effort high
 /spawn audit the current diff
 /spawn --write fix the focused tests</code></pre>
@@ -467,7 +467,7 @@ packetcode --provider codex</code></pre>
         <h3 id="startup-options">Startup options</h3>
         <pre><code>packetcode
 packetcode --provider codex
-packetcode --provider codex --model gpt-5.6-sol
+packetcode --provider codex --model gpt-6.3-astra
 packetcode --resume &lt;session-id&gt;
 packetcode --permission-mode ask
 packetcode --permission-mode accept-edits
@@ -559,7 +559,7 @@ packetcode sugar login</code></pre>
 /provider add
 /provider add openai
 /model
-/model gpt-5.6-sol</code></pre>
+/model gpt-6.3-astra</code></pre>
         <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Switching in the TUI persists the active provider and model as the default.</p>
         <p>Environment variables override stored credentials. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
 
@@ -573,7 +573,7 @@ packetcode sugar login</code></pre>
 /effort max
 /effort ultra
 /effort default</code></pre>
-        <p>Bare <code>/effort</code> shows the effective and available levels. Packetcode validates the level against active model metadata and saves it under <code>[providers.codex]</code>. <code>default</code> or <code>auto</code> restores the catalog default. GPT-5.6 Sol/Terra/Luna currently advertise low through ultra; the static Sol fallback defaults to low.</p>
+        <p>Bare <code>/effort</code> shows the effective and available levels. Packetcode validates the level against active model metadata and saves it under <code>[providers.codex]</code>. <code>default</code> or <code>auto</code> restores the catalog default. Every current Codex model advertises low through max, the Sol, Terra and Astra lines add ultra, and GPT-6.3 Astra adds persistent. A saved level applies to every model that offers it; on a model that does not, packetcode uses that model's default and says so when the model becomes active.</p>
         <div class="callout">
           <span class="callout-title">Operating advice</span>
           <p>Use lower effort for mechanical reads and edits; reserve high levels for architecture, subtle debugging, or synthesis. Effort cannot change while a foreground response is streaming.</p>
@@ -789,7 +789,7 @@ prompt = "Deduplicate and prioritize these findings:\n\n{{.steps.review}}"
 [phases.steps.verify]
 prompt = "Verify attempt {{.attempt}}. Candidate:\n{{.result}}"
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 pass_contract = "packetcode-workflow-verdict-v1"
 
 [phases.steps.retry]
@@ -816,10 +816,10 @@ max = 2</code></pre>
         <p>The main file is <code>~/.packetcode/config.toml</code>. This practical baseline keeps Codex in the foreground, limits background work, and preserves a deny floor:</p>
         <pre><code>[default]
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 
 [providers.codex]
-default_model = "gpt-5.6-sol"
+default_model = "gpt-6.3-astra"
 reasoning_effort = "high"
 
 [providers.ollama]
@@ -1050,7 +1050,7 @@ packetcode doctor --check project,state.worktrees</code></pre>
         <h3 id="provider-specialization">Provider specialization</h3>
         <p>The foreground and background providers may differ. Use a fast model for inventory, a deep reasoning model for invariants, and a long-context model for synthesis:</p>
         <pre><code>/spawn --provider gemini --model gemini-2.5-flash inventory all call sites
-/spawn --provider codex --model gpt-5.6-sol reason about the concurrency invariant</code></pre>
+/spawn --provider codex --model gpt-6.3-astra reason about the concurrency invariant</code></pre>
         <p>Each provider/model must be configured and valid. Job usage and cost remain separate after result injection.</p>
 
         <h3 id="guarded-automation">Guarded automation and lean handoffs</h3>
@@ -1083,7 +1083,7 @@ packetcode doctor --check project,state.worktrees</code></pre>
             <h3>Start from your shell</h3>
             <pre><code>packetcode
 packetcode --provider codex
-packetcode --provider codex --model gpt-5.6-sol
+packetcode --provider codex --model gpt-6.3-astra
 packetcode --provider ollama
 packetcode --resume &lt;session-id&gt;
 packetcode --permission-mode auto
@@ -1104,12 +1104,12 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
           <table>
             <thead><tr><th>Intent</th><th>Command / example</th></tr></thead>
             <tbody>
-              <tr><td>Provider and model</td><td><code>/provider</code>, <code>/provider codex</code>, <code>/provider add &lt;slug&gt;</code>, <code>/model</code>, <code>/model gpt-5.6-sol</code></td></tr>
+              <tr><td>Provider and model</td><td><code>/provider</code>, <code>/provider codex</code>, <code>/provider add &lt;slug&gt;</code>, <code>/model</code>, <code>/model gpt-6.3-astra</code></td></tr>
               <tr><td>Codex reasoning</td><td><code>/effort</code>, <code>/effort high</code>, <code>/effort max</code>, <code>/effort default</code></td></tr>
               <tr><td>Permissions</td><td><code>/permissions</code>, <code>/permissions profiles</code>, <code>/permissions profile auto</code>, <code>/permissions reset</code>, <code>/plan on</code>, <code>/trust on</code></td></tr>
               <tr><td>Include a file</td><td><code>Review @internal/app/app.go and fix the focus bug</code></td></tr>
               <tr><td>Read-only agent</td><td><code>/spawn audit the current diff</code></td></tr>
-              <tr><td>Chosen agent model</td><td><code>/spawn --provider codex --model gpt-5.6-sol audit auth</code></td></tr>
+              <tr><td>Chosen agent model</td><td><code>/spawn --provider codex --model gpt-6.3-astra audit auth</code></td></tr>
               <tr><td>Isolated write agent</td><td><code>/spawn --write fix the focused tests</code></td></tr>
               <tr><td>Remote agent</td><td><code>/spawn --computer production inspect the service</code></td></tr>
               <tr><td>Agent control</td><td><code>/agents</code>, <code>/agents &lt;id&gt;</code>, <code>/jobs [id]</code>, <code>/jobs resubmit [id]</code>, <code>/cancel &lt;id|all&gt;</code></td></tr>

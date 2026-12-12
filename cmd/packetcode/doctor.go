@@ -352,7 +352,7 @@ func addConfigCompatCheck(r *doctorReport, cfg *config.Config) {
 // settings are inert. Warn, not fail: every item here is one the program
 // starts in spite of.
 func addConfigValidationCheck(r *doctorReport, cfg *config.Config) {
-	problems := cfg.ValidationProblems()
+	problems := configProblems(cfg)
 	if len(problems) == 0 {
 		r.add("config.validation", "config", doctorOK,
 			"config settings validate", "", "", "docs/configuration.md")

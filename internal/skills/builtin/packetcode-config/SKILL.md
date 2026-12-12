@@ -22,7 +22,7 @@ have project scopes; settings do not.
 ```toml
 [default]
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 
 [providers.anthropic]
 api_key = "sk-ant-..."

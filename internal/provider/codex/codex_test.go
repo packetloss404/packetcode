@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/packetcode/packetcode/internal/provider"
 )
@@ -147,5 +149,128 @@ func TestReasoningEffortUsesAdvertisedOverrideAndReset(t *testing.T) {
 	}
 	if got, want := p.ReasoningEffort("gpt-5.6-sol"), "low"; got != want {
 		t.Fatalf("reset effort = %q, want %q", got, want)
+	}
+}
+
+// writeModelsCache writes a models_cache.json next to authPath.
+func writeModelsCache(t *testing.T, authPath, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(authPath), modelsCacheName), []byte(body), 0o600); err != nil {
+		t.Fatalf("write models cache: %v", err)
+	}
+}
+
+const hiddenModelCache = `{"models":[
+	{"slug":"new-sol","visibility":"list","priority":1,"context_window":500000,"default_reasoning_level":"low",
+	 "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"ultra"}]},
+	{"slug":"old-sol","visibility":"hide","priority":2,"context_window":300000,"default_reasoning_level":"low",
+	 "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}],
+	 "supports_reasoning_summary_parameter":false,
+	 "upgrade":{"model":"new-sol","migration_markdown":"Old Sol retires.","retirement_at":"2026-12-23T20:00:00Z"}}
+]}`
+
+// A model the backend hides ahead of retirement is still served, so a user
+// who has it configured must keep its metadata; only the picker drops it.
+func TestHiddenModelsKeepMetadataButLeaveThePicker(t *testing.T) {
+	auth := writeAuth(t, "tok")
+	writeModelsCache(t, auth, hiddenModelCache)
+	p := New(auth)
+
+	models, err := p.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	if len(models) != 1 || models[0].ID != "new-sol" {
+		t.Fatalf("picker models = %+v, want only new-sol", models)
+	}
+	if !p.RecognizesModel("old-sol") || p.RecognizesModel("no-such-model") {
+		t.Fatal("RecognizesModel should know hidden models and only catalogued ones")
+	}
+	if got := p.ContextWindow("old-sol"); got != 300_000 {
+		t.Fatalf("hidden model context = %d, want 300000", got)
+	}
+	if got := p.ReasoningEffort("old-sol"); got != "low" {
+		t.Fatalf("hidden model default effort = %q, want low", got)
+	}
+	if got := len(p.ReasoningEfforts("old-sol")); got != 3 {
+		t.Fatalf("hidden model efforts = %d, want 3", got)
+	}
+	if got := p.summaryFor("old-sol"); got != "" {
+		t.Fatalf("hidden model summary = %q, want omitted", got)
+	}
+	if err := p.SetReasoningEffort("old-sol", "high"); err != nil {
+		t.Fatalf("/effort on hidden model: %v", err)
+	}
+	if got := p.ReasoningEffort("old-sol"); got != "high" {
+		t.Fatalf("hidden model override = %q, want high", got)
+	}
+}
+
+func TestModelNoticesReportRetirement(t *testing.T) {
+	auth := writeAuth(t, "tok")
+	writeModelsCache(t, auth, hiddenModelCache)
+	p := New(auth)
+
+	p.now = func() time.Time { return time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC) }
+	notices := p.ModelNotices("old-sol")
+	if len(notices) != 1 || !strings.Contains(notices[0], "retires on 2026-12-23") || !strings.Contains(notices[0], "/model new-sol") {
+		t.Fatalf("pre-retirement notices = %q", notices)
+	}
+	p.now = func() time.Time { return time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC) }
+	notices = p.ModelNotices("old-sol")
+	if len(notices) != 1 || !strings.Contains(notices[0], "was retired on 2026-12-23") {
+		t.Fatalf("post-retirement notices = %q", notices)
+	}
+	if notices := p.ModelNotices("new-sol"); len(notices) != 0 {
+		t.Fatalf("current model should have no notices, got %q", notices)
+	}
+}
+
+// The config's reasoning_effort is applied before the active model is known,
+// so it must not be dropped when that model differs from any guess, and a
+// model that cannot use it must say so instead of silently ignoring it.
+func TestConfiguredReasoningEffortAppliesPerModel(t *testing.T) {
+	auth := writeAuth(t, "tok")
+	writeModelsCache(t, auth, hiddenModelCache)
+	p := New(auth)
+	p.SetConfiguredReasoningEffort(" Ultra ")
+
+	if got := p.ReasoningEffort("new-sol"); got != "ultra" {
+		t.Fatalf("supporting model effort = %q, want ultra", got)
+	}
+	if got := p.ReasoningEffort("old-sol"); got != "low" {
+		t.Fatalf("non-supporting model effort = %q, want its default low", got)
+	}
+	notices := p.ModelNotices("old-sol")
+	if len(notices) != 2 || !strings.Contains(notices[1], `"ultra" is not supported by old-sol; using "low"`) {
+		t.Fatalf("old-sol notices = %q", notices)
+	}
+	// A model the cache does not list yet (stale cache) still gets a level
+	// some catalogued model offers.
+	if got := p.ReasoningEffort("brand-new"); got != "ultra" {
+		t.Fatalf("uncatalogued model effort = %q, want ultra", got)
+	}
+
+	p.SetConfiguredReasoningEffort("hgih")
+	if got := p.ReasoningEffort("brand-new"); got != defaultEffort {
+		t.Fatalf("typo must not reach the backend, got %q", got)
+	}
+	if notices := p.ModelNotices("new-sol"); len(notices) != 1 || !strings.Contains(notices[0], `"hgih"`) {
+		t.Fatalf("typo notices = %q", notices)
+	}
+
+	p.SetConfiguredReasoningEffort("default")
+	if got := p.ReasoningEffort("new-sol"); got != "low" {
+		t.Fatalf("cleared effort = %q, want default low", got)
+	}
+}
+
+func TestSetReasoningEffortForUncataloguedModel(t *testing.T) {
+	p := New(writeAuth(t, "tok"))
+	if err := p.SetReasoningEffort("brand-new", "high"); err != nil {
+		t.Fatalf("known level on uncatalogued model: %v", err)
+	}
+	if err := p.SetReasoningEffort("brand-new", "hgih"); err == nil {
+		t.Fatal("a level no model offers should fail")
 	}
 }

@@ -199,7 +199,7 @@ func executeRunWithRuntime(ctx context.Context, opts runCommandOptions, stderr i
 	for _, problem := range cfg.CompatProblems() {
 		fmt.Fprintf(stderr, "packetcode run: config %s\n", problem)
 	}
-	for _, problem := range cfg.ValidationProblems() {
+	for _, problem := range configProblems(cfg) {
 		fmt.Fprintf(stderr, "packetcode run: config %s\n", problem)
 	}
 	if opts.PermissionMode != "" {
@@ -257,6 +257,9 @@ func executeRunWithRuntime(ctx context.Context, opts runCommandOptions, stderr i
 		}
 	}()
 	writeRunMCPReports(stderr, runtime.MCPReports)
+	for _, notice := range runtime.Registry.ActiveModelNotices() {
+		fmt.Fprintf(stderr, "packetcode run: model: %s\n", terminaltext.Clean(notice))
+	}
 
 	result.SessionID = runtime.SessionID
 	result.Provider = runtime.Provider

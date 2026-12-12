@@ -350,6 +350,30 @@ func TestApp_CodexPickerRefreshReadsUpdatedCLICatalog(t *testing.T) {
 	}
 }
 
+// A Codex model hidden ahead of retirement is left out of the picker but is
+// still served, so /model must accept it and say when it retires.
+func TestApp_ModelSwitchAcceptsHiddenCodexModelAndWarns(t *testing.T) {
+	r := newTestApp(t)
+	authPath := filepath.Join(r.tmp, "auth.json")
+	cache := `{"models":[
+		{"slug":"new-sol","visibility":"list"},
+		{"slug":"old-sol","display_name":"Old Sol","visibility":"hide",
+		 "upgrade":{"model":"new-sol","retirement_at":"2999-01-01T00:00:00Z"}}]}`
+	if err := os.WriteFile(filepath.Join(r.tmp, "models_cache.json"), []byte(cache), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.reg.Register(codex.New(authPath))
+	if err := r.reg.SetActive("codex", "new-sol"); err != nil {
+		t.Fatal(err)
+	}
+	r.app.handleSlashCommand("model", []string{"old-sol"}, "/model old-sol")
+	convContains(t, r.app, "switched model: codex/old-sol")
+	convContains(t, r.app, "model: Old Sol retires on 2999-01-01; switch with /model new-sol")
+	if _, m := r.reg.Active(); m != "old-sol" {
+		t.Fatalf("active model = %q, want old-sol", m)
+	}
+}
+
 func TestApp_ModelPickerRefreshFailureKeepsCachedModels(t *testing.T) {
 	r := newTestApp(t)
 	r.reg.SetCachedModels("fake", []provider.Model{{ID: "fake-model"}, {ID: "fake-mini"}})

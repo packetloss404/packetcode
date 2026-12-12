@@ -47,9 +47,13 @@ in the picker, and `packetcode doctor` reports the credential source as the
   `/chat/completions` endpoint.
 - The model list is read from the Codex CLI's `models_cache.json` (next to
   `auth.json`), so packetcode's model picker stays in sync with whatever your
-  account can use — e.g. `gpt-5.6-sol` (default), `gpt-5.6-terra`, `gpt-5.5`.
-  Each model is sent its Codex-default reasoning effort. If the cache is
-  missing, a built-in fallback list is used.
+  account can use — e.g. `gpt-6.3-astra` (default), `gpt-6.2-sol`,
+  `gpt-6.1-terra`. Each model is sent its Codex-default reasoning effort. If
+  the cache is missing, a built-in fallback list is used.
+- Models the backend hides ahead of retirement (such as `gpt-5.6-sol`, which
+  retires on 2026-12-23) leave the picker but keep working if you already use
+  them, and `/model <id>` still accepts them. packetcode warns when such a model
+  is active and names its replacement, as the Codex CLI does.
 - `/effort` shows the active model's advertised reasoning levels;
   `/effort high` (or `max`/`ultra` when offered) changes and persists the
   level, while `/effort default` returns to the model's catalog default.

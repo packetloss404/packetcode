@@ -211,7 +211,7 @@ Run `packetcode --help` or `<command> --help` for the current flags. Headless
 execution takes the prompt as positional arguments:
 
 ```text
-packetcode run --provider codex --model gpt-5.6-sol "review the current diff"
+packetcode run --provider codex --model gpt-6.3-astra "review the current diff"
 packetcode run --permission-mode read-only --json "summarize this repository"
 packetcode run --resume <session-id> "continue with the next step"
 ```
@@ -463,10 +463,10 @@ Minimal hosted configuration:
 ```toml
 [default]
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 
 [providers.codex]
-default_model = "gpt-5.6-sol"
+default_model = "gpt-6.3-astra"
 
 [behavior]
 auto_compact_threshold = 80
