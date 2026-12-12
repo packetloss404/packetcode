@@ -11,6 +11,12 @@ branch uses GitHub's managed Pages deployment. The [publication gate](testing.md
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
 
+[v0.7.0](https://github.com/packetloss404/packetcode/releases/tag/v0.7.0)
+was built from `ef8b91c` after native checks on macOS, Windows and Linux.
+The six published archives and build metadata matched the signed checksums.
+The [gallery captures](images/README.md) use that release. For the next
+release, run all three checks again on its own clean merge commit.
+
 [v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)
 is the first locally signed release. Commit `8bd0223` passed native checks
 on macOS, Windows and Linux. Users upgrading from v0.6.3 should use the

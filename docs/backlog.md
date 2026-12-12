@@ -38,6 +38,14 @@ below retain implementation evidence, decisions and scope limits.
 
 ## v1 Release Readiness
 
+- **P1 · reproducible under load.** Separate MCP stub setup from the
+  deadline under test. During 0.7.0 verification, a 50 ms initialization
+  deadline expired before the tool call on both Linux and Windows.
+  Windows also missed the one-second Git probe in `TestIsRepo_FreshInit`.
+  The full checks passed with fewer concurrent package builds. Reproduce
+  under CPU and disk contention, verify real Git success and forced timeout
+  separately, and preserve the tool-call timeout and cancellation assertions.
+  Confirm repeated runs with the default build concurrency before closing.
 - Make `internal/jobs` survive CPU pressure. The package runs in ~3.4s idle
   and took 88s with `TestManager_ReadOnlyJobWithoutVerifyRootCannotSeeWorktree`
   failing outright when three `golangci-lint` passes ran alongside it. It
