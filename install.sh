@@ -10,10 +10,8 @@
 #                (override with INSTALL_DIR=$HOME/.local/bin to avoid sudo)
 #   VERSION      Specific version to install (e.g. v0.1.0). Default: latest.
 #   REQUIRE_SIGNATURE
-#                Set to 1 to abort unless the Sigstore signature on
-#                checksums.txt verifies. Off by default only because cosign is
-#                not usually installed and releases before v0.6.0 are unsigned;
-#                turn it on for anything unattended.
+#                Require cosign verification for legacy versions through
+#                v0.6.3. Newer versions always require an OpenSSH signature.
 
 set -euo pipefail
 
@@ -66,6 +64,26 @@ latest_version() {
 # script would confirm the forgery and install it. The signature is what makes
 # the check terminate somewhere an attacker does not control.
 verify_signature() {
+  # A release cannot select its own verification key or downgrade by
+  # omitting a signature. Only the old tags use the legacy Sigstore path.
+  if [[ ! "$VERSION" =~ ^v0\.([0-5]\.[0-9]+|6\.[0-3])$ ]]; then
+    RELEASE_KEY=''
+    if [[ -z "$RELEASE_KEY" ]]; then
+      echo "packetcode: no release public key pinned in this installer" >&2
+      exit 1
+    fi
+    need_cmd ssh-keygen
+    printf 'packetcode %s\n' "$RELEASE_KEY" > "$TMPDIR/allowed_signers"
+    curl -fsSL "$CHECKSUMS_URL.sig" -o "$TMPDIR/checksums.txt.sig" || exit 1
+    if ! ssh-keygen -Y verify -f "$TMPDIR/allowed_signers" -I packetcode \
+        -n "packetcode-$VERSION" -s "$TMPDIR/checksums.txt.sig" < "$TMPDIR/checksums.txt"; then
+      echo "packetcode: the signature on checksums.txt did NOT verify." >&2
+      exit 1
+    fi
+    echo "  signature verified for $VERSION."
+    return
+  fi
+
   if ! command -v cosign >/dev/null 2>&1; then
     if [[ "${REQUIRE_SIGNATURE:-}" == "1" ]]; then
       echo "packetcode: REQUIRE_SIGNATURE=1 but cosign is not installed" >&2
@@ -136,6 +154,11 @@ main() {
       echo "packetcode: could not determine latest version" >&2
       exit 1
     fi
+  fi
+
+  if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "packetcode: expected a stable vMAJOR.MINOR.PATCH release" >&2
+    exit 1
   fi
 
   INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"

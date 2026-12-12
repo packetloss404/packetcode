@@ -1,18 +1,15 @@
 # Testing and coverage limits
 
-The product is a terminal coding agent, distributed through GitHub Releases by
-`.github/workflows/release.yml`. Its public website lives in `site/` and is
-published to GitHub Pages by `.github/workflows/pages.yml`.
-`docs/packetcode-manual.html` is its offline browser manual.
+The terminal application ships through GitHub Releases. Run
+`python3 scripts/release.py check` on each platform from the repository root
+(`python` on Windows). See the [release guide](releases.md) for dependencies.
+The public website builds from `site/`. The offline browser manual is
+`docs/packetcode-manual.html`.
 
 ## Reproduce the checks
 
-Run process-heavy Go checks sequentially. CI pins its toolchain in the workflow;
-the module minimum is Go 1.26.0.
-
-Use Go 1.26.12 or newer for validation and release builds; CI and releases pin
-1.26.12 for the current standard-library security fixes. The language minimum
-is not a recommendation to build with an unpatched toolchain.
+Run process-heavy Go checks sequentially. The language minimum is Go 1.26.0.
+The release driver pins Go 1.26.12 for the standard-library fixes.
 
 ```text
 go mod verify
@@ -22,11 +19,11 @@ go test -race -count=1 ./...
 ```
 
 `make smoke-e2e` drives the actual binary and a local stub provider with an
-isolated home. CI runs it on Windows, macOS, and Linux. The Go suite also builds
+isolated home. Each native release check runs it. The Go suite also builds
 and drives the CLI as a subprocess, so command dispatch, exit codes, stdout,
 stderr, configuration, and saved state participate in the assertions.
 
-For the HTML manual, install Node.js 20 or newer (CI uses Node.js 24), then run:
+For the HTML manual, install Node.js 20 or newer (Node.js 24 recommended), then run:
 
 ```text
 npm ci
@@ -34,7 +31,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Linux CI uses `npx playwright install --with-deps chromium`. The lockfile pins
+For Linux setup use `npx playwright install --with-deps chromium`. The lockfile pins
 the test runner and its matching Chromium revision. Browser failures retain a
 trace and report under `test-results/` and `playwright-report/`. Browser tests
 open the real manual and exercise its section/local-file links, layout, offline behavior, Chromium
@@ -75,11 +72,8 @@ npm run test:site
 
 The website checks use the GitHub Pages project path `/packetcode/` and cover
 installation controls, download links, navigation, documentation, and mobile
-layout. The Pages workflow runs them before deployment. The installation-tab
-test expects the macOS/Linux tab by default, so it fails when run on Windows,
-where the site preselects the Windows tab; that is a known test limitation, not
-a regression. See
-[website maintenance](website.md) for the preview and publication workflow.
+layout. The installation-tab test checks the browser's platform default,
+then exercises both choices. See [website maintenance](website.md).
 
 ## Advertised feature map
 
@@ -109,11 +103,10 @@ a regression. See
   authentication/configuration contracts, context accounting, loop detection,
   cache usage, and persisted cost attribution. Fixtures establish client
   behavior against controlled responses, not each upstream service's health.
-- **Distribution:** CI checks six binary targets and a GoReleaser snapshot.
-  Installer tests verify valid/invalid/missing signature branches. Tagged
-  releases repeat platform preflight, PTY and browser checks before publication.
-  Windows CI and release preflight also repeat the persistence package ten
-  times, including held-reader replacement and external-lock regressions.
+- **Distribution** includes all six binary targets and a GoReleaser snapshot.
+  Temporary signing keys exercise the installer and tamper checks. The Windows
+  check repeats the persistence package ten times, including held-reader
+  replacement and external-lock regressions.
 
 These groups make the feature claims traceable. Passing them is not a claim
 that every possible feature combination or external environment was tested.
@@ -143,7 +136,7 @@ The following require their actual service, client, hardware, or credentials:
   filesystem-specific replacement support and external locking still vary.
 - Clean-machine release installation, upgrade/rollback, Apple notarization,
   and Windows certificate/reputation behavior. OS signing runs only when the
-  repository has the required certificates; the release summary reports it.
+  build host has the required certificates.
 
 Streamable HTTP MCP transport, daemon job resumption, managed-computer
 provisioning, and an OS/container sandbox are not shipped features. Their
@@ -151,10 +144,13 @@ design documents and validators do not turn them into tested implementations.
 
 ## Publication gate
 
-Inspect the CI run for the exact commit being released. Publish a new version
-tag only after every required job succeeds; a previous green commit is not
-evidence for a changed tree. While CI is paused (GitHub Actions credits
-exhausted since December 2026), this gate cannot be met: do not tag. Wait for the tagged release workflow as well, then
-verify that all six archives, checksums, and checksum signatures were published.
-The release workflow also attests build provenance. See [releases](releases.md)
-for verification commands and the distinction between Sigstore and OS signing.
+Only `scripts/release.py prepare` should tag a release. It requires a clean
+checkout with passing Windows, macOS and Linux records for that exact commit.
+Cross-compilation alone cannot establish that native tests passed. Linux
+also covers the browser suites, PTY goldens, screenshots, vulnerability
+scan, lint and packaging. Recheck all platforms after a commit changes.
+
+The separate `publish` command verifies the remote branch, tag, signature,
+six archive hashes and build metadata, then verifies the uploaded draft
+before publication. Follow [the release steps](releases.md). Local records
+are maintainer evidence and do not provide an independent build attestation.

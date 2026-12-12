@@ -50,6 +50,9 @@ test('installation tabs show the matching platform command and support keyboard 
   const tabs = page.getByRole('tablist', { name: 'Installation platform' });
   const unix = tabs.getByRole('tab', { name: 'macOS / Linux', exact: true });
   const windows = tabs.getByRole('tab', { name: 'Windows', exact: true });
+  const onWindows = await page.evaluate(() => /Windows/i.test(navigator.userAgent));
+  await expect(onWindows ? windows : unix).toHaveAttribute('aria-selected', 'true');
+  await unix.click();
   await expect(unix).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#install-command-unix')).toContainText('install.sh | bash');
   await windows.click();

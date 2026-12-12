@@ -23,7 +23,7 @@ not instructions to reapply old patches.
 | Codex model catalog and effort | `internal/provider/codex/models.go`, `codex.go`, `cmd/packetcode/providers.go` | `codex_test.go`, `cmd/packetcode/providers_test.go` (fixture catalogs in a temp `CODEX_HOME`) |
 | Selected-row rendering | `internal/ui/theme/highlight.go` | `highlight_test.go`, TUI goldens |
 | Bounded workspace reads | `internal/computers`, `internal/tools` | `local_backend_read_test.go`, `local_backend_fifo_test.go`, `read_file_test.go` |
-| Windows state persistence | `internal/atomicfile` and its persistent-state readers | `share_windows_test.go`, `share_race_test.go`; Windows CI repeats the package ten times |
+| Windows state persistence | `internal/atomicfile` and its persistent-state readers | `share_windows_test.go`, `share_race_test.go`; the Windows release check repeats the package ten times |
 | Offline browser manual | `docs/packetcode-manual.html` | `tests/browser/manual.spec.js` |
 
 Test filenames are relative to the owning package. See
@@ -78,17 +78,16 @@ golangci-lint run ./...
 
 Run these sequentially. For asynchronous tests use `internal/testwait`; prove
 concurrency with barriers instead of elapsed-time ceilings. A timeout needs
-investigation, not a removed assertion. The module floor is Go 1.26.0; CI pins
-(Go 1.26.12, golangci-lint v2.9.0) are defined in `.github/workflows/ci.yml`
-and `.github/workflows/release.yml`.
+investigation, not a removed assertion. The module floor is Go 1.26.0.
+[The release driver](../scripts/release.py) pins Go 1.26.12 and
+golangci-lint v2.9.0.
 
 Lint under `GOOS=linux`, `GOOS=darwin` and `GOOS=windows`, since build tags
 change what is compiled, and pass `--max-issues-per-linter=0
 --max-same-issues=0` so nothing is truncated. If your checkout uses
 `core.autocrlf=true`, `gofmt -l` reports CRLF files that are fine once
-committed; check formatting on LF copies instead. While CI is paused (see
-[the maintainer handoff](maintainer-handoff.md)), these local checks are the
-only evidence a change has.
+committed; check formatting on LF copies instead. See the
+[local release guide](releases.md) for the full check on each OS.
 
 For TUI changes, follow [the PTY harness](tui-parity-harness.md): inspect both
 72×24 and 100×30 captures, update intentional text/style changes, and run

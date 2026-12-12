@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -21,13 +22,28 @@ class ReleaseVerificationTests(unittest.TestCase):
                 main()
             generate.assert_not_called()
 
-    def test_superseded_workflow_is_skipped_before_download(self):
+    def test_superseded_release_is_skipped_before_download(self):
         with patch("sys.argv", ["update_release.py", "--expected-commit", "a" * 40]), \
              patch("update_release.latest_release", return_value={"tag_name": "v0.6.3"}), \
              patch("update_release.run", return_value="b" * 40), \
              patch("update_release.capture") as generate:
             main()
             generate.assert_not_called()
+
+    def test_bad_signature_stops_before_extraction(self):
+        tag = "v0.6.4"
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("sys.argv", ["update_release.py", "--force"]), \
+             patch("update_release.latest_release", return_value={"tag_name": tag}), \
+             patch("update_release.run", return_value="b" * 40), \
+             patch("update_release.tempfile.mkdtemp", return_value=directory), \
+             patch("update_release.subprocess.run", side_effect=[None, None, subprocess.CalledProcessError(1, "verify")]) as run, \
+             patch("update_release.verify_archive") as extract:
+            with self.assertRaises(subprocess.CalledProcessError):
+                main()
+            self.assertIn("checksums.txt.sig", run.call_args_list[1].args[0])
+            self.assertEqual(run.call_args_list[2].args[0][1:4], ["scripts/release.py", "verify", tag])
+            extract.assert_not_called()
 
     def test_stable_tags_exclude_prereleases_and_shell_syntax(self):
         for tag in ("v0.6.3", "v1.20.300"):

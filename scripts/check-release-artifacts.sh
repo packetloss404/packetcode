@@ -10,11 +10,11 @@
 # licence. The gap between those is where a release breaks, on the one day it is
 # most expensive to find out.
 #
-# So CI now builds a snapshot on every push and runs this against it. Every
+# The local release check runs this against the snapshot and tagged build. Every
 # assertion below corresponds to something a user does with the artifacts.
 set -eu
 
-dist="${1:-dist}"
+dist="${1:-dist/release}"
 fail=0
 
 ok() { printf '  ok   %s\n' "$1"; }
@@ -93,7 +93,7 @@ for archive in $expected; do
 		if command -v unzip >/dev/null 2>&1; then
 			listing="$(unzip -Z1 "$dist/$archive" 2>/dev/null)" || listing=""
 		else
-			printf '  skip %s (unzip not installed)\n' "$archive"
+			bad "unzip is required to inspect $archive"
 			continue
 		fi
 		;;
@@ -126,15 +126,7 @@ for archive in $expected; do
 	fi
 done
 
-# Signatures are reported, never required: a dry run and a fork have no OIDC
-# token, and failing them for that would make this script unusable in the place
-# it runs most. The release workflow enforces signing with REQUIRE_SIGNING.
-if [ -f "$dist/checksums.txt.sig" ] && [ -f "$dist/checksums.txt.pem" ]; then
-	ok "checksums.txt is signed"
-else
-	printf '  note checksums.txt is unsigned (expected outside a tagged release)\n'
-fi
-
+# The release driver signs checksums only after these archive checks pass.
 if [ "$fail" -ne 0 ]; then
 	printf '\ncheck-release-artifacts: FAILED\n' >&2
 	exit 1

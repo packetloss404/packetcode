@@ -1,4 +1,4 @@
-.PHONY: build test lint verify vulncheck goreleaser-check release-dry-run release-check install-test smoke smoke-e2e browser-test run clean ci tui-deps tui-snapshots tui-snapshots-claude tui-golden-update tui-golden-check
+.PHONY: build test lint verify vulncheck goreleaser-check release-dry-run release-check install-test smoke smoke-e2e browser-test run clean ci release-checks site-check tui-deps tui-snapshots tui-snapshots-claude tui-golden-update tui-golden-check
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "none")
@@ -27,15 +27,14 @@ goreleaser-check:
 	goreleaser check
 
 # Build the full set of release artifacts locally and assert they are usable.
-# Signing takes its skip paths without credentials, which is the same path a
-# fork and a pull request take.
+# Keep the website, local check results and other dist/ files intact.
 release-dry-run:
 	goreleaser release --snapshot --clean --skip=publish
-	sh scripts/check-release-artifacts.sh dist
+	sh scripts/check-release-artifacts.sh dist/release
 
-# Assert an already-built dist/ without rebuilding it.
+# Assert an already-built dist/release/ without rebuilding it.
 release-check:
-	sh scripts/check-release-artifacts.sh dist
+	sh scripts/check-release-artifacts.sh dist/release
 
 # The installers' signature check, against stubbed curl and cosign. `curl |
 # bash` cannot be dry-run any other way, and it is the code most users meet
@@ -51,9 +50,7 @@ smoke: build
 # provider (tools/smokestub) with an isolated home, asserting credential
 # resolution, an approved write, the fail-closed approval path, the dotenv
 # secret refusal, and the compound-command deny floor. No credentials, no
-# network, no new dependencies. The CI smoke job runs the same script on
-# ubuntu, macos and windows, and the script exits nonzero if any assertion
-# fails, so it gates rather than reports.
+# network, no new dependencies. Each native release check runs this script.
 smoke-e2e:
 	bash smoke.sh
 
@@ -82,7 +79,12 @@ tui-golden-check: build
 run: build
 	./$(BINARY)
 
-ci: verify lint test vulncheck build smoke smoke-e2e browser-test goreleaser-check release-dry-run install-test
+site-check:
+	npm run build:site
+	npm run test:site
+
+ci release-checks:
+	$(TUI_PYTHON) scripts/release.py check
 
 clean:
 	rm -rf bin/ dist/

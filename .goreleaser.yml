@@ -1,24 +1,8 @@
 version: 2
 
-# Release artifacts, and the evidence that they are the ones this repository
-# built.
-#
-# Three separate claims, because they fail separately:
-#
-#   checksums.txt  — these bytes are intact.
-#   cosign         — checksums.txt is the one this workflow produced, so a
-#                    substituted checksum file is caught. Without it the file
-#                    the installers verify against is exactly as forgeable as
-#                    the archive it vouches for, and the whole check is
-#                    circular.
-#   codesign       — the OS will run it without a warning that frightens people
-#                    into disabling the check for everything.
-#
-# Signing is gated on secrets being present rather than assumed, so a release
-# still completes on a repository that has not bought certificates yet. What it
-# must never do is complete *quietly* in that state: the release job prints what
-# was signed and what was skipped, and REQUIRE_SIGNING turns a skip into a
-# failure once the certificates exist. See docs/releases.md.
+# Local packaging only. scripts/release.py signs and verifies before uploading.
+project_name: packetcode
+dist: dist/release
 
 before:
   hooks:
@@ -54,8 +38,8 @@ builds:
         - cmd: ./scripts/sign-windows.sh "{{ .Path }}" "{{ .Os }}"
           output: true
 
-# Developer ID signing and Apple notarization, performed on the Linux release
-# runner -- this needs no macOS machine.
+# Developer ID signing and Apple notarization, performed on the local Linux
+# host -- this needs no macOS machine.
 #
 # Gated on the certificate being configured. envOrDefault, not .Env, because a
 # bare .Env reference on an unset variable fails the template before `enabled`
@@ -99,58 +83,6 @@ checksum:
   name_template: "checksums.txt"
   algorithm: sha256
 
-# Sign checksums.txt with Sigstore, keyless.
-#
-# No key to store, rotate or leak: cosign exchanges the workflow's GitHub OIDC
-# token for a short-lived certificate, and the signature is logged in the public
-# transparency log. What that buys is the missing half of the installers' check
-# -- they verify an archive against checksums.txt, and until now nothing
-# established that checksums.txt was ours.
-#
-# Gated so that a fork, or a local `goreleaser release --snapshot`, does not
-# fail for want of an OIDC token it was never going to have. That gate lives in
-# the script rather than here: `signs` has no `enabled` field, and a script is
-# the version that can be run -- and therefore tested -- without a release.
-signs:
-  - id: checksums
-    cmd: ./scripts/sign-checksums.sh
-    signature: "${artifact}.sig"
-    certificate: "${artifact}.pem"
-    args:
-      - ${artifact}
-      - ${signature}
-      - ${certificate}
-    artifacts: checksum
-    output: true
-
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
-      - "^ci:"
-
+# Only the local publisher may upload artifacts.
 release:
-  footer: |
-    ---
-
-    ## Verifying this release
-
-    Every archive is listed in `checksums.txt`, and `checksums.txt` is itself
-    signed with Sigstore — so a tampered checksum file is caught, not trusted.
-
-    ```bash
-    cosign verify-blob checksums.txt \
-      --signature checksums.txt.sig \
-      --certificate checksums.txt.pem \
-      --certificate-identity-regexp 'https://github.com/packetloss404/packetcode/\.github/workflows/release\.yml@refs/tags/.*' \
-      --certificate-oidc-issuer https://token.actions.githubusercontent.com
-    sha256sum --check --ignore-missing checksums.txt
-    ```
-
-    `install.sh` and `install.ps1` run both checks for you when `cosign` is on
-    PATH, and say so plainly when it is not. Build provenance is attested
-    separately: `gh attestation verify <archive> --repo packetloss404/packetcode`.
-
-    See [docs/releases.md](https://github.com/packetloss404/packetcode/blob/main/docs/releases.md).
+  disable: true

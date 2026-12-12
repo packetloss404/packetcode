@@ -26,14 +26,8 @@ xterm.js 6.0.0 displays the executable's recorded ANSI output without repainting
 its UI. Gallery previews focus on its visible content; **Full original** opens
 the unchanged capture.
 
-## Automatic refresh
+## Local refresh
 
-The [release screenshot workflow](../../.github/workflows/release-screenshots.yml)
-follows a successful Release workflow. It verifies the latest stable release,
-captures its published executable, checks the website, commits the generated
-assets and version labels to `main`, and deploys GitHub Pages. It uses a
-loopback-only demo provider and needs no AI account or API secret. Failed,
-prerelease, and superseded releases cannot replace the website captures.
-
-See [the capture tooling guide](../../tools/screenshots/README.md) for local
-regeneration, validation, manual reruns, and the optional live-provider helper.
+Use the [capture tooling guide](../../tools/screenshots/README.md) to
+verify the latest stable release and regenerate these assets locally.
+Review the changes and run both website checks before publishing.

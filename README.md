@@ -37,13 +37,17 @@ local demo provider in an isolated example project. The website gallery also sho
 the refreshed [v0.6.3 model picker](docs/images/packetcode-models.jpg). See the
 [capture notes](docs/images/README.md) for provenance and regeneration tools.
 Reviewed text-and-style regression snapshots live in
-`testdata/tui/golden/packetcode/` and are checked by CI.
+`testdata/tui/golden/packetcode/` and are checked locally before release.
 
 ## Install
 
 Prebuilt executables are available for macOS (Apple silicon and Intel), Linux
 (x86-64 and ARM64), and Windows (x86-64 and ARM64). Go is only needed to build
 from source.
+
+For releases after v0.6.3 both installers require OpenSSH with
+`ssh-keygen -Y` support to verify the download. On Windows, install the
+OpenSSH Client optional feature if it is missing.
 
 Install the latest macOS or Linux release:
 
@@ -121,20 +125,14 @@ refuse to run it until you clear the flag with
 warning. `install.sh` avoids the macOS case entirely, because a file fetched
 with `curl` is never marked quarantined in the first place.
 
-Both installers check the download against `checksums.txt`, and check
-`checksums.txt` itself against its Sigstore signature when `cosign` is on
-`PATH` — the second is the one that matters, since anyone who could serve you a
-modified archive could serve the matching checksum file beside it. They say so
-plainly when `cosign` is absent, and refuse outright when a signature is present
-and does not verify. Pass `REQUIRE_SIGNATURE=1` (or `-RequireSignature` on
-Windows) to make an unverifiable download an error rather than a note.
+Both current installers verify the archive against `checksums.txt`. For
+versions after v0.6.3 they also require OpenSSH `ssh-keygen -Y` to verify
+the checksum signature against a public key pinned in the installer.
+Use the latest installer when upgrading from an older version.
 
-Signing starts at v0.6.0. Earlier releases publish no signature at all, so
-requiring one against those fails rather than passing quietly — which is the
-right outcome, and worth knowing before you pin an older version in something
-unattended. From v0.6.0 the release also carries a SLSA build-provenance
-attestation covering every archive, verifiable with
-`gh attestation verify <archive> --repo packetloss404/packetcode`.
+For older releases through v0.6.3, the installers use `cosign` if available.
+Use `REQUIRE_SIGNATURE=1` or `-RequireSignature` to require legacy verification.
+Releases before v0.6.0 were unsigned.
 
 See [docs/releases.md](docs/releases.md) for what is published, how to verify a
 download by hand, and how release signing is configured.
@@ -144,7 +142,7 @@ download by hand, and how release signing is configured.
 Building from source requires Go 1.26.0 or newer.
 
 Use Go 1.26.12 or newer for the current standard-library security fixes.
-CI and releases pin 1.26.12; the module's language minimum remains 1.26.0.
+Local release checks pin 1.26.12. The module's language minimum remains 1.26.0.
 
 ```bash
 make build
@@ -796,7 +794,7 @@ make tui-golden-check
 The PTY commands require Linux, macOS, or WSL and the dependencies in
 `scripts/requirements-tui.txt`. Documentation-only edits need link, command,
 and consistency checks; changes to runtime behavior also need the relevant
-tests and CI checks.
+tests and [local release checks](docs/releases.md).
 
 The credential-free `--tui-fixture=<state>` development flag renders deterministic lifecycle states for PTY snapshots without loading config, providers, credentials, sessions, hooks, MCP, or project files.
 

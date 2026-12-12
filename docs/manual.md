@@ -10,6 +10,10 @@ Prebuilt executables are available for macOS (Apple silicon and Intel), Linux
 (x86-64 and ARM64), and Windows (x86-64 and ARM64). You do not need Go to run a
 release download.
 
+For releases after v0.6.3 both installers require OpenSSH with
+`ssh-keygen -Y` support to verify the download. On Windows, install the
+OpenSSH Client optional feature if it is missing.
+
 ### macOS or Linux release install
 
 The installer detects your operating system and architecture, verifies the
@@ -50,8 +54,7 @@ the [release guide](releases.md) explains checksum and signature verification.
 ### Build from source
 
 Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for
-the current standard-library security fixes; this is the version pinned by CI and
-releases. The language minimum remains 1.26.0.
+the current standard-library security fixes. Local releases pin 1.26.12. The language minimum remains 1.26.0.
 
 ```bash
 make build

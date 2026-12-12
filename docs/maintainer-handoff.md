@@ -4,19 +4,16 @@ Updated: 2026-12-12
 
 ## December 2026 state
 
-**CI is paused.** The GitHub Actions credits are exhausted, so `ci.yml`,
-`release.yml` and the Pages workflow cannot run. Until they are restored:
+**Run checks and releases locally.** The [release guide](releases.md)
+covers one-time key setup, per-platform checks, local preparation and
+explicit publication to GitHub Releases. No push, pull request or tag
+starts a repository workflow. The [publication gate](testing.md#publication-gate)
+requires native results for the same clean commit on Windows, macOS and
+Linux. The website and release screenshots also have local commands.
 
-- Verify locally before pushing: the affected packages' tests, `golangci-lint`
-  under `GOOS=linux`, `darwin` and `windows`, the TUI goldens when rendering
-  changes (see [testing](testing.md) for the Docker route on Windows), the
-  browser suites when the manual or site changes, and a clean-container run of
-  `install.sh` when the installer changes.
-- Do not tag a release. The [publication gate](testing.md#publication-gate)
-  requires a green CI run for the exact commit.
-
-That matters for the Codex model retirement below: the fixes are on `main`, but
-users of the released v0.6.3 only get them from a new release.
+Users of v0.6.3 need a new release to receive the default-model change.
+Until then they can select an available model explicitly, for example
+`packetcode --provider codex --model gpt-6.3-astra`.
 
 **Codex model retirement.** The Codex backend now hides `gpt-5.6-sol` and
 retires it on 2026-12-23. It was packetcode's default Codex model. On `main`:
@@ -53,7 +50,7 @@ Background jobs do not show these notices yet; see [backlog.md](backlog.md).
 
 The public site is [packetloss404.github.io/packetcode](https://packetloss404.github.io/packetcode/).
 Edit `site/`, run `npm run build:site` and `npm run test:site`, and use the
-dedicated GitHub Pages workflow to deploy. The site includes a getting-started
+tested `dist/site/` files for static hosting. The site includes a getting-started
 guide and the offline HTML manual. Website maintenance and deployment settings
 are documented in [docs/website.md](website.md).
 
@@ -64,15 +61,15 @@ prebuilt macOS, Linux, and Windows installs. The
 [release guide](releases.md) maps all six platform archives and documents
 native and cross-compilation commands. Go is only required for source builds.
 Local builds use the current checkout's version; published archives, signed
-checksums, and attestations come from the tagged release workflow.
+checksums and build metadata come from the local release driver.
 
 ## October feature validation
 
 Start with [testing and coverage limits](testing.md) for the advertised
 feature map and reproducible checks. The new executable tests drive the actual
 CLI through isolated provider, ACP, skills, and Sugar fixtures. Chromium tests
-exercise the offline HTML manual on desktop/mobile; both CI and tagged releases
-gate on them. They do not replace the terminal PTY gate or external service
+exercise the offline HTML manual on desktop/mobile. The Linux release check
+runs them. They do not replace the terminal PTY gate or external service
 checks.
 
 This pass fixes command help/argument handling, malformed-skill JSON exit
@@ -84,15 +81,14 @@ Cost tallies retain aggregate fields and
 add model buckets; older binaries can discard those buckets. Stalled SFTP
 cancellation and the external checks in the coverage guide remain open.
 
-When CI is available, check its run for the current commit and the release
-workflow for its tag; the September baseline below is historical evidence, not
-the current result.
+Use current local results for the commit and check the published assets.
+The September baseline below is historical evidence.
 
 The latest security and lifecycle hardening is documented in
 [the September 8 review](audit/hardening-2026-09-08.md). For routine fixes,
 test commands, and recovery during the next month, start with
 [the maintenance guide](maintenance.md). The architecture notes below
-remain useful; Git and the current CI run are authoritative for shipped work.
+remain useful; Git and the published release are authoritative for shipped work.
 For implementation contracts and regression locations, read
 [the developer guide](development.md).
 
@@ -246,7 +242,7 @@ The August 14–31 passes materially changed the product and supersede the old
   Markdown prompt-command extensions plus explicit close. Skills reach ACP
   agents through the shared index/tool path, though user-invocable skills are
   not yet in its command catalogue.
-- Release archives are signed/attested and dry-run in CI; on-disk formats have
+- Local builds verify signed archive checksums before publication. On-disk formats have
   an executable compatibility contract; config reports unknown/newer fields;
   and session/job publication is fsync-backed.
 - `packetcode --help` now names all five command families and shares one command
@@ -478,13 +474,13 @@ For documentation changes, check:
 The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
 steps are:
 
-1. Restore CI, then cut a release so v0.6.3 users get the Codex default-model
-   change before `gpt-5.6-sol` retires on 2026-12-23.
+1. Pin the release public key and cut a local release so v0.6.3 users get
+   the new Codex default before `gpt-5.6-sol` retires on 2026-12-23.
 2. Reproduce the SFTP cancellation risk from the September 8 review. Keep the
    fix bounded and preserve backend parity.
 3. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
-   command already has contract tests and build/CI help smoke coverage.
+   command already has contract tests and native help smoke coverage.
 4. Return to the Bubble Tea v2 migration for enhanced key reporting and
    synchronized output against the committed golden/protocol contract; add tall
    approval/tool fixtures and a native ConPTY evidence lane alongside it.

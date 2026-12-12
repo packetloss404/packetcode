@@ -1,12 +1,10 @@
-# Release screenshot automation
+# Local release screenshots
 
-Every successful **Release** workflow is followed by
-[Release screenshots](../../.github/workflows/release-screenshots.yml). It runs
-from `main`, selects the latest stable release, verifies the published archive's
-SHA-256 and the executable's version/commit against its Git tag, and captures
-four ordinary application sessions. A release commit must belong to `main`;
-failed releases, prereleases, and superseded workflow runs cannot replace the
-current images.
+After publication, run the capture tool from `main`. It checks the latest
+stable release, validates the archive hash and executable version against
+the Git tag, then captures four application sessions. It also verifies the
+OpenSSH signature before executing a local release. The release commit must
+belong to `main`.
 
 The real executable runs in a POSIX PTY against a loopback-only, scripted
 OpenAI-compatible provider named **Local demo**. Each scenario has fresh app
@@ -15,33 +13,21 @@ the pending patch and permission prompt, background jobs, and picker UI come
 from the running app. The patch is never approved. No TUI fixture mode or
 injected UI state is involved, and no AI account or API secret is needed.
 
-The app receives an allowlisted environment without developer credentials or
-the Actions repository token. ANSI recordings are rendered by pinned xterm.js
+The app receives an allowlisted environment without developer credentials. ANSI recordings are rendered by pinned xterm.js
 in Chromium, then captured as full, unedited 1280 × 720 JPEGs. Content bounds
 are measured from the rendered terminal so previews stay focused even if a
 release changes layout or runner fonts. Original files remain available from
 the website's enlarged viewer.
 
-The workflow updates the four images, `docs/images/captures.json`, the capture
-notes, website preview bounds and labels, and README version references. It
-rebases onto current `main`, builds and checks the resulting website, and only
-then pushes its bot commit. It uploads that tested build and deploys Pages in
-the same workflow: pushes made with `GITHUB_TOKEN` do not start the usual Pages
-workflow. Both workflows share the production concurrency queue. A failed
-capture or browser check leaves published source and Pages unchanged; failures
-retain image/ANSI evidence for seven days.
-
-Repository `contents: write` is scoped to the refresh job. Pages deployment has
-separate `pages: write` and `id-token: write` permissions. The existing
-`github-pages` environment remains restricted to `main`. If branch protection
-is added later, allow the bot's generated-asset update through that policy or
-switch publication to reviewed pull requests; the workflow never force-pushes
-or bypasses branch rules.
+The tool updates the four images, `docs/images/captures.json`, capture
+notes, website preview bounds and labels, and README version references.
+Review the diff and the originals before committing. Nothing pushes or
+deploys automatically.
 
 ## Local regeneration
 
 Requirements: macOS or Linux, GitHub CLI authenticated for the repository,
-Python 3.13+, Node.js 20+, and the repository's pinned dependencies. Fetch the
+OpenSSH, Python 3.13+, Node.js 20+, and the repository's pinned dependencies. Fetch the
 release tags before running:
 
 ```bash
@@ -66,24 +52,9 @@ npm run test:site
 ```
 
 `npm run screenshots:release` is a convenience entry point when `python3` has
-the dependencies installed. CI also builds the current application code and
-drives all four scenarios on every pull request, catching UI/protocol changes
-before a release is tagged. Preview images are retained as an Actions artifact.
-
-## Manual workflow rerun
-
-After the workflow exists on `main`, use **Actions → Release screenshots → Run
-workflow**, or:
-
-```bash
-gh workflow run release-screenshots.yml --ref main -f force=true
-```
-
-Leave the tag blank to use latest. Older releases are deliberately rejected.
-If the release is newer than an earlier queued run, that earlier run is skipped.
-If a concurrent source edit conflicts during rebase, the job fails without
-pushing; rerun against the updated `main`. If only deployment failed after the
-bot commit, rerun the existing **Website** workflow from `main` to deploy it.
+the dependencies installed. The Linux release check also exercises all
+four scenarios with the current application code. After checking the new
+images follow [the website guide](../../docs/website.md#static-publication).
 
 ## Optional live-provider captures
 

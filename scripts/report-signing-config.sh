@@ -16,8 +16,8 @@ printf '%s\n' \
 	'' \
 	'| artifact | signed |' \
 	'| --- | --- |' \
-	'| checksums.txt (Sigstore) | yes — keyless, always available in this workflow |' \
+	'| checksums.txt (OpenSSH) | required for publication |' \
 	"| macOS binaries (Developer ID + notarization) | $macos |" \
 	"| Windows binaries (Authenticode) | $windows |" \
 	'' \
-	"REQUIRE_SIGNING=${REQUIRE_SIGNING:-0}. Set the repository variable to 1 once certificates exist, and a missing one fails the release instead of shipping unsigned."
+	"REQUIRE_SIGNING=${REQUIRE_SIGNING:-0}. Set the environment variable to 1 once certificates exist, and a missing one fails the release instead of shipping unsigned."

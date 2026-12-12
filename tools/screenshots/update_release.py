@@ -11,6 +11,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -114,17 +115,11 @@ xterm.js 6.0.0 displays the executable's recorded ANSI output without repainting
 its UI. Gallery previews focus on its visible content; **Full original** opens
 the unchanged capture.
 
-## Automatic refresh
+## Local refresh
 
-The [release screenshot workflow](../../.github/workflows/release-screenshots.yml)
-follows a successful Release workflow. It verifies the latest stable release,
-captures its published executable, checks the website, commits the generated
-assets and version labels to `main`, and deploys GitHub Pages. It uses a
-loopback-only demo provider and needs no AI account or API secret. Failed,
-prerelease, and superseded releases cannot replace the website captures.
-
-See [the capture tooling guide](../../tools/screenshots/README.md) for local
-regeneration, validation, manual reruns, and the optional live-provider helper.
+Use the [capture tooling guide](../../tools/screenshots/README.md) to
+verify the latest stable release and regenerate these assets locally.
+Review the changes and run both website checks before publishing.
 '''
     # Validate every replacement before writing any published source files.
     for state in STATES:
@@ -139,7 +134,7 @@ regeneration, validation, manual reruns, and the optional live-provider helper.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", default="", help="Must be the current latest stable release; blank selects it")
-    parser.add_argument("--expected-commit", default="", help="Release workflow head SHA; superseded runs are skipped")
+    parser.add_argument("--expected-commit", default="", help="Expected release commit")
     parser.add_argument("--no-apply", action="store_true", help="Generate evidence under dist/ without modifying the website")
     parser.add_argument("--force", action="store_true", help="Regenerate an already current capture recipe")
     args = parser.parse_args()
@@ -149,7 +144,7 @@ def main():
         raise ValueError("Refusing to replace website screenshots with an older release")
     commit = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
     if args.expected_commit and args.expected_commit != commit:
-        print("Skipping superseded release workflow")
+        print("Skipping superseded release")
         return
     subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], cwd=ROOT, check=True)
     fingerprint = recipe_hash()
@@ -165,8 +160,14 @@ def main():
     parent.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix=tag + "-", dir=parent))
     archive = output / f"packetcode-{os_name}-{architecture}.tar.gz"
-    subprocess.run(["gh", "release", "download", tag, "--repo", REPOSITORY, "--pattern", archive.name,
-                    "--pattern", "checksums.txt", "--dir", str(output)], cwd=ROOT, check=True)
+    patterns = ["--pattern", archive.name, "--pattern", "checksums.txt"]
+    local_release = tuple(map(int, tag[1:].split("."))) > (0, 6, 3)
+    if local_release:
+        patterns.extend(["--pattern", "checksums.txt.sig"])
+    subprocess.run(["gh", "release", "download", tag, "--repo", REPOSITORY,
+                    *patterns, "--dir", str(output)], cwd=ROOT, check=True)
+    if local_release:
+        subprocess.run([sys.executable, "scripts/release.py", "verify", tag, str(output)], cwd=ROOT, check=True)
     binary = output / "packetcode"
     archive_hash = verify_archive(archive, output / "checksums.txt", binary)
     version = run(str(binary), "--version", env={"PATH": os.environ["PATH"], "HOME": str(output)})

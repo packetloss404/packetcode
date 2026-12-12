@@ -418,7 +418,7 @@
 
       <section id="quick-start" aria-labelledby="quick-start-title">
         <h2 id="quick-start-title"><span class="section-no">01</span><a class="anchor-link" href="#quick-start">Install and start</a></h2>
-        <p>Prebuilt executables are available for macOS (Apple silicon and Intel), Linux (x86-64 and ARM64), and Windows (x86-64 and ARM64). You do not need Go to run a release download. Run it from the project directory you want it to work in; inside a Git repository it resolves the repository root as the native file-tool boundary.</p>
+        <p>Prebuilt executables are available for macOS (Apple silicon and Intel), Linux (x86-64 and ARM64), and Windows (x86-64 and ARM64). You do not need Go to run a release download. For releases after v0.6.3 both installers require OpenSSH with <code>ssh-keygen -Y</code> support. Run the application from the project directory you want it to work in; inside a Git repository it resolves the repository root as the native file-tool boundary.</p>
 
         <h3 id="install-release">macOS or Linux release install</h3>
         <p>The installer detects your operating system and architecture, verifies the archive checksum, and installs into <code>/usr/local/bin</code>:</p>
@@ -437,7 +437,7 @@ packetcode</code></pre>
         <p>The default install directory is <code>%LOCALAPPDATA%\Programs\PacketCode\bin</code>. Add it to <code>PATH</code> to use <code>packetcode</code> without the full path in future terminals. The <a href="../README.md#download-a-binary-directly">README</a> lists all six downloads; the <a href="releases.md">release guide</a> explains checksum and signature verification.</p>
 
         <h3 id="build-source">Build from source</h3>
-        <p>Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for the current standard-library security fixes; CI and releases pin 1.26.12. The language minimum remains 1.26.0.</p>
+        <p>Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for the current standard-library security fixes. Local releases pin 1.26.12. The language minimum remains 1.26.0.</p>
         <div class="cards">
           <div class="card">
             <h4>macOS / Linux</h4>

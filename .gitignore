@@ -37,6 +37,8 @@ Thumbs.db
 .env
 .env.local
 *.local
+packetcode-release
+*.key
 
 # Local PTY captures may contain machine/user-specific welcome text.
 /testdata/tui/captures/

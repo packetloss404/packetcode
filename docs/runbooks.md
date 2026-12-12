@@ -500,8 +500,7 @@ go build ./... && go test ./... && make vulncheck
    `docs/audit/patches/P10b-x-crypto-v0.56.0-go1.26.patch` for the prepared
    version of exactly this case.
 3. If the fix is in the standard library, it is a **toolchain** upgrade: install
-   the newer Go and change `GO_VERSION` in `.github/workflows/ci.yml` and
-   `release.yml`. No code change.
+   the newer Go and update `GO` in `scripts/release.py` and the release docs.
 
 **Do not** bump these without the stated extra check (audit section 8.5):
 BurntSushi/toml (run `internal/config` tests), bubbletea/lipgloss/bubbles (v2 is
@@ -512,34 +511,11 @@ a breaking migration with its own golden harness), mattn/go-runewidth (re-run
 
 ## R15. Verify a downloaded release
 
-```bash
-cosign verify-blob checksums.txt \
-  --signature checksums.txt.sig \
-  --certificate checksums.txt.pem \
-  --certificate-identity-regexp 'https://github.com/packetloss404/packetcode/\.github/workflows/release\.yml@refs/tags/.*' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-sha256sum --check --ignore-missing checksums.txt
-gh attestation verify packetcode-linux-amd64.tar.gz --repo packetloss404/packetcode
-```
-
-On macOS, use `shasum -a 256 --check --ignore-missing checksums.txt` for the
-checksum step. Use your downloaded archive's name for `gh attestation verify`.
-
-`install.sh` and `install.ps1` do the first two for you when `cosign` is
-present. To require signature verification, install `cosign` and use:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | REQUIRE_SIGNATURE=1 bash
-```
-
-Set `REQUIRE_SIGNATURE` on `bash`, which runs the installer.
-
-```powershell
-.\install.ps1 -RequireSignature
-```
-
-A signature that is present and *invalid* always aborts, in both scripts.
-`bash scripts/test-install-verify.sh` exercises those branches against stubs.
+Use the [release verification instructions](releases.md#verifying-a-download)
+with the tag you requested. Current installers require OpenSSH verification
+for versions after v0.6.3. For legacy Sigstore releases, require `cosign`
+verification with `REQUIRE_SIGNATURE=1` or `-RequireSignature`. Treat a
+missing or invalid expected signature as a reason to stop.
 
 ---
 

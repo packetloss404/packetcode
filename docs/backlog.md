@@ -17,12 +17,12 @@ copy its code or prompt text.
 
 ## v1 Release Readiness
 
-- Restore CI. As of 2026-12-12 the GitHub Actions credits are exhausted, so
-  neither `ci.yml` nor `release.yml` can run, and the publication gate in
-  [testing](testing.md) cannot be met: it requires a green CI run for the
-  exact commit being released. Until credits are restored, verify locally
-  (tests, `golangci-lint` under `GOOS=linux`, `darwin` and `windows`, the TUI
-  goldens, and the browser suites) and do not tag a release.
+- Pin the maintainer's release public key in both installers and complete
+  the [first local release](releases.md) before `gpt-5.6-sol` retires on
+  2026-12-23. Collect native results for the release commit on all three
+  platforms. The default-model change has yet to reach v0.6.3 users.
+- Choose a static host for future [website](website.md) updates. The current
+  Pages site will stay at its last deployment.
 - Make SFTP I/O cancellation-aware. Local and SSH whole-file reads now reject
   non-regular files and enforce a 16 MiB cap. A stalled SFTP operation can still
   outlive cancellation; reproduce that case before changing shared-connection
@@ -31,27 +31,24 @@ copy its code or prompt text.
   and took 88s with `TestManager_ReadOnlyJobWithoutVerifyRootCannotSeeWorktree`
   failing outright when three `golangci-lint` passes ran alongside it. It
   passes in isolation every time; the tests are tuned for an idle machine, and
-  a CI runner is not one. The known flakes are fixed (the transcript deadline,
+  a busy build host is not one. The known flakes are fixed (the transcript deadline,
   the PowerShell hook cold start, and the resubmit terminal-versus-flush race,
   whose test now waits for the record on disk), so this is the most likely
   source of the next unexplained red run. Rerun the package alone before
   treating a failure as a regression, and look at timeouts and worktree/process
   setup cost rather than at the assertions.
-- Move the CI toolchain to Go 1.27 once golangci-lint ships a build against
+- Move the release toolchain to Go 1.27 once golangci-lint ships a build against
   it. Attempted 2026-09-05 and reverted the same day: golangci-lint v2.9.0
-  (still the pinned `GOLANGCI_LINT_VERSION`) is itself built with Go 1.26 and
+  (pinned in `scripts/release.py`) is itself built with Go 1.26 and
   panics on a 1.27 standard library with
   `file requires newer Go version go1.27 (application built with go1.26)`,
-  so the CI Go version cannot move ahead of the linter's own build. CI and
-  releases pin Go 1.26.12 for the current standard-library security fixes. The
+  so the release Go version cannot move ahead of the linter's own build.
+  Local releases pin Go 1.26.12 for the current standard-library security fixes. The
   module floor is `go 1.26.0` and does not need to move with it.
-- Sign the release binaries. `checksums.txt` is signed (keyless Sigstore) and
-  attested, and both installers verify it; the binaries themselves are not
-  OS-signed. Both OS signing paths are wired in the release workflow but
-  dormant: the repository has no signing secrets, so the gates skip, and
-  `REQUIRE_SIGNING=1` would turn that skip into a failed release. macOS needs
-  only an Apple Developer account (99 USD/yr); the GoReleaser notarization
-  path runs on the existing Linux runner and needs no code change. **Windows is
+- Sign the release binaries. New releases use OpenSSH for the checksum
+  file. OS signatures are separate. The hooks need local credentials.
+  `REQUIRE_SIGNING=1` enforces both. The macOS notarization path runs on
+  the Linux build host with an Apple Developer account. **Windows is
   not just a purchase:** `scripts/sign-windows.sh` takes an exportable PKCS#12
   and runs `osslsigncode -pkcs12`, but since June 2023 public CAs only issue
   code-signing keys held in an HSM, so a bought certificate cannot be used
@@ -508,11 +505,6 @@ review-gate, and Flight surfaces to show them in. See
   `internal/jobs`, `internal/mcp` and `internal/tools`. Many carry security
   reasoning, so trim one package at a time and prove each pass is
   comment-only by comparing the files with comments stripped.
-- Make the website's installation-tab test independent of the host OS.
-  `tests/site/site.spec.js` expects the macOS/Linux tab to be selected by
-  default, but `site/assets` selects the Windows tab when the browser reports
-  Windows, so the test fails on a Windows machine while passing on CI's Linux
-  runner. Pin the test's user agent, or assert per platform.
 
 ## PacketADE Integration and BridgeCode-Plus
 

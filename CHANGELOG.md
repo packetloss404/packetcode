@@ -43,9 +43,11 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
   cut off mid-pipe installs nothing, and it reads the latest release from
   the GitHub redirect instead of the rate-limited API.
 
-- CI and release builds use Go 1.26.12 for the current standard-library
-  security fixes. CI retains the Apple silicon executable and its SHA-256
-  checksum as a downloadable rebuild artifact.
+- Releases now run locally. Native checks on Linux, macOS and Windows must
+  pass on the same commit. New releases use a version-bound OpenSSH signature
+  over archive and build metadata checksums. Use the current installer with
+  `ssh-keygen` when upgrading. Legacy versions retain Sigstore verification.
+  Release builds pin Go 1.26.12. Website checks now handle Windows selection.
 
 - Ollama's context meter, model catalog, and automatic compaction use the
   configured `num_ctx` limit, capped to the model's supported maximum. Automatic

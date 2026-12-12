@@ -3,9 +3,8 @@ param(
     [string]$Version = "latest",
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\PacketCode\bin"),
 
-    # Abort unless the Sigstore signature on checksums.txt verifies. Off by
-    # default only because cosign is rarely installed on Windows and releases
-    # before v0.6.0 are unsigned; turn it on for anything unattended.
+    # Require cosign verification through v0.6.3. Newer releases always
+    # require an OpenSSH signature.
     [switch]$RequireSignature
 )
 
@@ -24,8 +23,38 @@ if ($Version -eq "latest") {
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/latest"
     $Version = [string]$release.tag_name
 }
-if ([string]::IsNullOrWhiteSpace($Version)) {
+if ($Version -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+\z') {
     throw "packetcode: could not determine a release version"
+}
+
+function Confirm-ReleaseSignature([string]$Directory, [string]$Tag) {
+    $RELEASE_KEY=''
+    if (-not $RELEASE_KEY) {
+        throw "packetcode: no release public key pinned in this installer"
+    }
+    $allowed = Join-Path $Directory "allowed_signers"
+    $signature = Join-Path $Directory "checksums.txt.sig"
+    Set-Content -LiteralPath $allowed -Value "packetcode $RELEASE_KEY" -Encoding ascii
+    # Preserve the exact LF bytes even under Windows PowerShell 5.1.
+    $process = [System.Diagnostics.Process]::new()
+    $process.StartInfo.FileName = (Get-Command ssh-keygen -CommandType Application -ErrorAction Stop).Source
+    $process.StartInfo.UseShellExecute = $false
+    $process.StartInfo.CreateNoWindow = $true
+    $process.StartInfo.RedirectStandardInput = $true
+    $process.StartInfo.Arguments = '-Y verify -f "{0}" -I packetcode -n packetcode-{1} -s "{2}"' -f $allowed, $Tag, $signature
+    $bytes = [System.IO.File]::ReadAllBytes((Join-Path $Directory "checksums.txt"))
+    try {
+        [void]$process.Start()
+        $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $process.StandardInput.Close()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            throw "packetcode: the signature on checksums.txt did NOT verify."
+        }
+    }
+    finally {
+        $process.Dispose()
+    }
 }
 
 $archive = "packetcode-windows-$architecture.zip"
@@ -41,56 +70,56 @@ try {
     Invoke-WebRequest -Uri "$releaseBase/$archive" -OutFile $archivePath
     Invoke-WebRequest -Uri "$releaseBase/checksums.txt" -OutFile $checksumsPath
 
-    # Check the checksum file before believing what it says.
-    #
-    # Matching the archive against checksums.txt proves the download was not
-    # corrupted. It proves nothing about substitution: whoever could serve a
-    # modified archive could serve the checksums.txt that matches it, and this
-    # script would confirm the forgery. The signature is what ends the chain
-    # somewhere an attacker does not control.
-    $cosign = Get-Command cosign -ErrorAction SilentlyContinue
-    if (-not $cosign) {
-        if ($RequireSignature) {
-            throw "packetcode: -RequireSignature was given but cosign is not installed (https://docs.sigstore.dev/cosign/installation/)"
-        }
-        Write-Host "  note: cosign is not installed, so the checksum file's signature was not checked."
-        Write-Host "        Install cosign and re-run with -RequireSignature to verify properly."
+    if ($Version -cnotmatch '^v0\.([0-5]\.[0-9]+|6\.[0-3])\z') {
+        Invoke-WebRequest -Uri "$releaseBase/checksums.txt.sig" -OutFile (Join-Path $temporaryRoot "checksums.txt.sig")
+        Confirm-ReleaseSignature $temporaryRoot $Version
     }
     else {
-        $signaturePath = Join-Path $temporaryRoot "checksums.txt.sig"
-        $certificatePath = Join-Path $temporaryRoot "checksums.txt.pem"
-        $haveSignature = $true
-        foreach ($pair in @(@("$releaseBase/checksums.txt.sig", $signaturePath),
-                            @("$releaseBase/checksums.txt.pem", $certificatePath))) {
-            try {
-                Invoke-WebRequest -Uri $pair[0] -OutFile $pair[1] -ErrorAction Stop
-            }
-            catch {
-                $haveSignature = $false
-                break
-            }
-        }
-
-        if (-not $haveSignature) {
+        # Only legacy tags used Sigstore.
+        $cosign = Get-Command cosign -ErrorAction SilentlyContinue
+        if (-not $cosign) {
             if ($RequireSignature) {
-                throw "packetcode: -RequireSignature was given but $Version publishes no signature"
+                throw "packetcode: -RequireSignature was given but cosign is not installed (https://docs.sigstore.dev/cosign/installation/)"
             }
-            Write-Host "  note: $Version has no signature (releases before v0.6.0 are unsigned)."
+            Write-Host "  note: cosign is not installed, so the checksum file's signature was not checked."
+            Write-Host "        Install cosign and re-run with -RequireSignature to verify properly."
         }
         else {
-            $identity = "^https://github.com/$([regex]::Escape($repository))/\.github/workflows/release\.yml@refs/tags/"
-            & $cosign.Source verify-blob $checksumsPath `
-                --signature $signaturePath `
-                --certificate $certificatePath `
-                --certificate-identity-regexp $identity `
-                --certificate-oidc-issuer "https://token.actions.githubusercontent.com" 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                # Always fatal. A signature that is present and does not verify
-                # is a failed guarantee, not a missing one, and must never be
-                # softened into the "unsigned release" path above.
-                throw "packetcode: the signature on checksums.txt did NOT verify. Refusing to install - this is what a substituted release looks like."
+            $signaturePath = Join-Path $temporaryRoot "checksums.txt.sig"
+            $certificatePath = Join-Path $temporaryRoot "checksums.txt.pem"
+            $haveSignature = $true
+            foreach ($pair in @(@("$releaseBase/checksums.txt.sig", $signaturePath),
+                                @("$releaseBase/checksums.txt.pem", $certificatePath))) {
+                try {
+                    Invoke-WebRequest -Uri $pair[0] -OutFile $pair[1] -ErrorAction Stop
+                }
+                catch {
+                    $haveSignature = $false
+                    break
+                }
             }
-            Write-Host "  signature verified: checksums.txt was produced by $repository's release workflow."
+
+            if (-not $haveSignature) {
+                if ($RequireSignature) {
+                    throw "packetcode: -RequireSignature was given but $Version publishes no signature"
+                }
+                Write-Host "  note: $Version has no signature (releases before v0.6.0 are unsigned)."
+            }
+            else {
+                $identity = "^https://github.com/$([regex]::Escape($repository))/\.github/workflows/release\.yml@refs/tags/"
+                & $cosign.Source verify-blob $checksumsPath `
+                    --signature $signaturePath `
+                    --certificate $certificatePath `
+                    --certificate-identity-regexp $identity `
+                    --certificate-oidc-issuer "https://token.actions.githubusercontent.com" 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    # Always fatal. A signature that is present and does not verify
+                    # is a failed guarantee, not a missing one, and must never be
+                    # softened into the "unsigned release" path above.
+                    throw "packetcode: the signature on checksums.txt did NOT verify. Refusing to install - this is what a substituted release looks like."
+                }
+                Write-Host "  signature verified: checksums.txt was produced by $repository's release workflow."
+            }
         }
     }
 

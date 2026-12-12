@@ -5,8 +5,8 @@ stream into a terminal-cell emulator, and compares reviewed, credential-free
 goldens. It does not use a browser or Playwright.
 
 The PTY layer requires Linux, macOS, or WSL. Native Windows/ConPTY remains a
-manual release check; cross-platform Go layout/key tests still run on Windows
-CI. See [Supported terminals](supported-terminals.md).
+manual release check; cross-platform Go layout/key tests still run in the Windows
+release check. See [Supported terminals](supported-terminals.md).
 
 ## Reproducible setup
 
@@ -24,7 +24,7 @@ No credentials are written to reviewed goldens. Run Claude comparisons only in
 an already authenticated local environment and inspect generated `.ansi` files
 before sharing them.
 
-## CI goldens
+## Release goldens
 
 ```sh
 make tui-golden-check   # regenerate in a temporary directory and diff
@@ -58,7 +58,7 @@ the production-component Go view; the resize fixture requires it again after
 SIGWINCH. Cell goldens alone are not treated as proof that a complex cluster
 survived.
 
-CI runs the golden gate on Ubuntu. The same gate blocks tagged releases.
+The Linux release check runs the golden gate before tagging.
 Component/layout tests also render every lifecycle fixture at `72x24`, `80x24`,
 `100x30`, and `120x40` on Ubuntu, macOS, and Windows.
 

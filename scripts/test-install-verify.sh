@@ -52,7 +52,7 @@ run() {
 	(
 		set +e
 		REPO="packetloss404/packetcode"
-		VERSION="v9.9.9"
+		VERSION="v0.6.3"
 		CHECKSUMS_URL="https://example.invalid/checksums.txt"
 		TMPDIR="$(mktemp -d)"
 		trap 'rm -rf "$TMPDIR"' EXIT
@@ -63,6 +63,8 @@ run() {
 		# which is what lets the "cosign is not installed" branch be reached.
 		if [ "$cosign_present" = "yes" ]; then
 			eval 'cosign() { return '"$verify_rc"'; }'
+		else
+			command() { return 1; }
 		fi
 		curl() {
 			local out=""

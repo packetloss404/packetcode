@@ -7,7 +7,7 @@ the source of truth for product behavior and download names.
 ## Build and preview
 
 The website uses plain HTML, CSS, and JavaScript. Its build needs Node.js 20 or
-newer (CI uses Node.js 24) and adds no runtime framework or package dependencies:
+newer (Node.js 24 recommended) and adds no runtime framework or package dependencies:
 
 ```bash
 npm run build:site
@@ -45,11 +45,9 @@ without alteration.
 When replacing captures, update each gallery link's `data-screenshot-crop`
 bounds so both the preview and enlarged viewer focus on the current app area.
 
-Successful releases automatically refresh these assets using the released
-executable and a local demo provider. The [capture tooling guide](../tools/screenshots/README.md)
-describes checksum verification, isolated sessions, source updates, the bot's
-commit to `main`, and deployment. No AI credentials are required. CI exercises
-the capture scenarios with current application code before release.
+After publication, use the [capture guide](../tools/screenshots/README.md)
+to refresh the images locally from the latest release. Inspect the diff
+and run the browser checks before committing. No AI credentials are needed.
 
 ## Browser checks
 
@@ -70,20 +68,14 @@ traces and screenshots are saved under `test-results/site/`, with the browser
 report in `playwright-report/site/`. The existing offline-manual suite remains
 available separately through `npm run test:browser`.
 
-## GitHub Pages deployment
+## Static publication
 
-In the repository's **Settings → Pages**, select **GitHub Actions** as the build
-source. This is a one-time repository setting; keep the `github-pages`
-environment's deployment rules restricted to `main`.
+Run `make site-check` or the build and test commands above. Upload only
+the tested contents of `dist/site/` to your static host. Verify the guide,
+offline manual, download links and screenshot viewer at the deployed URL.
+Keep the previous build for rollback. Update the public links if the URL
+changes.
 
-The [Website workflow](../.github/workflows/pages.yml) validates relevant pull
-requests and builds/deploys after website or documentation changes reach
-`main`. It can also be run manually from `main`. Browser checks must pass before
-an artifact is uploaded. The build job has read-only repository access; only
-the deployment job receives `pages: write` and `id-token: write`. No custom
-deployment token, publishing branch, or paid hosting service is required.
-
-GitHub's [custom Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
-describes the upload/deployment actions, artifact format, required permissions,
-and `github-pages` environment. For API-based setup, see the
-[Pages REST API](https://docs.github.com/en/rest/pages/pages#create-a-github-pages-site).
+The existing Pages site stays at its last deployment. Even branch-based
+[GitHub Pages deployments](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+run through Actions. There is no automatic deploy or push to a Pages branch.

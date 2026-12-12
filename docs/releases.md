@@ -9,46 +9,110 @@ describe installation on macOS, Linux, and Windows. The curl installer selects
 the native macOS or Linux archive automatically; the PowerShell installer does
 the same for Windows. Go is only needed when building from source.
 
-## Cutting a release
+## Local release process
 
-First wait for CI on the exact commit to finish successfully, including the
-cross-platform tests, lint, vulnerabilities, executable smoke, browser manual,
-PTY goldens, six builds, and release dry run. Then push a new version tag.
-`.github/workflows/release.yml` distributes the terminal application through
-GitHub Releases. The [product website](https://packetloss404.github.io/packetcode/)
-is deployed separately to GitHub Pages; see [website maintenance](website.md).
+Use a clean checkout of the same commit on Windows, macOS and Linux. The
+[release driver](../scripts/release.py) runs tests locally. GitHub Releases
+stores the finished archives. Nothing runs on push or tag creation.
 
-```bash
-git tag -a vX.Y.Z -m "vX.Y.Z"
-git push origin vX.Y.Z
-```
+### One-time signing setup
 
-Replace `vX.Y.Z` with an unused version. Preserve a failed tag as evidence and
-use a new patch version for a source fix; do not move a published tag. The
-`v0.6.1` preflight caught a Windows concurrent-save failure before publication,
-so those changes and the fix continue in `v0.6.2`.
-
-The workflow runs the test suite on Linux, macOS and Windows, the TUI golden
-check, and the Chromium manual check before publication, so a tag that fails
-those gates publishes nothing. After it completes, check the release assets
-and the signing/provenance steps; a successful main-branch CI run does not
-establish that a later publication succeeded.
-
-The workflow publishes all six platform archives together. Use it for
-publication so the executables, signed checksums, and provenance attestations
-refer to the same version tag. Inspect the published assets with:
+The release maintainer keeps a dedicated passphrase-protected Ed25519 key
+outside the repository. On Linux, create it once if you do not have one.
+Keep an encrypted backup of the private key and share the public fingerprint.
 
 ```bash
-gh release view --repo packetloss404/packetcode
+ssh-keygen -t ed25519 -f "$HOME/.ssh/packetcode-release"
+ssh-keygen -lf "$HOME/.ssh/packetcode-release.pub"
+python3 scripts/release.py pin "$HOME/.ssh/packetcode-release.pub"
+git diff -- install.sh install.ps1
 ```
 
-Nothing about the pipeline waits for a tag to be exercised. CI builds a full
-snapshot on every push (`make release-dry-run`) and asserts the result with
-`scripts/check-release-artifacts.sh` — six archives, checksums that match, the
-binary and `LICENSE` inside each one, and the built Linux binary actually
-running. `goreleaser check` alone validates the config file and none of that,
-and the difference between the two is where a release breaks on the day it is
-most expensive to find out.
+Review and commit both installer changes before collecting release checks.
+The command embeds only the public key, without its comment. An empty or
+mismatched pin blocks preparation. A rotation needs an explicit plan for
+verifying earlier tags. Use the installers from the updated `main` branch
+for new releases. Saved copies of older installers only understand Sigstore.
+
+### 1. Run the checks
+
+All three machines need Git, Go, Python 3.11 or newer, Bash and OpenSSH with
+`ssh-keygen -Y` support. On Windows, install Git for Windows and run
+`python scripts/release.py check` in PowerShell. The driver selects Go 1.26.12 via `GOTOOLCHAIN`.
+
+Linux also needs a C compiler for the race detector, Make, tar, unzip,
+sha256sum, Node.js 20 or newer, Chromium system libraries, GoReleaser v2.9.0
+and golangci-lint v2.9.0 built with Go 1.26. Use a Linux checkout with LF
+line endings and full tag history. Keep the Python environment outside
+`dist/release`. For example, on Linux run
+
+```bash
+python3 -m venv dist/venv
+. dist/venv/bin/activate
+python3 -m pip install -r scripts/requirements-tui.txt
+GOTOOLCHAIN=go1.26.12 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0
+export PATH="$(go env GOPATH)/bin:$PATH"
+npm ci --ignore-scripts
+npx playwright install --with-deps chromium
+```
+
+On Linux and macOS run
+
+```bash
+python3 scripts/release.py check
+```
+
+Each host verifies modules, vets and tests the code, tests signing with
+temporary keys, builds the native CLI and runs the smoke scenarios. Windows
+also repeats the persistence tests ten times. Linux runs race detection,
+lint for all three OS targets, govulncheck, terminal goldens, both Chromium
+suites, screenshot capture, installer tests and a six-archive snapshot. The
+snapshot also runs the packaged Linux executable. Run `make release-dry-run`
+for packaging alone. It cleans only `dist/release/`.
+
+Copy `dist/checks/windows.json` and `dist/checks/darwin.json` from your
+trusted native checkouts into `dist/checks/` beside `linux.json` on the
+Linux host. These files are local records of test results. Anyone with
+write access can modify them. Review the logs and transfer the files
+directly between machines you control. A dirty run records no pass.
+Recheck all three after changing the commit.
+
+### 2. Prepare locally
+
+Choose an unused stable version newer than all published versions. From
+the checked Linux checkout, with your Git author identity configured, run
+
+```bash
+tag=v0.6.4  # example only
+python3 scripts/release.py prepare "$tag" --key "$HOME/.ssh/packetcode-release"
+```
+
+This checks the local records and key, creates an annotated **local** tag,
+builds the six archives with publishing disabled, verifies them, runs the
+packaged executable and signs the checksum file. It checks the signature
+against the pinned public key and verifies the tag, commit and file hashes.
+Review `dist/release/` before proceeding. A new snapshot replaces that
+directory. Preserve a failed tag for diagnosis and use a fresh patch version
+for a source fix. Never move a published tag.
+
+### 3. Publish explicitly
+
+First get the checked commit onto `main` with the workflow removals and
+installer pins. Use the GitHub CLI authenticated for `packetloss404/packetcode`
+and an `origin` push URL for that repository. Run only when ready to publish.
+
+```bash
+python3 scripts/release.py publish "$tag"
+```
+
+The driver rechecks the local evidence, signed assets and remote `main`,
+refuses an existing remote tag, pushes just the annotated tag, then uploads
+the nine files as a draft. It downloads and verifies the draft before making
+it public. If an upload or verification fails, inspect the remote tag and
+draft before attempting recovery. Keep incomplete drafts private. After
+publication, check the displayed assets, follow the
+[screenshot guide](../tools/screenshots/README.md) and rebuild the
+[static website](website.md). Those steps do not run automatically.
 
 ## What is published
 
@@ -65,129 +129,59 @@ published assets.
 | Windows x86-64 | `packetcode-windows-amd64.zip` | `packetcode.exe` |
 | Windows ARM64 | `packetcode-windows-arm64.zip` | `packetcode.exe` |
 
-Every release also publishes:
+Local releases also include
 
-| File | What it is |
+| File | Contents |
 | --- | --- |
-| `checksums.txt` | SHA-256 of every archive |
-| `checksums.txt.sig`, `checksums.txt.pem` | Sigstore signature over `checksums.txt`, and the certificate it was made with |
+| `build.json` | Tag, full commit, repository, Go version and native systems checked |
+| `checksums.txt` | SHA-256 for all six archives and `build.json` |
+| `checksums.txt.sig` | OpenSSH signature of the exact checksum file, bound to the version |
 
-Builds are reproducible: `-trimpath`, `CGO_ENABLED=0`, and `mod_timestamp` taken
-from the commit rather than the clock, so two builds of one tag are
-byte-identical and "verify it yourself" is something a person can actually do.
+The signed metadata is the maintainer's statement about the build. Local
+builds do not issue independent GitHub provenance attestations.
 
 ## Verifying a download
 
-The installers do this for you. `install.sh` verifies the signature when
-`cosign` is on `PATH` and says plainly when it is not; `install.ps1` takes
-`-RequireSignature`. Both refuse outright when a signature is *present and
-invalid* — that case is a failed guarantee, never a missing one, and is never
-softened into the "unsigned release" path.
+For versions after v0.6.3 both current installers require `ssh-keygen` and
+the detached signature. A missing key, missing signature or failed
+verification stops installation before extraction. Use a trusted installer
+or checkout. Do not trust a public key supplied alongside the download.
 
-By hand:
+To verify manually from a trusted checkout, put the archive, `checksums.txt`,
+`checksums.txt.sig` and `build.json` in a new directory. For example, from
+the repository root run
 
 ```bash
-cosign verify-blob checksums.txt \
-  --signature checksums.txt.sig \
-  --certificate checksums.txt.pem \
-  --certificate-identity-regexp '^https://github.com/packetloss404/packetcode/\.github/workflows/release\.yml@refs/tags/' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+python3 scripts/release.py verify v0.6.4 /path/to/download
+cd /path/to/download
 sha256sum --check --ignore-missing checksums.txt
 ```
 
-On macOS, replace the `sha256sum` line with:
+Check that both your archive and `build.json` have an `OK` result. On macOS
+use `shasum -a 256 --check --ignore-missing checksums.txt`. The
+[OpenSSH manual](https://man.openbsd.org/ssh-keygen.1) documents signature
+verification. The signer is `packetcode` and the namespace is
+`packetcode-<tag>`.
 
-```bash
-shasum -a 256 --check --ignore-missing checksums.txt
-```
+For old releases through v0.6.3, the installers keep the original Sigstore
+verification with `cosign` and `checksums.txt.pem`. Use `REQUIRE_SIGNATURE=1`
+or `-RequireSignature` to require that check. Versions before v0.6.0 were
+unsigned. Legacy verification only reads existing signatures.
 
-Both steps matter, and neither substitutes for the other. `sha256sum` alone
-proves the archive matches `checksums.txt` — but whoever could serve a modified
-archive could serve the matching `checksums.txt` beside it, and the check would
-pass on the forgery. Verifying the signature is what makes the chain end
-somewhere an attacker does not control.
+## Optional OS signing
 
-Build provenance is attested separately, and answers a different question — not
-"is this file ours" but "how was it made":
+The checksum signature is mandatory for every local publication. OS signing
+uses separate credentials supplied to the Linux build environment. Keep them
+out of Git. `sh scripts/report-signing-config.sh` reports their presence.
+Set `REQUIRE_SIGNING=1` to require both OS credentials.
 
-```bash
-gh attestation verify packetcode-linux-amd64.tar.gz --repo packetloss404/packetcode
-```
-
-## Signing
-
-Three signatures, because they fail separately and buy different things.
-
-| | Purpose | Needs |
-| --- | --- | --- |
-| Sigstore over `checksums.txt` | the checksum file is the one our workflow produced | nothing — keyless, via the workflow's OIDC token |
-| Apple Developer ID + notarization | macOS runs it without a Gatekeeper block | a paid Apple Developer account |
-| Authenticode | Windows SmartScreen stops warning | a paid code-signing certificate |
-
-**Sigstore signing is already on.** It needs no key, no secret and no renewal:
-`cosign` exchanges the workflow's GitHub OIDC token for a certificate that lives
-for minutes, and the exchange is recorded in a public transparency log. The
-release job grants `id-token: write`, so it always has a token — and a missing
-`checksums.txt.sig` fails the release rather than shipping quietly unsigned.
-
-**The two OS signatures are wired but dormant**, because both require
-certificates that must be bought. Until then a release still completes, and says
-so in the job summary rather than leaving it to be inferred from which steps
-were quiet.
-
-### Turning on macOS signing and notarization
-
-Handled by GoReleaser on the Linux runner — no macOS machine is involved. You
-need an Apple Developer account (99 USD/year) for both halves.
-
-1. Create a **Developer ID Application** certificate and export it as `.p12`.
-2. Create an **App Store Connect API key** with the Developer role
-   (App Store Connect → Users and Access → Integrations → Keys).
-3. Add these repository secrets:
-
-   | Secret | Value |
-   | --- | --- |
-   | `MACOS_SIGN_P12` | `base64 -i cert.p12` |
-   | `MACOS_SIGN_PASSWORD` | the `.p12` passphrase |
-   | `MACOS_NOTARY_ISSUER_ID` | the API key's issuer UUID |
-   | `MACOS_NOTARY_KEY_ID` | the API key ID |
-   | `MACOS_NOTARY_KEY` | contents of the `.p8` private key |
-
-Setting `MACOS_SIGN_P12` is what enables the step. The release waits for Apple's
-verdict rather than firing and forgetting — an unwaited submission means the
-release publishes before anyone knows whether it passes Gatekeeper, and the
-first report would be a user who cannot open it.
-
-### Turning on Windows signing
-
-`scripts/sign-windows.sh` runs as a post-build hook and uses `osslsigncode`,
-which the release job installs unconditionally — installing it only when the
-secret exists would mean the first release that uses the certificate is also the
-first to exercise the install step.
-
-| Secret / variable | Value |
-| --- | --- |
-| `WINDOWS_SIGN_P12` (secret) | `base64 -w0 cert.p12` |
-| `WINDOWS_SIGN_PASSWORD` (secret) | its passphrase |
-| `WINDOWS_SIGN_TIMESTAMP` (variable, optional) | RFC3161 server; defaults to DigiCert's |
-
-Signatures are always timestamped. An untimestamped one stops validating the day
-the certificate expires, which retroactively turns every past release into a
-warning.
-
-Note that SmartScreen reputation accrues to the certificate, so early signed
-releases may still warn. An OV certificate builds reputation over time; an EV
-certificate starts with it.
-
-### `REQUIRE_SIGNING`
-
-Set the repository **variable** `REQUIRE_SIGNING` to `1` once the certificates
-exist. A missing certificate then fails the release instead of producing an
-unsigned download that looks exactly like a signed one until somebody tries to
-verify it.
-
-Leave it unset before then, or every release fails for a reason you already
-know about.
+- For Apple Developer ID signing and notarization, GoReleaser uses
+  `MACOS_SIGN_P12` (base64), `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_ISSUER_ID`,
+  `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` (the .p8 contents).
+- The existing [Windows hook](../scripts/sign-windows.sh) accepts an exportable
+  PKCS#12 via `WINDOWS_SIGN_P12` (base64), `WINDOWS_SIGN_PASSWORD` and an
+  optional `WINDOWS_SIGN_TIMESTAMP`. It needs `osslsigncode`. Hardware-backed
+  public signing requires a different integration. See [backlog](backlog.md).
 
 ## Local checks
 
@@ -209,17 +203,11 @@ GOOS=linux GOARCH=arm64 make build BINARY=dist/packetcode-linux-arm64/packetcode
 
 `make build` embeds the current checkout's version and commit. `bin/` and
 `dist/` are ignored local build output; a Linux executable needs a Linux host
-or container to run. The tagged workflow produces the published archives and
-signatures.
-
-To validate the complete release packaging:
+or container to run. To validate packaging and installer behavior on Linux run
 
 ```bash
-make release-dry-run   # build every artifact and assert it
-make release-check     # assert an existing dist/ without rebuilding
-make install-test      # the installers' signature logic, against stubs
+make release-dry-run
+make release-check
+make install-test
+python3 -m unittest discover -s scripts -p release_test.py
 ```
-
-`make release-dry-run` takes the same skip paths a fork and a pull request take,
-since none of them have signing credentials — which is worth exercising, because
-it is the path most runs of this pipeline follow.
