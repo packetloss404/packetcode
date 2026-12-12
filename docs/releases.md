@@ -13,7 +13,8 @@ the same for Windows. Go is only needed when building from source.
 
 Use a clean checkout of the same commit on Windows, macOS and Linux. The
 [release driver](../scripts/release.py) runs tests locally. GitHub Releases
-stores the finished archives. Nothing runs on push or tag creation.
+stores the finished archives. Application checks and publishing run locally.
+GitHub only deploys the [prebuilt website](website.md) from `gh-pages`.
 
 ### One-time signing setup
 
@@ -88,7 +89,7 @@ Choose an unused stable version newer than all published versions. From
 the checked Linux checkout, with your Git author identity configured, run
 
 ```bash
-tag=v0.6.5  # example only
+tag=v0.7.1  # example only
 python3 scripts/release.py prepare "$tag" --key "$HOME/.ssh/packetcode-release"
 ```
 
@@ -157,13 +158,16 @@ To verify manually from a trusted checkout, put the archive, `checksums.txt`,
 the repository root run
 
 ```bash
-python3 scripts/release.py verify v0.6.4 /path/to/download
-cd /path/to/download
-sha256sum --check --ignore-missing checksums.txt
+python3 scripts/release.py verify v0.7.0 /path/to/download
 ```
 
-Check that both your archive and `build.json` have an `OK` result. On macOS
-use `shasum -a 256 --check --ignore-missing checksums.txt`. The
+Use Python 3.11 or newer. Verify prints each archive it checked, plus
+`build.json` if present. Check that your archive appears before extracting it.
+The command rejects a missing archive, an invalid signature, unexpected or
+duplicate manifest entries and mismatched bytes. In the v0.6.4 checkout
+the script checks only the signature. Also use `sha256sum --check --ignore-missing checksums.txt`
+in the download directory with that older verifier. On macOS use
+`shasum -a 256 --check --ignore-missing checksums.txt`. The
 [OpenSSH manual](https://man.openbsd.org/ssh-keygen.1) documents signature
 verification. The signer is `packetcode` and the namespace is
 `packetcode-<tag>`.
@@ -172,6 +176,31 @@ For old releases through v0.6.3, the installers keep the original Sigstore
 verification with `cosign` and `checksums.txt.pem`. Use `REQUIRE_SIGNATURE=1`
 or `-RequireSignature` to require that check. Versions before v0.6.0 were
 unsigned. Legacy verification only reads existing signatures.
+
+## Rollback and recovery
+
+Stop active sessions and save local changes before replacing a binary.
+Keep a private, encrypted backup of the configuration, session files and
+workspaces you need. They can contain credentials and conversation data.
+For the 0.7.0 to 0.6.4 rollback, use a trusted checkout and the same install
+directory you used before. On macOS or Linux run
+
+```bash
+VERSION=v0.6.4 bash install.sh
+packetcode --version
+```
+
+In PowerShell run
+
+```powershell
+./install.ps1 -Version v0.6.4
+packetcode --version
+```
+
+Check the version on your PATH. Inspect any interrupted write before
+resubmitting a job. No state migration is needed between these two versions.
+If a published asset is wrong, keep the original tag intact, document the
+problem and issue a corrected patch after rerunning the native checks.
 
 ## Optional OS signing
 

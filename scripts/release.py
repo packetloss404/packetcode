@@ -83,11 +83,13 @@ def pin(path):
 
 def verify_signature(folder, tag):
     key = public_key(installer_keys())
+    checksums = (folder / "checksums.txt").read_bytes()
     with tempfile.TemporaryDirectory() as directory:
         allowed = Path(directory) / "allowed_signers"
         allowed.write_text("packetcode " + key + "\n", encoding="ascii")
         run("ssh-keygen", "-Y", "verify", "-f", allowed, "-I", "packetcode", "-n", "packetcode-" + tag,
-            "-s", folder / "checksums.txt.sig", input=(folder / "checksums.txt").read_bytes())
+            "-s", folder / "checksums.txt.sig", input=checksums)
+    return checksums
 
 
 def host():
@@ -177,7 +179,8 @@ def check():
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def manifest(folder, names):
@@ -189,11 +192,36 @@ def metadata(tag, head):
 
 
 def verify_build(folder, tag, head):
-    verify_signature(folder, tag)
+    signed = verify_signature(folder, tag)
     require(json.loads((folder / "build.json").read_text()) == metadata(tag, head),
             "Signed build metadata does not match this release")
     expected = manifest(folder, ARCHIVES + ["build.json"]).encode()
-    require((folder / "checksums.txt").read_bytes() == expected, "Release contents differ from signed checksums")
+    require(signed == expected, "Release contents differ from signed checksums")
+
+
+def verify_download(folder, tag):
+    """Verify a user's subset of the release without following manifest paths."""
+    signed = verify_signature(folder, tag)
+    entries = {}
+    for line in signed.decode("ascii").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        require(match is not None, "Malformed checksums.txt entry")
+        checksum, name = match.groups()
+        require(name not in entries, f"Duplicate checksum for {name}")
+        entries[name] = checksum
+    names = ARCHIVES + ["build.json"]
+    require(set(entries) == set(names), "Unexpected or missing release filenames in checksums.txt")
+    verified = []
+    for name in names:
+        path = folder / name
+        if not path.exists() and not path.is_symlink():
+            continue
+        require(not path.is_symlink() and path.is_file(), f"Expected a regular file for {name}")
+        require(digest(path) == entries[name], f"Checksum mismatch for {name}")
+        verified.append(name)
+    require(any(name in ARCHIVES for name in verified), "Download a release archive to verify")
+    for name in verified:
+        print("Verified:", name)
 
 
 def gate(tag):
@@ -268,7 +296,7 @@ def main():
     build.add_argument("tag")
     build.add_argument("--key", required=True, type=Path)
     commands.add_parser("publish", help="Push the tag, upload, verify and publish the draft").add_argument("tag")
-    verify = commands.add_parser("verify", help="Verify downloaded checksums against the pinned key")
+    verify = commands.add_parser("verify", help="Verify the signature and downloaded release files")
     verify.add_argument("tag")
     verify.add_argument("directory", type=Path)
     args = parser.parse_args()
@@ -280,7 +308,7 @@ def main():
         prepare(args.tag, args.key)
     elif args.action == "verify":
         version(args.tag)
-        verify_signature(args.directory, args.tag)
+        verify_download(args.directory, args.tag)
     else:
         publish(args.tag)
 
