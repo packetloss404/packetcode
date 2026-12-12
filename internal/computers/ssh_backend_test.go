@@ -56,13 +56,13 @@ func TestShellQuote(t *testing.T) {
 }
 
 func TestSSHBackendCloseDoesNotWaitForSFTPLock(t *testing.T) {
-	b := &SSHBackend{closed: make(chan struct{})}
+	b := &SSHBackend{closed: make(chan struct{}), sftpSlot: make(chan struct{}, 1)}
 
 	// Simulate an SFTP operation stuck in network I/O. Close must not wait
 	// for the SFTP serialization lock because closing the transport is what
 	// unblocks that operation in a real backend.
-	b.sftpMu.Lock()
-	defer b.sftpMu.Unlock()
+	b.sftpSlot <- struct{}{}
+	defer func() { <-b.sftpSlot }()
 
 	done := make(chan error, 1)
 	go func() { done <- b.Close() }()
@@ -71,7 +71,7 @@ func TestSSHBackendCloseDoesNotWaitForSFTPLock(t *testing.T) {
 	case err := <-done:
 		require.NoError(t, err)
 	case <-time.After(250 * time.Millisecond):
-		t.Fatal("SSHBackend.Close blocked behind sftpMu")
+		t.Fatal("SSHBackend.Close blocked behind the SFTP slot")
 	}
 	select {
 	case <-b.closed:

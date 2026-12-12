@@ -5,6 +5,15 @@ current direct-SSH slice supports foreground coding plus process-lifetime
 background agents and workflows. Core file and shell tools run on a registered
 remote project root over host-key-pinned SSH and SFTP connections.
 
+### Cancelling file operations
+
+A cancelled SFTP request returns control while the pending server reply
+drains. Other SSH commands keep their connection. File operations on that
+backend still queue behind the outstanding reply, so reconnect if the
+server stops responding. A cancelled write checks for cancellation before
+committing the temporary file. If a rename was already in flight, inspect
+the destination before retrying.
+
 ## Feature gate
 
 Packet Computers is enabled by default for compatibility. A standalone local
