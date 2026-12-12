@@ -42,18 +42,28 @@ func HTTPErrorMessage(resp *http.Response) string {
 	if int64(len(body)) > MaxErrorBodyBytes {
 		return strings.TrimSpace(ErrorBodyTruncatedMarker)
 	}
-	message := terminaltext.Clean(errorMessage(body))
 	if req := resp.Request; req != nil {
 		_, token, _ := strings.Cut(req.Header.Get("Authorization"), " ")
-		for _, secret := range []string{token, req.Header.Get("X-Api-Key"), req.Header.Get("X-Goog-Api-Key")} {
-			secret = strings.Trim(secret, " \t")
-			if secret == "" {
-				continue
-			}
-			message = redactCredential(message, secret)
-			if int64(len(message)) > MaxErrorBodyBytes {
-				return strings.TrimSpace(ErrorBodyTruncatedMarker)
-			}
+		return SanitizeDiagnostic(errorMessage(body), token, req.Header.Get("X-Api-Key"), req.Header.Get("X-Goog-Api-Key"))
+	}
+	return SanitizeDiagnostic(errorMessage(body))
+}
+
+// SanitizeDiagnostic cleans a complete error message before displaying it.
+// Pass credentials from the failed request, including any sent in its body.
+func SanitizeDiagnostic(message string, credentials ...string) string {
+	message = terminaltext.Clean(message)
+	if int64(len(message)) > MaxErrorBodyBytes {
+		return strings.TrimSpace(ErrorBodyTruncatedMarker)
+	}
+	for _, secret := range credentials {
+		secret = strings.Trim(secret, " \t")
+		if secret == "" {
+			continue
+		}
+		message = redactCredential(message, secret)
+		if int64(len(message)) > MaxErrorBodyBytes {
+			return strings.TrimSpace(ErrorBodyTruncatedMarker)
 		}
 	}
 	return strings.TrimSpace(message)

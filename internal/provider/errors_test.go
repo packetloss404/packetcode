@@ -16,6 +16,12 @@ func TestHTTPErrorMessageDiscardsPartialCredentialOnReadFailure(t *testing.T) {
 	assert.Equal(t, "[incomplete provider error response]", got)
 }
 
+func TestHTTPErrorMessageCapsExpandedTextWithoutCredentials(t *testing.T) {
+	body := "a" + strings.Repeat("\t", 20000) + "b"
+	got := HTTPErrorMessage(&http.Response{Body: io.NopCloser(strings.NewReader(body))})
+	assert.Equal(t, strings.TrimSpace(ErrorBodyTruncatedMarker), got)
+}
+
 func TestHTTPErrorMessage(t *testing.T) {
 	for _, tt := range []struct{ header, credential, body, want string }{
 		{"Authorization", "Bearer token123", `{"error":{"message":"bad token123\u001b[2J"}}`, "bad [redacted]"},
