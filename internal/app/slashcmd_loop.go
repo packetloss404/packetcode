@@ -149,11 +149,9 @@ func (a *App) runLoopBody(ls *loopState) tea.Cmd {
 		return teacmd
 	}
 
-	// Built once, before the streaming check. The queued path used to skip
-	// this, so a loop body typed mid-turn was queued as bare text: it claimed
-	// no loop ownership, and it did not carry the iteration instruction that
-	// tells the model how to declare the work finished. The loop then sat in
-	// /loop list forever, doing nothing.
+	// Built before the streaming check, so a loop body typed mid-turn is queued
+	// with its loop ownership and with the iteration instruction that tells the
+	// model how to declare the work finished.
 	opt := turnOptions{text: body, emitUser: true, sourceLoopID: ls.id}
 	if ls.mode == loopSelfPaced {
 		opt.loopID = ls.id

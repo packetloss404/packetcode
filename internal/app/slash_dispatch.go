@@ -82,19 +82,11 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 
 // startCustomCommand runs a markdown command or a skill.
 //
-// The two differ in one way that matters and one that only looks like it.
-//
-// What matters: a markdown command body is a prompt the user wrote, so it is
-// their text and is treated as such -- @-mentions in it resolve, and the
-// expansion is what the transcript shows, because seeing what was actually
-// sent is the point of writing one. A skill body is neither theirs nor short.
-// It is up to MaxBodyBytes, and for a project skill it is repository content
-// carrying an untrusted label that @-mention expansion would hoist files above.
-// So the body is marked authored-elsewhere, and only the arguments the user
-// actually typed are scanned for mentions.
-//
-// What only looks like it: both accept arguments. The user typed them either
-// way and they must reach the turn either way.
+// A markdown command body is a prompt the user wrote: @-mentions in it
+// resolve, and the transcript shows the expansion. A skill body is up to
+// MaxBodyBytes and, for a project skill, untrusted repository content, so it
+// is marked authored-elsewhere and only the arguments the user typed are
+// scanned for mentions. Both pass the typed arguments through to the turn.
 func (a *App) startCustomCommand(custom SlashCommand, original, cmd string) (tea.Model, tea.Cmd) {
 	args := slashCommandArguments(original, cmd)
 	opt := turnOptions{emitUser: true}

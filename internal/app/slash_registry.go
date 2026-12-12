@@ -87,30 +87,22 @@ func NewBuiltinSlashRegistry() *SlashCommandRegistry {
 }
 
 // builtinAliases are verbs handleSlashCommand dispatches that SlashCommands
-// does not list separately.
-//
-// They have to be reserved even though they are not advertised. A name the
-// dispatch switch consumes but the registry does not know about is a name a
-// skill or a command file can register, appear in /help under, and never run:
-// the switch swallows it first, and nothing reports the collision because
-// nothing knew there was one. TestBuiltinRegistryReservesEveryDispatchedVerb
-// keeps this list honest against the switch itself.
+// does not list separately. They must still be reserved: otherwise a skill or
+// command file could claim the name and appear in /help while the switch
+// always runs the builtin, with no collision reported.
+// TestBuiltinRegistryReservesEveryDispatchedVerb checks this list against the
+// switch.
 var builtinAliases = []string{"workflow"}
 
 // LoadSlashRegistry resolves every typed verb: builtins, then user-invocable
 // skills, then markdown command files.
 //
-// The order is the precedence, weakest last-registered wins among customs:
-// builtins are never displaced (a file must not redefine /model), and a
-// markdown command displaces a same-named skill. That second rule is the
-// arguable one, and it is deliberate -- a command file is one prompt the user
-// wrote for this project, a skill is a library entry that may have arrived
-// with a dependency, and the more specific, more local, more deliberate thing
-// should win the name. Both displacements are reported through Errors(), so
-// the loser is never silently absent.
+// Builtins are never displaced (a file must not redefine /model). A markdown
+// command displaces a same-named skill, because a command file is a prompt
+// written for this project while a skill may have arrived with a dependency.
+// Both displacements are reported through Errors().
 //
-// sk may be nil; callers that have no skill registry get the previous
-// behaviour exactly.
+// sk may be nil, in which case no skills are registered.
 func LoadSlashRegistry(workingDir string, sk *skills.Registry) *SlashCommandRegistry {
 	r := NewBuiltinSlashRegistry()
 	r.registerSkills(sk)
@@ -396,12 +388,9 @@ func parseMarkdownCommandFile(raw string) (body, description string) {
 
 // Expand renders the body for a turn, substituting what the user typed.
 //
-// A body without a $ARGUMENTS placeholder gets the arguments appended instead
-// of dropped. Dropping them was the older behaviour and it is indefensible:
-// the user typed words, the turn started, and the words were not in it, with
-// nothing said. Skill bodies make this the common case rather than the rare
-// one -- a skill is prose, not a template, and nobody writing one thinks to
-// add a placeholder.
+// A body without a $ARGUMENTS placeholder gets the arguments appended rather
+// than dropped: skill bodies are prose rather than templates, and the words
+// the user typed must reach the turn.
 func (c SlashCommand) Expand(arguments string) string {
 	args := strings.TrimSpace(arguments)
 	// $ARGUMENTS is honoured only for a body its user wrote. A skill body is

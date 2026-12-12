@@ -853,16 +853,10 @@ func shortDuration(d time.Duration) string {
 	return fmt.Sprintf("%dm%02ds", m, s)
 }
 
-// truncate clips s to w display columns, preserving any ANSI styling it
-// carries.
-//
-// Counting runes is wrong for these rows. Every styled segment carries ~15-20
-// runes of invisible SGR escape, so a row only ~40 columns wide counts as ~150
-// runes; clipping at w runes cut it far short of the terminal width and landed
-// mid-escape. The callers already size their columns with lipgloss.Width, so
-// measuring the final string any other way contradicts the layout that
-// produced it. Display width is also the right measure for wide runes, which
-// rune counting silently under-measures.
+// truncate clips s to w display columns, preserving ANSI styling. It measures
+// display width rather than runes: styled segments carry invisible escape
+// sequences and wide runes take two columns, so counting runes clips rows
+// short and can cut an escape sequence in half.
 func truncate(s string, w int) string {
 	if w <= 0 {
 		return ""

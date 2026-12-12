@@ -182,15 +182,9 @@ func (m Model) View() string {
 			Render(fmt.Sprintf("⚙ %d %s", m.activeJobs, noun))
 	}
 
-	// Always-shown vs droppable in priority order. The right-most entry
-	// in `droppable` is dropped first when the terminal is too narrow,
-	// so lower-priority segments live at the TAIL and higher-priority
-	// ones at the HEAD. We place jobsSeg first — it survives longer
-	// than every other droppable because an active background agent is
-	// time-sensitive, so we'd rather shed duration / git / project /
-	// context than hide the ⚙ N jobs counter. Concretely, the
-	// narrow-mode drop sequence becomes:
-	//   duration → git → project → context → jobs
+	// droppable is in priority order and the tail is dropped first as the
+	// terminal narrows. jobsSeg leads so the background-jobs counter is the last
+	// to go: duration → git → project → context → jobs.
 	required := []string{brand, providerSeg}
 	droppable := []string{jobsSeg, opSeg, permissionSeg, contextSeg, projectSeg, gitSeg, durSeg}
 

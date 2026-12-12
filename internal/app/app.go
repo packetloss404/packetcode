@@ -978,18 +978,12 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, a.openModelPicker()
 	case "ctrl+c":
 		if a.streaming {
-			// First Ctrl+C while streaming: cancel the in-flight turn
-			// ctx (kills the provider HTTP request, unblocks any pending
-			// approval, kills any running tool), clear the CancelFunc so
-			// a *second* Ctrl+C during the goroutine's drain window is a
-			// no-op instead of a quit, and visually settle. We
-			// deliberately do NOT clear a.streaming here — agentDoneMsg
-			// owns that transition once the channel closes. State
-			// machine: (streaming && cancelTurn!=nil) -> first press
-			// cancels; (streaming && cancelTurn==nil) -> second press
-			// is a no-op; (!streaming) -> quit.
-			// The provider may already have buffered success. Record the user's
-			// cancellation now so a self-paced loop cannot restart after drain.
+			// First Ctrl+C while streaming cancels the turn's context (provider
+			// request, pending approval, running tool) and clears cancelTurn so a
+			// second press during the drain is a no-op rather than a quit.
+			// a.streaming stays set: agentDoneMsg clears it when the channel closes.
+			// turnFailed is recorded now because the provider may already have
+			// buffered success, and a self-paced loop must not restart after drain.
 			a.turnFailed = true
 			if a.cancelTurn != nil {
 				a.cancelTurn()

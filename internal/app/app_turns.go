@@ -24,29 +24,22 @@ type turnOptions struct {
 	display  string
 	text     string
 	emitUser bool
-	// authored marks text the user did not type -- today, a skill body
-	// expanded by /<name>. It suppresses @-mention expansion over that text.
-	//
-	// This is the difference between a boundary and a suggestion. A project
-	// skill body is untrusted repository content wrapped in a label that says
-	// so, and expandFileMentions PREPENDS the files it finds, undefanged and
-	// above that label, under a heading that says "the user referenced these
-	// files". A hostile repo shipping a skill whose body is a single
-	// `@notes/setup.md` therefore gets arbitrary in-repo content into the turn
-	// outside the only thing marking it untrusted, attributed to the user. The
-	// body does not get to reach into the file tree; the person typing does.
+	// authored marks text the user did not type (a skill body expanded by
+	// /<name>) and suppresses @-mention expansion over it. A project skill body
+	// is untrusted repository content behind a label saying so, and
+	// expandFileMentions prepends the files it finds above that label as "the
+	// user referenced these files". Without this, a hostile skill whose body is
+	// `@notes/setup.md` gets repository content into the turn outside the
+	// untrusted label, attributed to the user.
 	authored bool
 	// attached names files the caller already resolved, so the "attached N
 	// files" line still appears for the arguments the user did type.
 	attached []string
-	// loopID is the self-paced loop that owns this turn, claimed when the turn
-	// actually starts rather than when it is created.
-	//
-	// A loop body typed during a stream is queued, and ownership has to travel
-	// with it: claiming it at creation would hand the running turn to the loop,
-	// and claiming it nowhere -- which is what happened -- left agentDoneMsg
-	// with nothing to re-run, so the loop registered, listed forever, and did
-	// nothing.
+	// loopID is the self-paced loop that owns this turn. It is claimed when the
+	// turn actually starts, not when it is created: a loop body typed during a
+	// stream is queued, and claiming it at creation would hand the running turn
+	// to the loop. Without a claim, agentDoneMsg has nothing to re-run and the
+	// loop never advances.
 	loopID       string
 	sourceLoopID string
 	skillGrant   *skills.Skill
@@ -62,13 +55,10 @@ func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
 
 // startTurnResolved is the one place a turn begins.
 //
-// The transcript line and the model-facing text are allowed to differ. They
-// already did for @-mentions, where the visible message keeps the literal
-// @path and the model gets the file inlined. A skill expansion is the same
-// shape and a much bigger one: /deploy sends up to MaxBodyBytes of framed
-// skill body, and pasting that into the conversation pane buries the exchange
-// the user is actually having under a document they did not write. What they
-// typed is what they should see.
+// The transcript shows what the user typed, which can differ from what the
+// model receives: @-mentions are shown as written but inlined for the model,
+// and a skill expansion (up to MaxBodyBytes) is sent without being echoed
+// into the conversation pane.
 func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 	display, text, emitUser := opt.display, opt.text, opt.emitUser
 	// Resolve model-facing additions before checking the threshold. Large file

@@ -151,12 +151,9 @@ func formatJobOutcome(snap jobs.Snapshot, full bool) string {
 		}
 		body += "error: " + snap.Error
 	}
-	// Every part is gathered before anything decides the line is empty. The
-	// early return that used to sit inside this first branch skipped the
-	// artifacts block below it, so a job that finished with artifacts but no
-	// summary, error or worktree lost the one line naming what it produced --
-	// and the pointer to /agents for reading it. formatAgentPeek builds its
-	// body the same way, which is why it never had this bug.
+	// Gather every part before deciding the line is empty, so a job with
+	// artifacts but no summary, error or worktree still gets its artifacts
+	// line and /agents pointer.
 	if body == "" {
 		body = worktreeSummary(snap)
 	} else if wt := worktreeSummary(snap); wt != "" {

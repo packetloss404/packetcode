@@ -209,10 +209,9 @@ func (a *App) renderSkillDetail(s skills.Skill) string {
 		len(s.Body), skills.MaxBodyBytes)
 	fmt.Fprintf(&b, "  invocable    %s\n", skillInvocationLine(s))
 	fmt.Fprintf(&b, "  resources    %s\n", a.skillResourcesLine(s))
-	// This skill's own header warnings, rather than making the reader
-	// cross-reference the table's list. /skills <name> is where someone lands
-	// when a skill did not behave, which is exactly when "that flag did not
-	// parse, so the permissive default was used" is the answer they need.
+	// Show this skill's own header warnings here: /skills <name> is where someone
+	// looks when a skill misbehaved, and a flag that failed to parse (so the
+	// permissive default applied) is often the reason.
 	for _, w := range s.Invocation.Warnings {
 		fmt.Fprintf(&b, "  warning      %s\n", w)
 	}
@@ -280,14 +279,10 @@ func skillSourceCell(s skills.Skill) string {
 	return s.Source
 }
 
-// skillNameCell shows a skill the way the user would type it, when typing it
-// would actually reach this skill.
-//
-// The leading slash is the whole point: it is the difference between a name
-// the model might choose and a name the user can act on. Which means the flag
-// alone does not earn it -- a skill named `model` is user-invocable and typing
-// /model runs the builtin, so printing "/model" here would be a promise the
-// program does not keep. The registry is asked, not assumed.
+// skillNameCell shows a skill the way the user would type it, but with the
+// leading slash only when typing it would reach this skill: a user-invocable
+// skill named `model` is shadowed by the /model builtin. The registry is
+// asked, not assumed.
 func (a *App) skillNameCell(s skills.Skill) string {
 	if s.UserInvocable() && a.skillHoldsVerb(s) {
 		return "/" + s.Name

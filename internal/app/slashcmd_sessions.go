@@ -18,15 +18,10 @@ import (
 const resumeTranscriptLimit = 20
 
 // resumeSessionByID loads a saved session and makes it current. Both
-// `/sessions resume <id>` and the `/resume` picker go through it.
-//
-// It is deliberately one function rather than two call paths that each do the
-// work. The sequence carries a workspace-identity check that stops a
-// remote-bound transcript resuming against the local filesystem, and restores
-// the previous session on every failure so a refused resume leaves nothing
-// half-swapped. A second copy is precisely how one of those steps goes
-// missing. label names the command in messages so the user is told which
-// thing failed.
+// `/sessions resume <id>` and the `/resume` picker use it, so the
+// workspace-identity check (a remote-bound transcript must not resume against
+// the local filesystem) and the restore-on-failure path live in one place.
+// label names the command in messages.
 func (a *App) resumeSessionByID(fullID, label string) (tea.Model, tea.Cmd) {
 	if a.streaming {
 		a.conversation.AppendSystem(label + ": turn already running; press Ctrl+C to cancel before resuming")
@@ -429,17 +424,9 @@ func (a *App) handleResumeCommand(args []string) (tea.Model, tea.Cmd) {
 	return a, a.openSessionPicker()
 }
 
-// openSessionPicker lists saved sessions newest-first for selection.
-//
-// The list is loaded eagerly rather than through the picker's async Loader:
-// sessions come off local disk, so a spinner would only add a frame of
-// latency, and an empty list is better reported as a message than as an empty
-// overlay the user has to dismiss.
-// reportSessionProblems names session files that could not be read.
-//
-// Bounded, because a corrupt sessions directory must not flood the pane the
-// listing itself is trying to render; the count is still reported in full so
-// the user knows the list is short by more than what is named.
+// reportSessionProblems names session files that could not be read. It names
+// at most a few, so a corrupt sessions directory cannot flood the pane, and
+// still reports the full count.
 func (a *App) reportSessionProblems(label string, problems []string) {
 	if len(problems) == 0 {
 		return
@@ -462,6 +449,10 @@ func (a *App) reportSessionProblems(label string, problems []string) {
 	a.conversation.AppendSystem(msg)
 }
 
+// openSessionPicker lists saved sessions newest-first for selection. It loads
+// the list eagerly rather than through the picker's async Loader: sessions
+// come off local disk, so a spinner would only add a frame, and an empty list
+// reads better as a message than as an empty overlay.
 func (a *App) openSessionPicker() tea.Cmd {
 	a.autocomplete.Close()
 	summaries, problems, err := a.deps.Sessions.ListWithProblems()
