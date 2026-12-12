@@ -28,7 +28,7 @@ if ($Version -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+\z') {
 }
 
 function Confirm-ReleaseSignature([string]$Directory, [string]$Tag) {
-    $RELEASE_KEY=''
+    $RELEASE_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMULvAQC8vJZe28vJOs/Cc64VyMjkSxuvFvRLzmFVPRC'
     if (-not $RELEASE_KEY) {
         throw "packetcode: no release public key pinned in this installer"
     }

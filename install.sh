@@ -67,7 +67,7 @@ verify_signature() {
   # A release cannot select its own verification key or downgrade by
   # omitting a signature. Only the old tags use the legacy Sigstore path.
   if [[ ! "$VERSION" =~ ^v0\.([0-5]\.[0-9]+|6\.[0-3])$ ]]; then
-    RELEASE_KEY=''
+    RELEASE_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMULvAQC8vJZe28vJOs/Cc64VyMjkSxuvFvRLzmFVPRC'
     if [[ -z "$RELEASE_KEY" ]]; then
       echo "packetcode: no release public key pinned in this installer" >&2
       exit 1

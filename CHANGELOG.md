@@ -5,6 +5,8 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-12
+
 - Background jobs now accept Codex models hidden from the picker when Codex
   still recognizes the ID. Retirement and unsupported reasoning effort
   warnings appear once per job in chat and at the top of its transcript.
@@ -57,11 +59,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
   configured `num_ctx` limit, capped to the model's supported maximum. Automatic
   sizing reports its 128K ceiling instead of a larger advertised model window.
 
-- Successful releases automatically regenerate website screenshots from the
-  verified published executable using an isolated local demo provider. The
-  workflow updates provenance and release labels, checks the website, commits
-  to `main`, and deploys GitHub Pages without AI credentials. CI exercises all
-  four capture scenarios before release.
+- Maintainers can regenerate website screenshots locally with an isolated
+  demo provider. The Linux release checks exercise all four capture scenarios
+  without AI credentials.
 
 - Website and README screenshots now show real sessions from the v0.6.3
   release, with an additional gallery view of its refreshed model picker.

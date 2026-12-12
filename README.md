@@ -7,7 +7,14 @@ A keyboard-first, multi-provider coding agent for the terminal, with a Claude Co
 [Releases](https://github.com/packetloss404/packetcode/releases) ·
 [User manual](docs/manual.md)
 
-> Status: pre-1.0 and under active development. Documentation describes the current `main` branch.
+> **[Download v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)** for macOS, Windows, or Linux.
+> See the [installation instructions](#install) and [changelog](CHANGELOG.md).
+
+**Upgrading from v0.6.3 with Codex?** The previous default, `gpt-5.6-sol`,
+retires on December 23, 2026. Version 0.6.4 defaults to `gpt-6.3-astra`.
+If you saved the old model, use `/model` with Codex active to choose an
+available replacement. Background jobs now warn you when their model is
+retiring or uses a different reasoning effort than you configured.
 
 packetcode keeps the conversation, tools, approvals, background agents, and workflows in one terminal interface. It can inspect and edit the current project, execute commands, delegate work, connect to MCP tools, and use hosted or local models without routing through OpenCode.
 
@@ -45,9 +52,10 @@ Prebuilt executables are available for macOS (Apple silicon and Intel), Linux
 (x86-64 and ARM64), and Windows (x86-64 and ARM64). Go is only needed to build
 from source.
 
-For releases after v0.6.3 both installers require OpenSSH with
-`ssh-keygen -Y` support to verify the download. On Windows, install the
-OpenSSH Client optional feature if it is missing.
+For v0.6.4 and later, use the current installer below. It verifies the
+signed checksums with OpenSSH `ssh-keygen -Y`. On Windows, install the
+OpenSSH Client optional feature if it is missing. After upgrading, run
+`packetcode --version` to confirm which executable is on your path.
 
 Install the latest macOS or Linux release:
 
@@ -83,14 +91,16 @@ The Windows installer defaults to
 `%LOCALAPPDATA%\Programs\PacketCode\bin` and does not silently modify `PATH`.
 PacketADE also checks that documented location.
 
-Pin a specific release, for example `v0.6.2`:
+To pin v0.6.4 on macOS or Linux, run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.6.2 bash
+curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.6.4 bash
 ```
 
+On Windows, run
+
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.6.2
+& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.6.4
 ```
 
 Set a version for scripts that need a fixed release. Omit it to install the
@@ -113,9 +123,9 @@ resolve to the latest published release:
 Older versions, release notes, and the checksum and signature files are on the
 [releases page](https://github.com/packetloss404/packetcode/releases).
 
-Downloading by hand skips the verification the installers do for you. Nothing
-about a release makes that safe to omit, so run the checks yourself —
-[docs/releases.md](docs/releases.md) gives the two commands.
+Before extracting a manual download, [verify the signature and archive
+checksum](docs/releases.md#verifying-a-download). The v0.6.4 signing key
+fingerprint is `SHA256:FKdVNbsgpwbn4DWKWv2YLVIqbeU2HTUJJLPWMDDV0ls`.
 
 The checksum file is signed, but the binaries themselves are not: packetcode
 publishes no Apple Developer ID or Authenticode certificate yet. A macOS
