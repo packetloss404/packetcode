@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -94,6 +96,20 @@ func TestProviderFactoriesFromConfig_DoesNotOverrideBuiltInSlug(t *testing.T) {
 }
 
 func TestProviderFactoriesFromConfig_AppliesCodexReasoningEffort(t *testing.T) {
+	// The codex provider loads its model catalog from models_cache.json next
+	// to auth.json, which by default is the developer's real ~/.codex (or
+	// $CODEX_HOME). The Codex CLI rewrites that file as OpenAI ships models,
+	// and once it marked gpt-5.6-sol hidden, SetReasoningEffort rejected the
+	// model as unknown and this test read the "medium" fallback instead of
+	// the configured "high". Point CODEX_HOME at a fixture catalog whose
+	// default for the model is "low", so "high" can only come from config.
+	codexHome := t.TempDir()
+	t.Setenv("CODEX_HOME", codexHome)
+	require.NoError(t, os.WriteFile(filepath.Join(codexHome, "models_cache.json"), []byte(`{"models":[
+		{"slug":"gpt-5.6-sol","visibility":"list","default_reasoning_level":"low",
+		 "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]}
+	]}`), 0o600))
+
 	cfg := config.Default()
 	cfg.Providers["codex"] = config.ProviderConfig{
 		DefaultModel:    "gpt-5.6-sol",
