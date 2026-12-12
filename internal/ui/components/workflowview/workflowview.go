@@ -485,7 +485,7 @@ func (m Model) renderRunRow(r row, selected bool, w int) string {
 	line := cursor + theme.StyleAccent.Bold(true).Render(padOrTrunc(r.text, 40)) + " " + state
 	line = truncate(line, w)
 	if selected {
-		line = lipgloss.NewStyle().Background(theme.BaseSurfaceBright).Render(line)
+		line = theme.Highlight(line, w)
 	}
 	return line
 }
@@ -538,7 +538,7 @@ func (m Model) renderAgentRow(r row, selected bool, w int) string {
 	}, " ")
 	line = truncate(line, w)
 	if selected {
-		line = lipgloss.NewStyle().Background(theme.BaseSurfaceBright).Render(line)
+		line = theme.Highlight(line, w)
 	}
 	return line
 }

@@ -653,7 +653,7 @@ func (m Model) renderJobRow(j Job, selected bool, w int) string {
 		line += "\n" + theme.StyleDim.Render(truncate(todos, w))
 	}
 	if selected {
-		line = lipgloss.NewStyle().Background(theme.BaseSurfaceBright).Render(line)
+		line = theme.Highlight(line, w)
 	}
 	if wt := worktreeMessage(j); wt != "" {
 		line += "\n" + theme.StyleDim.Render("  "+truncate(wt, max(0, w-2)))
