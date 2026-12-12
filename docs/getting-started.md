@@ -46,8 +46,8 @@ For manual downloads, version pinning, and signature verification, see the
 
 Building from source requires Go 1.26.0 or newer.
 
-Use Go 1.26.10 or newer for current certificate-security fixes. CI and release
-builds use 1.26.10; 1.26.0 is the language minimum.
+Use Go 1.26.12 or newer for the current standard-library security fixes. CI and release
+builds use 1.26.12; 1.26.0 is the language minimum.
 
 ```bash
 make build

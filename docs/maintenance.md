@@ -1,6 +1,6 @@
 # Maintaining Packetcode
 
-Updated 2026-10-25. This guide favors small, verifiable changes. Larger product
+Updated 2026-12-12. This guide favors small, verifiable changes. Larger product
 work stays in [backlog.md](backlog.md); the latest hardening evidence is in
 [the September 8 review](audit/hardening-2026-09-08.md).
 For implementation contracts and regression locations, use
@@ -19,6 +19,9 @@ records the latest verified behavior baseline.
 4. Make one behavior change, add a regression test that fails without it, and
    run the package test. Keep a short changelog entry describing user behavior.
 5. Run the merge checks below and inspect CI before treating the change as done.
+   While CI is paused (GitHub Actions credits exhausted since December 2026;
+   see [the maintainer handoff](maintainer-handoff.md)), the local checks,
+   including lint under each `GOOS`, are the whole gate.
 
 ## Merge checks
 
@@ -29,7 +32,12 @@ go mod verify
 go vet ./...
 go test ./...
 go test -race -count=1 ./...
+golangci-lint run --max-issues-per-linter=0 --max-same-issues=0 ./...
 ```
+
+Repeat the lint with `GOOS=linux`, `GOOS=darwin` and `GOOS=windows`.
+If `internal/jobs` fails or hangs under load, rerun it alone with
+`-count=1 -timeout 420s` before treating it as a regression.
 
 CI also checks lint, vulnerabilities, all six build targets, smoke tests on
 Windows/macOS/Linux, TUI goldens, and a release dry run. A local test pass does
@@ -51,10 +59,13 @@ Useful focused tests:
 | Provider protocol or context | `go test ./internal/provider/... ./internal/agent` |
 | Signing summary | `sh scripts/test-signing-config.sh` |
 | Installer signature behavior | `bash scripts/test-install-verify.sh` |
+| Installer end to end | Pipe `install.sh` to `bash` in a clean `debian:stable-slim` container, once whole and once truncated (`head -c 4000`), which must install nothing |
+| Codex model catalog or effort | `go test ./internal/provider/codex ./cmd/packetcode` |
 
 Shell-script checks require Bash/sh (Git Bash works for the signing-summary
 check on Windows). `make tui-golden-check` requires the documented Linux,
 macOS, or WSL PTY environment; see [the TUI harness](tui-parity-harness.md).
+On Windows without WSL, [testing](testing.md) describes a Docker route.
 
 ## Protect state and permissions
 

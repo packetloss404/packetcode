@@ -49,8 +49,8 @@ the [release guide](releases.md) explains checksum and signature verification.
 
 ### Build from source
 
-Building from source requires Go 1.26.0 or newer. Use Go 1.26.10 or newer for
-the current certificate-security fixes; this is the version pinned by CI and
+Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for
+the current standard-library security fixes; this is the version pinned by CI and
 releases. The language minimum remains 1.26.0.
 
 ```bash

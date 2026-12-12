@@ -1,6 +1,53 @@
 # Packetcode Maintainer Handoff
 
-Updated: 2026-10-31
+Updated: 2026-12-12
+
+## December 2026 state
+
+**CI is paused.** The GitHub Actions credits are exhausted, so `ci.yml`,
+`release.yml` and the Pages workflow cannot run. Until they are restored:
+
+- Verify locally before pushing: the affected packages' tests, `golangci-lint`
+  under `GOOS=linux`, `darwin` and `windows`, the TUI goldens when rendering
+  changes (see [testing](testing.md) for the Docker route on Windows), the
+  browser suites when the manual or site changes, and a clean-container run of
+  `install.sh` when the installer changes.
+- Do not tag a release. The [publication gate](testing.md#publication-gate)
+  requires a green CI run for the exact commit.
+
+That matters for the Codex model retirement below: the fixes are on `main`, but
+users of the released v0.6.3 only get them from a new release.
+
+**Codex model retirement.** The Codex backend now hides `gpt-5.6-sol` and
+retires it on 2026-12-23. It was packetcode's default Codex model. On `main`:
+
+- The default is `gpt-6.3-astra`, the first model in the Codex model list.
+- Hidden models stay in the catalog and are only left out of the picker, so
+  `/model` and `/effort` still accept a model the user already has configured.
+- `[providers.codex] reasoning_effort` is applied per model instead of being
+  dropped silently. A model that cannot use it gets a notice, and a value no
+  model offers is reported at startup and by `doctor`.
+- Retirement notices come from the model cache's `upgrade` entries, so the
+  next retirement needs no code change.
+
+Background jobs do not show these notices yet; see [backlog.md](backlog.md).
+
+**Also landed 2026-12-12:**
+
+- `install.sh` runs from a `main` function called on its last line, so a
+  truncated `curl | bash` download installs nothing, and it resolves the
+  latest release from the GitHub redirect rather than the rate-limited API.
+- TUI fixes: the selected-row highlight spans the full row (`theme.Highlight`),
+  costs display as cents (`cost.FormatUSD`), and `/spawn` jobs no longer repeat
+  their target and provider in the done line.
+- `internal/app/app.go` is split by concern into `app_turns.go`,
+  `app_jobs.go`, `app_approval.go`, `app_status.go`, `app_pickers.go` and
+  `slash_dispatch.go`; see the [developer guide](development.md) code map.
+- The maintainer docs moved from the repository root: `docs/backlog.md`,
+  `docs/maintainer-handoff.md` (this file), `docs/packet-computers.md`,
+  `docs/qa-workbook.md`, and `scripts/build_qa_workbook.py`.
+- Long comments in `internal/app` and `internal/ui` were trimmed to their
+  reasoning; the rest of the tree is a backlog item.
 
 ## Product website
 
@@ -37,8 +84,9 @@ Cost tallies retain aggregate fields and
 add model buckets; older binaries can discard those buckets. Stalled SFTP
 cancellation and the external checks in the coverage guide remain open.
 
-Check the CI run for the current commit and the release workflow for its tag;
-the September baseline below is historical evidence, not the current result.
+When CI is available, check its run for the current commit and the release
+workflow for its tag; the September baseline below is historical evidence, not
+the current result.
 
 The latest security and lifecycle hardening is documented in
 [the September 8 review](audit/hardening-2026-09-08.md). For routine fixes,
@@ -75,10 +123,11 @@ current tip rather than treating the hash as permanently current.
   cancelled before starting, and prevents concurrent duplicate resubmissions.
   MCP recovery explains logs, manual reconnection, and configuration reload.
 
-The remaining priority issues are per-model cost accounting, backend read
-bounds/SFTP cancellation repros, and broader offline provider replay fixtures.
-Use a new session when switching models if cost attribution matters. See
-[backlog.md](backlog.md); these items were not fixed by the usability pass.
+At that baseline the remaining priority issues were per-model cost accounting,
+backend read bounds/SFTP cancellation repros, and broader offline provider
+replay fixtures. Per-model cost attribution and bounded regular-file reads have
+since shipped (v0.6.2); SFTP cancellation and provider replay fixtures remain in
+[backlog.md](backlog.md).
 
 Historical audit baseline: `main` and `origin/main` began at `d646094` (`Merge
 fix/help-lists-commands: help names what dispatch runs`), version
@@ -315,7 +364,7 @@ workflows, and presentation layers remain above it. Important packages:
 | Area | Location | Responsibility |
 | --- | --- | --- |
 | Shared runtime | `cmd/packetcode/runtime.go` | Provider/session/tool/policy/MCP construction shared by TUI, ACP, and headless run. |
-| TUI orchestration | `internal/app` | Bubble Tea state, input routing, slash commands, provider/model switching, sessions, approvals, jobs, and workflows. |
+| TUI orchestration | `internal/app` | Bubble Tea state, input routing, slash commands, provider/model switching, sessions, approvals, jobs, and workflows. `app.go` holds the model, `Update`, key handling and `View`; turns, jobs, approvals, status, pickers and slash dispatch each have their own `app_*.go` or `slash_dispatch.go` file. |
 | Foreground agent | `internal/agent` | Provider/tool loop, approvals, cancellation, context estimation, and compaction. |
 | Providers | `internal/provider` | Provider contract, registry, model metadata, streaming events, Codex auth/Responses behavior, and hosted/local adapters. |
 | Native tools | `internal/tools` | Root-scoped filesystem/search/shell tools and provider definitions. |
@@ -391,6 +440,10 @@ go test -race -count=1 ./...
 golangci-lint run ./...
 ```
 
+Lint under each target OS as well, since build tags change what is compiled:
+`GOOS=linux`, `GOOS=darwin` and `GOOS=windows` with
+`--max-issues-per-linter=0 --max-same-issues=0`, so nothing is truncated.
+
 For TUI changes:
 
 ```powershell
@@ -404,6 +457,8 @@ On Linux, macOS, or WSL with `scripts/requirements-tui.txt` installed:
 ```sh
 make tui-golden-check
 ```
+
+On Windows without WSL, use the Docker route in [testing](testing.md).
 
 The PTY harness is documented in
 [docs/tui-parity-harness.md](tui-parity-harness.md). Captures under
@@ -423,21 +478,23 @@ For documentation changes, check:
 The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
 steps are:
 
-1. Address per-model cost accounting and reproduce backend read-bound/SFTP
-   cancellation risks from the September 8 review. Keep each fix bounded and
-   preserve compatibility with existing records.
-2. Add broader end-to-end smoke coverage for first-run setup, provider
+1. Restore CI, then cut a release so v0.6.3 users get the Codex default-model
+   change before `gpt-5.6-sol` retires on 2026-12-23.
+2. Reproduce the SFTP cancellation risk from the September 8 review. Keep the
+   fix bounded and preserve backend parity.
+3. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
    command already has contract tests and build/CI help smoke coverage.
-3. Return to the Bubble Tea v2 migration for enhanced key reporting and
+4. Return to the Bubble Tea v2 migration for enhanced key reporting and
    synchronized output against the committed golden/protocol contract; add tall
    approval/tool fixtures and a native ConPTY evidence lane alongside it.
-4. Continue other v1 readiness work: provider catalogue freshness, opt-in live
-   contract tests, and bounded model-facing output storage.
-5. If Streamable HTTP MCP is selected, implement it only against
+5. Continue other v1 readiness work: provider catalogue freshness, opt-in live
+   contract tests, and raising `execute_command`'s own output cap now that
+   oversized tool output spills to `internal/toolout`.
+6. If Streamable HTTP MCP is selected, implement it only against
    `packetcode-mcp-http-trust-v1`; independently, add workflow pipeline stages,
    safe worktree apply/cleanup assistance, and transcript search/jump-to-latest.
-6. Continue the PacketADE/BridgeCode ledger from
+7. Continue the PacketADE/BridgeCode ledger from
    [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)
    and
    [docs/bridgecode-plus-hardening-loop-2026-07-27.md](bridgecode-plus-hardening-loop-2026-07-27.md).

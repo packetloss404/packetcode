@@ -1,6 +1,6 @@
 # Developing Packetcode
 
-Updated 2026-10-25. Start with [the maintainer handoff](maintainer-handoff.md),
+Updated 2026-12-12. Start with [the maintainer handoff](maintainer-handoff.md),
 [the changelog](../CHANGELOG.md), and `git status --short --branch`. The
 [backlog](backlog.md) records remaining work; historical audits are evidence,
 not instructions to reapply old patches.
@@ -9,14 +9,19 @@ not instructions to reapply old patches.
 
 | Area | Implementation | Focused checks |
 | --- | --- | --- |
+| TUI model, keys and layout | `internal/app/app.go` (model, `Update`, key handling, autocomplete, `View`), `app_status.go`, `app_pickers.go` | `app_autocomplete_test.go`, `app_picker_test.go`, TUI goldens |
+| Slash commands | `internal/app/slash_dispatch.go`, `slash_registry.go`, `slashcmd*.go` | `slash_dispatch_test.go` (reads the dispatch `switch` from the package source), `slash_registry_test.go`, `slashcmd_test.go` |
 | Foreground turns and queue | `internal/app/app_turns.go`, `slashcmd_queue.go`, `slashcmd_compact.go`, `slashcmd_loop.go` | `turn_recovery_test.go`, `app_cancel_test.go`, `slashcmd_loop_test.go` |
+| Background job lines and Agent View | `internal/app/app_jobs.go`, `internal/ui/components/agentview`, `workflowview` | `app_worktree_test.go`, `app_jobs_e2e_test.go`, `agentview_test.go` |
 | Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/app_approval.go`, `approval_remember.go` | `clarity_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |
 | Temporary skill authority | `internal/app/skillgrant.go` | `skillgrant_lifecycle_test.go` |
 | Background recovery and persistence | `internal/jobs/manager.go`, `resubmit.go`, `internal/app/app_jobs.go`, `job_recovery.go` | `resubmit_recovery_test.go`, `persistence_failure_test.go`, `recovery_guidance_test.go` |
 | MCP transport and reconnection | `internal/mcp`, `internal/app/slashcmd_mcp.go` | `manager_lifecycle_test.go`, `write_cancellation_test.go`, `slashcmd_mcp_test.go` |
 | Headless runtime and failures | `cmd/packetcode/runtime.go`, `run_command.go` | `run_recovery_test.go`, `run_integration_test.go` |
 | Executable CLI workflows | `cmd/packetcode` | `cli_e2e_test.go` builds and runs the real binary |
-| Mixed-model accounting | `internal/cost`, `internal/app/slashcmd_cost.go` | `tally_test.go`, `slashcmd_cost_models_test.go` |
+| Mixed-model accounting and cost display | `internal/cost` (`FormatUSD` for every displayed amount), `internal/app/slashcmd_cost.go` | `tally_test.go`, `format_test.go`, `slashcmd_cost_models_test.go` |
+| Codex model catalog and effort | `internal/provider/codex/models.go`, `codex.go`, `cmd/packetcode/providers.go` | `codex_test.go`, `cmd/packetcode/providers_test.go` (fixture catalogs in a temp `CODEX_HOME`) |
+| Selected-row rendering | `internal/ui/theme/highlight.go` | `highlight_test.go`, TUI goldens |
 | Bounded workspace reads | `internal/computers`, `internal/tools` | `local_backend_read_test.go`, `local_backend_fifo_test.go`, `read_file_test.go` |
 | Windows state persistence | `internal/atomicfile` and its persistent-state readers | `share_windows_test.go`, `share_race_test.go`; Windows CI repeats the package ten times |
 | Offline browser manual | `docs/packetcode-manual.html` | `tests/browser/manual.spec.js` |
@@ -49,6 +54,14 @@ Test filenames are relative to the owning package. See
   headless stdout contains only successful final output; diagnostics use stderr.
 - Construct MCP pipe wrappers before reader/reaper goroutines start. Do not
   replace live transport fields in test fixtures.
+- The Codex catalog keeps models the backend hides; only the picker leaves them
+  out. A configured `reasoning_effort` is applied per model and never dropped
+  silently: report a model that cannot use it through `ModelNotices`. Tests
+  must not read the developer's real `~/.codex`; point `CODEX_HOME` (or the
+  provider's auth path) at a temp directory with a fixture catalog.
+- Highlight a selected row with `theme.Highlight`, not by wrapping styled text
+  in a background style: each styled segment's reset clears an outer
+  background.
 
 ## Validate a change
 
@@ -66,13 +79,23 @@ golangci-lint run ./...
 Run these sequentially. For asynchronous tests use `internal/testwait`; prove
 concurrency with barriers instead of elapsed-time ceilings. A timeout needs
 investigation, not a removed assertion. The module floor is Go 1.26.0; CI pins
-are defined in `.github/workflows/ci.yml` and `.github/workflows/release.yml`.
+(Go 1.26.12, golangci-lint v2.9.0) are defined in `.github/workflows/ci.yml`
+and `.github/workflows/release.yml`.
+
+Lint under `GOOS=linux`, `GOOS=darwin` and `GOOS=windows`, since build tags
+change what is compiled, and pass `--max-issues-per-linter=0
+--max-same-issues=0` so nothing is truncated. If your checkout uses
+`core.autocrlf=true`, `gofmt -l` reports CRLF files that are fine once
+committed; check formatting on LF copies instead. While CI is paused (see
+[the maintainer handoff](maintainer-handoff.md)), these local checks are the
+only evidence a change has.
 
 For TUI changes, follow [the PTY harness](tui-parity-harness.md): inspect both
 72×24 and 100×30 captures, update intentional text/style changes, and run
 `make tui-golden-check`. Use Linux, macOS, or WSL with
-`scripts/requirements-tui.txt`. Commit reviewed goldens, not raw ANSI captures,
-credentials, local state, or generated binaries.
+`scripts/requirements-tui.txt`, or the Docker route in [testing](testing.md)
+on Windows. Commit reviewed goldens, not raw ANSI captures, credentials, local
+state, or generated binaries.
 
 Executable end-to-end tests in `cmd/packetcode` build the actual CLI and use
 isolated state with local provider fixtures. The HTML manual has a separate

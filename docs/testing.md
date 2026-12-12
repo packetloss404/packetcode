@@ -10,9 +10,9 @@ published to GitHub Pages by `.github/workflows/pages.yml`.
 Run process-heavy Go checks sequentially. CI pins its toolchain in the workflow;
 the module minimum is Go 1.26.0.
 
-Use Go 1.26.10 or newer for validation and release builds. The vulnerability
-scan found GO-2026-6809 in 1.26.9; the fixed patch is 1.26.10. The language
-minimum is not a recommendation to build with an unpatched toolchain.
+Use Go 1.26.12 or newer for validation and release builds; CI and releases pin
+1.26.12 for the current standard-library security fixes. The language minimum
+is not a recommendation to build with an unpatched toolchain.
 
 ```text
 go mod verify
@@ -46,6 +46,26 @@ Python and `scripts/requirements-tui.txt`. It checks actual terminal output,
 resize, styled cells, and terminal protocol safety. Native Windows/ConPTY
 interaction remains a manual check.
 
+The harness refuses to run outside POSIX. From Windows without WSL, run it in a
+throwaway container against a cross-compiled Linux binary, from Git Bash:
+
+```sh
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/packetcode ./cmd/packetcode
+MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/w" -w /w python:3.13-slim sh -c '
+  pip install -q -r scripts/requirements-tui.txt
+  cp -r testdata/tui/golden /tmp/golden
+  find /tmp/golden -type f -exec sed -i "s/\r$//" {} +
+  sed "s/\r$//" scripts/tui_golden.sh > /tmp/g.sh
+  TUI_GOLDEN_ROOT=/tmp/golden sh /tmp/g.sh check'
+```
+
+`MSYS_NO_PATHCONV=1` stops Git Bash rewriting `-w /w` into a Windows path. The
+`sed` passes strip CRLF from checkouts using `core.autocrlf=true`: `dash`
+rejects the script with `set: Illegal option -` otherwise, and the goldens would
+differ only in line endings. To update the goldens, run
+`sh /tmp/g.sh update` against the real `testdata/tui/golden` instead, and
+restore any golden whose diff is only line endings.
+
 For the public website, build the static output and run its browser checks:
 
 ```text
@@ -55,7 +75,10 @@ npm run test:site
 
 The website checks use the GitHub Pages project path `/packetcode/` and cover
 installation controls, download links, navigation, documentation, and mobile
-layout. The Pages workflow runs them before deployment. See
+layout. The Pages workflow runs them before deployment. The installation-tab
+test expects the macOS/Linux tab by default, so it fails when run on Windows,
+where the site preselects the Windows tab; that is a known test limitation, not
+a regression. See
 [website maintenance](website.md) for the preview and publication workflow.
 
 ## Advertised feature map
@@ -130,7 +153,8 @@ design documents and validators do not turn them into tested implementations.
 
 Inspect the CI run for the exact commit being released. Publish a new version
 tag only after every required job succeeds; a previous green commit is not
-evidence for a changed tree. Wait for the tagged release workflow as well, then
+evidence for a changed tree. While CI is paused (GitHub Actions credits
+exhausted since December 2026), this gate cannot be met: do not tag. Wait for the tagged release workflow as well, then
 verify that all six archives, checksums, and checksum signatures were published.
 The release workflow also attests build provenance. See [releases](releases.md)
 for verification commands and the distinction between Sigstore and OS signing.

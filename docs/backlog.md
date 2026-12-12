@@ -1,6 +1,9 @@
 # Backlog
 
 packetcode is pre-1.0. This file contains only work that has not shipped; completed work belongs in [CHANGELOG.md](../CHANGELOG.md).
+Last reconciled against the code on 2026-12-12: shipped entries were removed
+(they remain in the changelog and in Git history) and the remaining items were
+re-checked against the tree.
 
 Several items below came from reading two upstream agents against this tree.
 [`docs/research/upstream-adoption-plan.md`](research/upstream-adoption-plan.md)
@@ -14,6 +17,12 @@ copy its code or prompt text.
 
 ## v1 Release Readiness
 
+- Restore CI. As of 2026-12-12 the GitHub Actions credits are exhausted, so
+  neither `ci.yml` nor `release.yml` can run, and the publication gate in
+  [testing](testing.md) cannot be met: it requires a green CI run for the
+  exact commit being released. Until credits are restored, verify locally
+  (tests, `golangci-lint` under `GOOS=linux`, `darwin` and `windows`, the TUI
+  goldens, and the browser suites) and do not tag a release.
 - Make SFTP I/O cancellation-aware. Local and SSH whole-file reads now reject
   non-regular files and enforce a 16 MiB cap. A stalled SFTP operation can still
   outlive cancellation; reproduce that case before changing shared-connection
@@ -21,94 +30,40 @@ copy its code or prompt text.
 - Make `internal/jobs` survive CPU pressure. The package runs in ~3.4s idle
   and took 88s with `TestManager_ReadOnlyJobWithoutVerifyRootCannotSeeWorktree`
   failing outright when three `golangci-lint` passes ran alongside it. It
-  passes in isolation every time, so nothing is broken in the ordinary
-  sense; the tests are simply tuned for an idle machine, and a CI runner is
-  not one. This is the most likely source of the next unexplained red run,
-  now that the known flakes are fixed. Look at the timeouts and the
-  worktree/process setup cost rather than at the assertions.
+  passes in isolation every time; the tests are tuned for an idle machine, and
+  a CI runner is not one. The known flakes are fixed (the transcript deadline,
+  the PowerShell hook cold start, and the resubmit terminal-versus-flush race,
+  whose test now waits for the record on disk), so this is the most likely
+  source of the next unexplained red run. Rerun the package alone before
+  treating a failure as a regression, and look at timeouts and worktree/process
+  setup cost rather than at the assertions.
 - Move the CI toolchain to Go 1.27 once golangci-lint ships a build against
   it. Attempted 2026-09-05 and reverted the same day: golangci-lint v2.9.0
-  is itself built with Go 1.26 and panics on a 1.27 standard library with
+  (still the pinned `GOLANGCI_LINT_VERSION`) is itself built with Go 1.26 and
+  panics on a 1.27 standard library with
   `file requires newer Go version go1.27 (application built with go1.26)`,
-  so the CI Go version cannot move ahead of the linter's own build. Nothing
-  is lost by waiting — every reachable stdlib advisory is fixed by go1.26.6
-  and the pin is 1.26.10. The module floor is `go 1.26.0` and does not need
-  to move with it.
-- ~~Add a bounded non-interactive execution surface:~~ **Shipped 2026-08-31.**
-  `packetcode run [--provider P] [--model M] [--permission-mode MODE]
-  [--resume ID] [--json] <prompt...>` runs one agent turn through the runtime
-  builder now shared with the TUI and ACP server. It accepts no stdin prompt,
-  trust/computer shortcut, or ephemeral-session mode. An unavailable approval
-  fails closed with exit 3; cancellation exits 130. Plain mode writes only the
-  sanitized final response. JSON is one `schema_version: 1` document carrying
-  `ok`, session/provider/model identity, output, elapsed milliseconds, usage
-  (including cache subsets), and an error when applicable. The command has
-  focused contract tests plus build/CI help smoke coverage.
-- ~~Benchmark `packetcode run` against the ACP harness with identical provider,
-  model, prompt, and permission policy.~~ **Completed 2026-09-01.** The
-  [controlled result](benchmarks/run-vs-acp-2026-09-01.md) matched output,
-  provider calls, tool calls, input/output tokens, and zero approvals. Median
-  wall time differed by only 3%, with ACP slightly faster; live-provider
-  variance was much larger. There is no residual ACP penalty to optimize and
-  no evidence yet that public phase observability is warranted.
-- ~~Automate signed/notarized macOS, Linux, and Windows release artifacts and
-  checksum verification.~~ **Mostly shipped 2026-08-30.** See
-  [docs/releases.md](releases.md).
-  Done and verifiable today: Sigstore keyless signing of `checksums.txt` (the
-  missing half — both installers verified an archive *against* a checksum file
-  that nothing established as ours, so the check was circular); SLSA build
-  provenance attestation; reproducible builds via `mod_timestamp`; signature
-  verification in `install.sh` and `install.ps1`, which refuse outright on a
-  present-but-invalid signature and never soften it into "unsigned"; and a
-  release dry run on every push that builds all six archives and asserts them,
-  so the pipeline is no longer first exercised by tagging.
-  Wired but dormant, because both need certificates that must be bought: Apple
-  Developer ID + notarization (GoReleaser OSS, runs on the Linux runner — this
-  needs no Mac) and Windows Authenticode via `osslsigncode`. Both are gated on
-  their secrets, the job summary states which ran, and the repository variable
-  `REQUIRE_SIGNING=1` turns a skip into a failed release once the certificates
-  exist. **What remains is a purchase, not code**: an Apple Developer account
-  (99 USD/yr) and a Windows code-signing certificate. Neither signing path has
-  been executed end to end against a real certificate — the Authenticode script
-  was tested against a self-signed one, which signs and timestamps correctly and
-  fails chain validation exactly as it should.
-- ~~Define compatibility and migration policy for config, sessions, persisted
-  jobs, workflow TOML, and MCP definitions.~~ **Shipped 2026-08-30** as
-  [docs/compatibility.md](compatibility.md), with `internal/compat` as its
-  executable form and a doc test that fails when the two disagree — a published
-  contract that can drift from the code silently is a document, not a contract.
-  The policy was previously spelled six different ways by six packages, which is
-  why writing it down found bugs. Sessions carried a `format_version` and
-  enforced nothing: a newer session decoded cleanly, `migrateSession` saw a
-  version above its own and did nothing, and the next message saved it back with
-  every unknown field stripped — silent, permanent data loss in a file the user
-  never touched. Sessions now refuse a newer version at load, at listing, and at
-  the write chokepoint. Config had no version at all and ignored unrecognised
-  keys in silence; it now carries an optional `schema_version` and names what it
-  did not understand, at startup and in `doctor`.
-  MCP definitions turned out not to be a separate format — they live in
-  `config.toml` under `[mcp.<name>]` and are covered by its row.
-  Config is deliberately the one format that reports rather than refuses: it is
-  a file a person typed, packetcode never rewrites it, so there is nothing to
-  corrupt, and refusing to start over it would be a worse failure than the one
-  prevented.
-  This was the item flagged to land before any daemon work. It has.
-- ~~Surface unreadable job records.~~ **Shipped 2026-08-14** with PCMP10, which
-  made it urgent: an older build meeting the new `abandoned` state rejects the
-  record, so without this the job simply vanished from the UI. Startup now warns
-  on stderr alongside the recovered count, and `doctor` gained the
-  `state.jobs.records` check. Both bound their per-record listing to 3 so a
-  corrupt directory cannot flood the terminal, and both go through the new
-  read-only `jobs.InspectRecords` — `NewManager` reconciles and rewrites
-  records, so a diagnostic built on it would have marked a live instance's
-  in-flight jobs abandoned just by being run.
+  so the CI Go version cannot move ahead of the linter's own build. CI and
+  releases pin Go 1.26.12 for the current standard-library security fixes. The
+  module floor is `go 1.26.0` and does not need to move with it.
+- Sign the release binaries. `checksums.txt` is signed (keyless Sigstore) and
+  attested, and both installers verify it; the binaries themselves are not
+  OS-signed. Both OS signing paths are wired in the release workflow but
+  dormant: the repository has no signing secrets, so the gates skip, and
+  `REQUIRE_SIGNING=1` would turn that skip into a failed release. macOS needs
+  only an Apple Developer account (99 USD/yr); the GoReleaser notarization
+  path runs on the existing Linux runner and needs no code change. **Windows is
+  not just a purchase:** `scripts/sign-windows.sh` takes an exportable PKCS#12
+  and runs `osslsigncode -pkcs12`, but since June 2023 public CAs only issue
+  code-signing keys held in an HSM, so a bought certificate cannot be used
+  that way. Move the signing step to PKCS#11 (a cloud HSM) or a signing
+  service first; SignPath Foundation (free for open source) or Azure Artifact
+  Signing are the candidates. EV certificates no longer buy an instant
+  SmartScreen bypass. See [releases](releases.md).
 - Add end-to-end smoke coverage for first-run setup, provider switching, session resume, approvals, background jobs, workflows, and MCP.
 - Keep provider catalogs, pricing, context windows, and tool-capability metadata
   current; prefer live discovery when authoritative. **Decided 2026-08-14: fetch
-  models.dev with stdlib, do not import `charm.land/catwalk`.** Catwalk declares
-  `go 1.26.6` against this repo's 1.24.2 (**that half no longer applies: the
-  floor moved to `go 1.26.0` on 2026-09-05; the four reasons below still
-  stand**), pulls prometheus and protobuf for what
+  models.dev with stdlib, do not import `charm.land/catwalk`.** Catwalk pulls
+  prometheus and protobuf for what
   is 70 lines of stdlib HTTP, has no `mistral` entry, prices MiniMax-M3 at the
   long-context tier, and has no tiered-pricing field at all — so it structurally
   cannot express the MiniMax billing item below. models.dev carries the tiers
@@ -126,145 +81,7 @@ copy its code or prompt text.
   nothing. Allow-list headers on write and test that the scrubber ran — a key
   committed inside a cassette is unrecoverable once pushed. Extend the existing
   `CODEX_LIVE=1` convention rather than inventing a second harness.
-- ~~`TestDoctorPlainOutputDoesNotLeakSecrets` fails from environment
-  contamination.~~ **Fixed 2026-08-26.** An ambient `OLLAMA_HOST` outranked the
-  planted config, so the redaction assertion never saw the string it checks and
-  the test guarded nothing. `isolateDoctorEnv` now clears the vendor variables
-  too, not just the `PACKETCODE_` ones; `CODEX_HOME` had the same shape and was
-  breaking two further doctor tests on any machine using Codex.
-- ~~`TestManager_TranscriptReadsLiveSubSessionWhileRunning` is flaky against its
-  60s deadline, and it is not alone.~~ **Fixed 2026-08-26** in `73a4c35`;
-  the entry went unstruck until 2026-08-30. `internal/testwait` scales every
-  async deadline by `PACKETCODE_TEST_TIMEOUT_SCALE` (default x10) and logs a
-  slow pass rather than failing it, so a loaded machine and a regression are no
-  longer the same result. Wired into `internal/jobs`, `internal/mcp` and the
-  `internal/app` job tests.
 
-## Review findings 2026-08-25 — verified, not yet fixed
-
-From a package-by-package review pass. Each was confirmed against the code;
-they were left unfixed for the reason given, not for lack of a diagnosis.
-
-- ~~Agent View and workflow rows truncated mid-ANSI-escape.~~ **Fixed
-  2026-08-27.** Both views sized columns with `lipgloss.Width` and then clipped
-  with a rune counter, so ~15-20 runes of invisible SGR escape per styled
-  segment cut rows far short — visibly, at ~35 of 100 columns, with the age
-  column never rendering. Both `truncate` helpers now measure display width via
-  `ansi.Truncate`, which also fixes wide-rune under-measurement. Guarded by a
-  unit test using literal escapes, because lipgloss emits none without a TTY.
-- ~~The TUI goldens were stale for 25 days.~~ **Closed 2026-08-30.** Last
-  regenerated 2026-08-01; `targetLabel` entered the Agent View detail line on
-  2026-08-02, so `make tui-golden-check` — and CI's `tui-golden` job — had been
-  failing on `main` since then, unrelated to any later change. Regenerated
-  2026-08-27, and re-verified against a fresh build on 2026-08-30 rather than
-  taking the earlier note's word for it: `TUI goldens match`.
-  The harness refuses to run off POSIX (`scripts/tui_capture.py:207`), so
-  checking this from Windows means a cross-compiled Linux binary plus a
-  throwaway `python:3.13-slim` container with `pyte` — nothing installed on the
-  host. Two things bite on that path and are worth knowing before the next
-  person spends an hour on them: Git Bash rewrites `-w /w` into a Windows path
-  unless `MSYS_NO_PATHCONV=1` is set, and `scripts/tui_golden.sh` has CRLF
-  endings in the working tree, which `dash` rejects with `set: Illegal option -`
-  until the script is passed through `sed 's/
-$//'`.
-- ~~A self-paced `/loop` started during a streaming turn never advances.~~
-  **Fixed 2026-08-30.** `runLoopBody`'s streaming guard sat before
-  `a.activeLoopID = ls.id`, so the loop registered, listed forever, and did
-  nothing. The diagnosis named the fix -- re-attach ownership to the queued
-  turn -- and that is what landed: `turnOptions`/`queuedInput` carry a
-  `loopID`, claimed when the turn actually starts rather than when it is
-  created. The guard also skipped the iteration instruction, so the queued body
-  was bare text with no way for the model to declare the work finished; the
-  turn is now built once, before the branch, and the queued and immediate paths
-  consume the same value.
-- ~~`formatTerminalJobLine` drops the artifacts line.~~ **Fixed 2026-08-30.**
-  The early `return head` inside the empty-body branch sat above the
-  `jobs.ArtifactDigest` block, so a job that finished with artifacts and
-  nothing else lost the one line naming what it produced — and the `/agents`
-  pointer for reading it — precisely for the jobs whose only output was
-  artifacts. Every part is now gathered before anything decides the line is
-  empty, which is how the sibling `formatAgentPeek` was already written and why
-  it never had this bug.
-- ~~MCP death reason can report EOF instead of the real exit status.~~
-  **Fixed 2026-08-30.** The contract this was waiting on turned out not to need
-  the lifecycle reordering the diagnosis feared. Liveness and cause are two
-  facts that were sharing one atomic: `dead` has to flip the instant the reader
-  sees stdout close, because that is what unblocks callers stuck in `write()`,
-  while the cause is not known until `cmd.Wait` returns. Nothing about that
-  ordering changed — the reader simply stopped claiming to know why. With a
-  child still to reap it records the bare sentinel, and the reaper replaces it
-  with the exit status. `DeathReasonWithin` waits for the reap for callers that
-  want the status, and the diagnostics use it.
-- ~~Provider SSE parsers send on an unguarded channel.~~ **Fixed 2026-08-30.**
-  Sixty-nine bare sends across five parsers now go through `provider.StreamSink`,
-  which selects on the turn's context. The point was to make the guarantee
-  structural rather than repeat a select at every site: a parser cannot send
-  without going through the sink, and the sink cannot send without observing
-  cancellation.
-  Narrower than it looked, and in an instructive way. Each parser already
-  re-checks cancellation at the top of its scanner loop, so a consumer that
-  cancelled *and then drained* was always safe — the drain releases the send
-  and the next iteration bails. The reachable gap was a consumer that cancels
-  and never drains again: the send never returns, the loop never reaches its
-  check, and the goroutine holds the response body and stall guard forever.
-  The regression test therefore never receives after cancelling and asserts on
-  the goroutine, because observing a channel close means receiving from it,
-  which is the one thing that hides the bug.
-- ~~`agent.ToolDecider` / `DecideTool` is a half-wired interface.~~
-  **Removed 2026-08-30.** The question was which half was dead, and the answer
-  is both: `git log -S` shows no commit in the history ever type-asserted to
-  `ToolDecider` or called `DecideTool` from the agent. The commit that
-  introduced the interface (`d57a944`) also gave the agent its own
-  `policy.Decide` consult, so the seam was superseded on the day it was
-  written. The two would have applied the same policy to the same request.
-  The one behavioural difference was a red herring: `DecideTool` strips the
-  `[job:<id>]` prefix from a tool name and the agent does not. That prefix is
-  added by the jobs approver when it forwards to the parent TUI approver, so it
-  only ever exists inside `uiApprover` — which is where the stripping already
-  lives. No agent-side gap.
-  Deleting dead code should not quietly delete a guarantee, so the property the
-  seam appeared to protect is now pinned: a deny rule blocks a tool whose
-  `RequiresApproval` is false. If the policy were only consulted on the
-  approval path that could not work, and the test fails if the agent's own
-  consult is removed.
-- ~~Session persistence.~~ **Fixed 2026-08-30.** All three, including the part
-  held back as a repo-wide decision.
-  `New` and `Load` returned the manager's own `*Session` while `Current`
-  cloned, so a caller could mutate mutex-guarded state from outside the mutex —
-  and `Save` writes whatever `m.current` points at, so the mutation would have
-  silently persisted. Both now clone, matching `Current`. No caller was
-  relying on the aliasing.
-  `List` skipped unreadable files in silence, so a corrupt session vanished
-  from `/resume` — indistinguishable from one that never existed, which is the
-  wrong failure for the command whose whole job is finding a conversation the
-  user knows they had. `ListWithProblems` reports them alongside, never instead
-  of, the sessions that loaded; `/sessions` and `/resume` print them, bounded so
-  a corrupt directory cannot flood the pane.
-  The fsync gap is closed in both writers through a new `internal/atomicfile`.
-  The decision it was waiting on came down to cost, and the cost is not there:
-  a benchmark against the previous no-sync shape measures ~130µs on a small
-  session file, about 6%, for a write that happens once a turn. Rename is
-  atomic for a *reader*; without the sync it can reach the disk ahead of the
-  bytes it names, so a crash leaves a file that exists, is correctly named, and
-  is empty — the conversation for a session, and the state a restart
-  reconciles from for a job record.
-- ~~Several tests are timing-brittle under CPU load.~~ **Fixed 2026-08-30.**
-  The deadlines were not wrong about *what* they waited for, only about how
-  long that is allowed to take — and polling already returns the instant a
-  condition holds, so a generous budget costs a fast machine nothing and is
-  only spent when something is actually wrong. `internal/testwait` treats each
-  call site's duration as a baseline and scales it (x10 by default,
-  `PACKETCODE_TEST_TIMEOUT_SCALE` to override), so the literal still documents
-  what the author expected while the budget reflects what a busy machine needs.
-  The distinction the entry asked for is now made explicitly: a condition that
-  holds later than its baseline logs one line saying the machine was slow and
-  the test still passed, so slowness is visible without being reported as a
-  regression.
-  Evidence rather than assertion: `internal/jobs -count=6` previously failed
-  and now passes; the full suite passes twice while a second package stress-run
-  competes for the same cores. Shared package rather than three copies of the
-  same helper, for the reason `provider.StreamSink` is shared — three copies of
-  a convention drift.
 ## TUI and Interaction Parity
 
 - Add transcript search/filter and a compact jump-to-latest affordance.
@@ -280,29 +97,12 @@ $//'`.
 
 - Add provider-native token counting where a stable tokenizer/API exists; retain the conservative fallback estimator.
 - Persist request-level occupancy samples for diagnostics without conflating them with billable totals.
-- ~~Add configurable model-facing caps for search, command, MCP, and artifact
-  output.~~ **Shipped 2026-09-03** as `internal/toolout`, at the chokepoint
-  this entry identified: `handleToolCall`, after PostToolUse hooks, where
-  native, MCP, and skill results all converge. Oversized output spills to disk
-  and the model gets a head-and-tail excerpt naming the withheld byte range
-  plus the `read_tool_output` call that retrieves it, so truncation stops
-  meaning loss. Head alone was not enough — for a failing test run or a
-  compiler dump the verdict is in the tail.
-  The handle is an opaque random token resolved through an in-process map,
-  never a path and never derived from model text; the model chooses that
-  argument, so a path-shaped handle would have been an arbitrary file read
-  straight through root confinement. Every miss — invented, malformed, pruned,
-  evicted, or another session's — returns one indistinguishable "no longer
-  retained" result, so nothing can be probed, and it degrades rather than
-  erroring exactly as this entry required.
-  One store per session on the todo-store precedent, a per-session budget with
-  oldest-first eviction, removal on session end, and a startup prune so a
-  killed process cannot orphan spill files. The 64 KiB session projection
-  stays as the backstop for messages that never pass through the agent loop.
-  Still open: `execute_command`'s own 100 KB cap still discards bytes before
-  the store ever sees them, so raising or removing it is now safe and worth
-  doing; and the per-tool count caps on `search_codebase`/`list_directory` are
-  unchanged.
+- Raise or remove `execute_command`'s own output cap (`maxExecOutputBytes`,
+  100 KiB). It discards bytes before `internal/toolout` ever sees them, and
+  `toolout` now spills oversized results to a per-session store with a
+  head-and-tail excerpt, so the early cap only loses output. Review the
+  per-tool count caps on `search_codebase` and `list_directory` at the same
+  time.
 - Preserve/replay encrypted Codex reasoning items for multi-turn continuity if the subscription backend requires them; never attempt to display opaque reasoning.
 
 ## Agents, Loops, and Workflows
@@ -332,11 +132,9 @@ $//'`.
   precisely the one that should be able to ask. And there is still no timeout,
   so a blocked question holds a slot out of `background_max_concurrent`
   indefinitely; the queue now drops an envelope whose context expires, so
-  adding one is mechanical once someone picks the duration.
-  One data bug to fix with it: `internal/jobs/worker.go` sets `NeedsInput` and
-  `NeedsApproval` to the same value, so the accessors above are currently
-  reading a field that never differs. The call site must set them
-  independently when a question can actually be asked.
+  adding one is mechanical once someone picks the duration. `NeedsInput` and
+  `NeedsApproval` are already set independently in `internal/jobs/worker.go`;
+  a real question path must set `NeedsInput`, which nothing does yet.
 - Add optional live sub-agent transcript streaming without injecting it into foreground model context.
 - Add safe worktree merge/apply assistance and explicit cleanup commands.
 
@@ -365,20 +163,11 @@ the evidence, effort, and risk for each item.
   read and refuse a write with "re-read first". Key it off the existing session
   store; do not add a database for it. Local backends only in v1, and say so
   when it is skipped for remote ones.
-- Add an LSP client. ~~The more valuable half — run diagnostics after every
-  edit and append them to the tool result, so the model learns it broke the
-  build without being told~~ — **shipped 2026-09-03** for Go, syntax-only, on
-  the existing zero-dependency path. Nothing shells out and there is no opt-in
-  to make it: running `go build` behind a write would execute an unapproved
-  command on every edit, which is what `execute_command`'s permission gate
-  exists to prevent, and the only importer that resolves real types invokes the
-  `go` command itself, so type checking is the same shell-out renamed. Errors
-  the file already had are excluded, because blaming the model for pre-existing
-  breakage sends it editing code nobody asked it to touch. Bounded to the
-  edited file, 250 ms, ten items, 2 KB; non-Go files add nothing at all.
-  `behavior.post_edit_diagnostics_disabled` turns it off.
-  What an LSP layer would add on top is **type** diagnostics and non-Go
-  languages — the syntax check catches a broken edit, not a wrong one.
+- Add an LSP client for **type** diagnostics and non-Go languages. Post-edit
+  diagnostics already ship for Go, syntax-only and without shelling out
+  (`behavior.post_edit_diagnostics_disabled` turns them off): running `go
+  build` behind a write would execute an unapproved command on every edit. The
+  syntax check catches a broken edit, not a wrong one.
   `code_intelligence.go` stays as the zero-dependency Go fast path; LSP layers
   above it and must degrade silently when no server is installed.
   **Import `github.com/charmbracelet/x/powernap`** (MIT, `go 1.24`, two pure-Go
@@ -420,24 +209,6 @@ the evidence, effort, and risk for each item.
   adapter that turns "it's broken" into a self-diagnosing session. Move the
   checks out of `cmd/` first — `internal/doctor/` is an empty directory — and
   give the model-facing surface its own redaction test.
-- ~~Add skills: an `<available_skills>` index with a `skill` tool that loads a
-  body on demand.~~ **Shipped 2026-08-30.** The index, the read-only tool, and
-  the five embedded builtins landed as specified, then grew three things this
-  entry did not ask for. `disable-model-invocation` and `user-invocable` decide
-  who may load a skill, enforced at the index *and* at the tool, because
-  omitting a skill from the index stops the model being told about it and does
-  not stop the model naming one the user mentioned. `/<skill-name>` expands a
-  user-invocable skill as text, matching Claude Code; the transcript shows the
-  verb while the model gets the framed body. And discovery now reads
-  `.claude/skills` and `.agents/skills` at both scopes.
-  That last one reverses this entry's "leave remote skill discovery out of v1",
-  and needed a gate to be safe: a repository's foreign-layout skills are
-  discovered, listed, and inert until `/skills allow <name>`, with approval
-  bound to workspace and body digest so a rewritten skill is asked about again.
-  Scope precedence was also inverted to user > project > builtin — only one
-  direction of that choice has a victim, and it is the one where cloning a
-  hostile repo replaces the `deploy` skill you wrote for yourself with one you
-  have never read. Claude Code orders it the same way.
 - Move tool prompts and the system prompt out of Go string literals into
   embedded files, so prompt changes are reviewable in diffs. The system prompt
   first, since it has two call sites. Write our own text.
@@ -473,21 +244,6 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 [Agent Skills spec](https://agentskills.io/specification). Published skills now
 *load* here; not all of them *work*. Ordered by how often each bites.
 
-- ~~Substitute `${CLAUDE_SKILL_DIR}` in skill bodies and resources.~~
-  **Done 2026-08-30.** Expanded at render, in `Block` and `ResourceBlock`, so
-  the stored body still matches the bytes on disk and only what reaches the
-  model is rewritten. Before defanging, not after: the substituted text is a
-  filesystem path, `<` is legal in a POSIX path, and expanding after the pass
-  that neutralises markers would let a directory name forge the block boundary.
-  Builtins are excluded — their `Dir` is inside the embedded filesystem, so
-  substituting would swap one unusable path for a plausible-looking one.
-  **The counts in the first version of this entry were wrong.** They said "5 of
-  37" and called it the highest-frequency real breakage. Re-measured:
-  `CLAUDE_SKILL_DIR` appears in zero files across `~/.agents/skills`,
-  `~/.claude/skills` and `~/.claude/plugins`. The 5-of-28 figure was for
-  `CLAUDE_PLUGIN_ROOT` in a different population, and I merged the two when
-  writing the entry up. Nothing was broken by this; it is done because it is
-  cheap and correct for any skill that does use it.
 - `${CLAUDE_PLUGIN_ROOT}` is a separate question and probably a no. It resolves
   to the root of a plugin bundle, and packetcode has no plugin bundles:
   `docs/plugins.md` is explicit that the plugin model is declarative (MCP
@@ -496,54 +252,20 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   not discover. Mapping it to the skill directory would be inventing a meaning
   the ecosystem does not give it; leaving it literal is at least honest. Revisit
   only if plugin-bundle discovery is ever added.
-- ~~Decide whether to read `allowed-tools` from skill frontmatter.~~
-  **Done 2026-08-30, bounded.** Counts corrected twice, which is the useful part
-  of this entry's history. The original "10 of 37" merged two populations. My
-  first re-measure then said "none of the 37", which was also wrong — piping an
-  array of paths to PowerShell's `Select-String` searches the strings, not the
-  files. Measured a third time, from Python, reading each file:
-  **3 of the 37 skills packetcode loads set `allowed-tools`** — `companion-clis`,
-  `runpod-mcp`, `runpodctl` — and 7 of the 28 in `~/.claude/plugins` do.
-  All three loaded ones use `Bash(cmd:*)`. **That last sentence was wrong, and
-  it was corrected on 2026-09-06.** The entry said they grant nothing here
-  twice over — the argument-scoped form refused, `Bash` not a packetcode tool
-  name — and called that the correct outcome. It was not: the refusal message
-  told the user packetcode "does not support" narrowing a grant to particular
-  arguments, while `permissions.Policy.WithCommandPrefixRule` and
-  `WithCommandRule` had supported exactly that all along. The loader had simply
-  never been wired to them, and the visible result was three warnings on every
-  startup for skills that work everywhere else. A scoped grant now becomes the
-  rule it describes. The bare-name half of the old reasoning survives and is
-  the reason the two halves are treated differently: a bare `Bash` still grants
-  nothing, because the scope is what bounds the translation. Widening it to
-  packetcode's shell tool would be the guess; `Bash(gh:*)` is not.
-- ~~Decide on `` !`command` `` dynamic context injection.~~ **Half shipped
-  2026-08-30.** Execution is still refused, and that stays the position: it runs
-  shell text out of a skill body before the model sees the result, and upstream
-  ships `disableSkillShellExecution` for the same concern. What was not
-  defensible was the silence — the backticked command was passed through
-  verbatim, so the model was told ``PR diff: !`gh pr diff` `` and read it as a
-  filled slot. `skills.BodyNotes` now detects the syntax and states, beneath the
-  block, that nothing ran and no output is present. Measured 0 of the 37 loaded
-  skills and 0 of their 672 resource files, so it costs the current population
-  nothing; the original "1 of 37" was a `~/.claude/plugins` skill counted
-  against the wrong population. Actually executing it remains open, and Claude
-  Code's own `/commit` is built on it, so it will come up again.
-- ~~Support indexed `$0`/`$1` arguments.~~ **Half shipped 2026-08-30**, same
-  shape as the entry above: substitution is not implemented, but an unfilled
-  `$1` is now reported rather than left to read as a value someone supplied.
-  Scoped by measurement, not by taste. A first version annotated 23 of the
-  author's installed files and every one was wrong — shell scripts whose `$1` is
-  a shell positional parameter, Hyperdrive docs whose `$1` is a SQL bind
-  parameter, capacity notes priced in dollars. So the check now runs on bodies
-  only (a resource is never expanded with arguments, so the note has nothing
-  true to say about one) and skips fenced and inline code. Re-measured at 0 of
-  37 bodies and 0 of 672 resources.
-  Still open: an `arguments:` frontmatter list, and substitution itself. 1
-  loaded skill uses plain `$ARGUMENTS`, which already works. One accepted
-  over-match remains and is asserted in the tests — a bare `$5` in prose is
-  indistinguishable from a placeholder, and upstream resolves that ambiguity by
-  substituting anyway.
+- Decide whether to execute `` !`command` `` dynamic context injection in
+  skill bodies. Today it is refused, and `skills.BodyNotes` tells the model
+  that nothing ran and no output is present, so the backticked command is never
+  read as a filled slot. Execution would run shell text from a skill body
+  before the model sees it (upstream ships `disableSkillShellExecution` for the
+  same concern), but Claude Code's own `/commit` is built on it, so it will
+  come up again. Measured 0 of the 37 loaded skills on 2026-08-30.
+- Support an `arguments:` frontmatter list and indexed `$0`/`$1` substitution.
+  An unfilled `$1` in a skill body is already reported rather than left to read
+  as a supplied value; the check skips fenced and inline code and resources,
+  because shell positional parameters, SQL bind parameters and dollar amounts
+  made a broader check wrong every time. Plain `$ARGUMENTS` already works. One
+  accepted over-match is asserted in the tests: a bare `$5` in prose is
+  indistinguishable from a placeholder, and upstream substitutes anyway.
 - Accept skills packetcode currently refuses. **Measured: 0 of the 37 loaded
   skills are refused today** — none lack a `description`, none exceed
   `MaxDescriptionBytes`, none exceed `MaxBodyBytes`. One of the 28 plugin skills
@@ -647,6 +369,13 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 - Evaluate `api.minimax.io/anthropic` as an alternate MiniMax transport, where
   thinking blocks are first-class and the existing Anthropic parser already
   handles them. Trade-off: MiniMax stops sharing `openaicompat`.
+- Show Codex model notices for background jobs. The foreground TUI, `run` and
+  `acp` print a model's retirement notice (from the Codex model cache's
+  `upgrade` entry) and any configured `reasoning_effort` the model cannot use;
+  a job started with `/spawn --model <hidden-model>` runs correctly but shows
+  neither. Surface them in the job's queued line or Agent View detail.
+  Context: `gpt-5.6-sol`, the previous default, retires on 2026-12-23; the
+  default is now `gpt-6.3-astra`.
 
 ## Packet Computers
 
@@ -654,7 +383,12 @@ Product source: [packet-computers.md](packet-computers.md). Bounded Phase 1
 ledger: [docs/packet-computers-loop.md](packet-computers-loop.md)
 (PCMP1–PCMP10; PCMP9 cut 2026-08-14). PCMP1/PCMP2 shipped 2026-07-31. PCMP3 and a bounded foreground
 direct-SSH backend shipped 2026-08-01: pinned persistent SSH/SFTP plus
-root-confined core tools via `packetcode --computer <name>`.
+root-confined core tools via `packetcode --computer <name>`. PCMP8 direct-SSH
+routing shipped 2026-08-02 (`/spawn --computer <name>`, whole-workflow
+placement, per-job SSH connections, fail-closed remote Git worktrees), and
+PCMP10's `abandoned` terminal state shipped 2026-08-14. **PCMP9 is cut**; see
+the ruling under Agents, Loops, and Workflows. Anything not genuinely resumed
+is reported as abandoned.
 
 - PCMP4/PCMP5 — daemon RPC plus heartbeat, so status stops being a stored value
   and becomes a probed one. **Scope ruled 2026-08-14: the daemon is
@@ -686,21 +420,6 @@ root-confined core tools via `packetcode --computer <name>`.
   intelligence remain open. "Reconnect semantics" here means recovering a
   dropped transport *within* one session — reconnect after the app exits is out
   of scope per the PCMP9 ruling.
-- PCMP8 direct-SSH routing shipped 2026-08-02: immutable computer/root binding,
-  `/spawn --computer <name>`, whole-workflow placement, independent per-job
-  SSH connections, and fail-closed remote Git worktrees. **PCMP9 is cut** — see
-  the ruling under Agents, Loops, and Workflows. PCH4's rule stands and is now
-  the only rule: anything not genuinely resumed is reported as abandoned.
-- ~~Add an explicit `abandoned` terminal state so a loss is never flattened into
-  a confirmed cancellation.~~ **Shipped 2026-08-14 as PCMP10.** `StateAbandoned`
-  plus an `AbandonCause` (`app-exit` / `transport-lost` / `unknown`), and a
-  durable `CancelRequest` stamped before the context is cancelled — without it a
-  user cancel and a dead transport are the same `context.Canceled`. A running
-  job left by an unclean exit now reconciles as abandoned; a queued one stays
-  cancelled, because it provably never started. Five sites that treated any
-  unrecognised terminal state as a **success** were fixed at the same time (two
-  workflow gates, `spawn_agent`, `collect_agent_results`, Agent View grouping);
-  they now test `State.IsSuccess()` instead of enumerating failures.
 - **Still open from PCMP10: remote cancellation evidence.** Local teardown now
   reports the mechanism, whether containment was confirmed, and surviving PIDs;
   POSIX process groups and Windows Job Objects are both covered. SSH can only
@@ -779,6 +498,21 @@ review-gate, and Flight surfaces to show them in. See
   evidence needed is PacketADE's launch code — whether it spawns the process
   itself and owns both pipe ends — plus any service unit or socket wrapper
   around `packetcode acp` anywhere.
+
+## Code Health
+
+- Trim essay-style comments outside the TUI. `internal/app` and `internal/ui`
+  were done on 2026-12-12 (rhetorical framing and bug-history narration cut,
+  reasoning kept). About 155 comment blocks of eight or more lines remain,
+  concentrated in `internal/skills`, `internal/acp`, `cmd/packetcode/acp.go`,
+  `internal/jobs`, `internal/mcp` and `internal/tools`. Many carry security
+  reasoning, so trim one package at a time and prove each pass is
+  comment-only by comparing the files with comments stripped.
+- Make the website's installation-tab test independent of the host OS.
+  `tests/site/site.spec.js` expects the macOS/Linux tab to be selected by
+  default, but `site/assets` selects the Windows tab when the browser reports
+  Windows, so the test fails on a Windows machine while passing on CI's Linux
+  runner. Pin the test's user agent, or assert per platform.
 
 ## PacketADE Integration and BridgeCode-Plus
 
