@@ -78,7 +78,7 @@ Useful startup commands:
 
 ```bash
 packetcode
-packetcode --provider codex --model gpt-5.6-sol
+packetcode --provider codex --model gpt-6.3-astra
 packetcode --resume <session-id>
 packetcode --permission-mode auto
 packetcode --trust

@@ -5,7 +5,7 @@
 ```text
 packetcode                                      # configured default
 packetcode --provider codex                     # Codex/ChatGPT login
-packetcode --provider codex --model gpt-5.6-sol
+packetcode --provider codex --model gpt-6.3-astra
 packetcode --provider ollama                    # local Ollama, no key
 packetcode --resume <session-id>
 packetcode --permission-mode auto               # also: ask, accept-edits, read-only, bypass
@@ -26,12 +26,12 @@ runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 
 | Intent | Command / example |
 | --- | --- |
-| Provider and model | `/provider`, `/provider codex`, `/provider add <slug>`, `/model`, `/model gpt-5.6-sol` |
+| Provider and model | `/provider`, `/provider codex`, `/provider add <slug>`, `/model`, `/model gpt-6.3-astra` |
 | Codex reasoning | `/effort`, `/effort high`, `/effort max`, `/effort default` |
 | Permissions | `/permissions`, `/permissions profiles`, `/permissions profile auto`, `/permissions reset`, `/plan on`, `/trust on` |
 | Include a file | `Review @internal/app/app.go and fix the focus bug` (`@` opens completion) |
 | Read-only agent | `/spawn audit the current diff` |
-| Chosen agent model | `/spawn --provider codex --model gpt-5.6-sol audit auth` |
+| Chosen agent model | `/spawn --provider codex --model gpt-6.3-astra audit auth` |
 | Isolated write agent | `/spawn --write fix the focused tests` |
 | Agent control | `/agents`, `/agents <id>`, `/jobs [id]`, `/jobs resubmit [id]`, `/cancel <id|all>` |
 | Computers | `/computers`, `/computers ssh ...`, then `packetcode --computer <name>` |

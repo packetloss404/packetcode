@@ -218,7 +218,7 @@ The August 14–31 passes materially changed the product and supersede the old
 For normal operation:
 
 ```powershell
-go run ./cmd/packetcode --provider codex --model gpt-5.6-sol
+go run ./cmd/packetcode --provider codex --model gpt-6.3-astra
 ```
 
 For an optimized native macOS or Linux executable:
@@ -249,14 +249,14 @@ The common Codex launch is:
 
 ```powershell
 codex login
-.\bin\packetcode.exe --provider codex --model gpt-5.6-sol
+.\bin\packetcode.exe --provider codex --model gpt-6.3-astra
 ```
 
 Inside Packetcode:
 
 ```text
 /provider codex
-/model gpt-5.6-sol
+/model gpt-6.3-astra
 /effort high
 /agents
 /workflows

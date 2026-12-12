@@ -62,7 +62,7 @@ Command-line flags are session overrides; they do not rewrite the saved default 
 packetcode
 
 # Select a provider and model for this run
-packetcode --provider codex --model gpt-5.6-sol
+packetcode --provider codex --model gpt-6.3-astra
 
 # Start in a named permission profile
 packetcode --permission-mode read-only
@@ -123,7 +123,7 @@ Useful session commands:
 /provider codex           switch to a configured provider
 /provider add openai      add or update credentials
 /model                    open the active provider's model picker
-/model gpt-5.6-sol        switch directly by model id
+/model gpt-6.3-astra        switch directly by model id
 ```
 
 `Ctrl+P` opens the provider picker. `/model` is the portable model-picker path; `Alt+M` also works when the terminal reports Alt distinctly. `Ctrl+M` is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. The picker model list comes from the active account where possible; curated fallback catalogs keep selection usable when a provider's list endpoint is unavailable. The next model request is still authoritative.
@@ -161,7 +161,7 @@ The `codex` provider is the direct ChatGPT-subscription path; it is not the Open
 codex login
 
 # Then start packetcode with the subscription provider
-packetcode --provider codex --model gpt-5.6-sol
+packetcode --provider codex --model gpt-6.3-astra
 ```
 
 Packetcode rereads `auth.json` for each request. If the access token is rejected as expired, it uses the stored refresh token and atomically updates the same file while preserving unrelated fields. API-key-only Codex CLI auth is not accepted by the subscription provider.
@@ -175,15 +175,15 @@ Reasoning-capable Codex models expose an optional controller:
 /effort default                 clear the override
 ```
 
-The current Codex catalog for GPT-5.6 Sol/Terra/Luna advertises `low`, `medium`, `high`, `xhigh`, `max`, and `ultra`. The default is model metadata: for example, the static GPT-5.6 Sol fallback defaults to `low`. Packetcode validates the requested level against the selected model, saves the override as `[providers.codex].reasoning_effort`, and shows the effective level in the native statusline.
+The current Codex catalog advertises `low`, `medium`, `high`, `xhigh`, and `max` for every model, `ultra` for the Sol, Terra and Astra lines, and `persistent` for GPT-6.3 Astra. The default is model metadata: for example, GPT-6.3 Astra defaults to `medium` and GPT-6.2 Sol to `low`. Packetcode validates `/effort` against the selected model, saves the override as `[providers.codex].reasoning_effort`, and shows the effective level in the native statusline. A saved level applies to every model that offers it; on a model that does not, packetcode uses that model's default and says so when the model becomes active.
 
 ```toml
 [default]
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 
 [providers.codex]
-default_model = "gpt-5.6-sol"
+default_model = "gpt-6.3-astra"
 reasoning_effort = "high"
 ```
 
@@ -247,7 +247,7 @@ Use agents for independent investigations with clear deliverables. A good fan-ou
 
 ```text
 /spawn inspect authentication correctness; report file:line findings only
-/spawn --provider codex --model gpt-5.6-sol audit concurrency and cancellation
+/spawn --provider codex --model gpt-6.3-astra audit concurrency and cancellation
 /spawn review docs against the current CLI and list mismatches
 /spawn --computer production inspect the deployed service
 ```
@@ -332,7 +332,7 @@ Use a write job only when its file ownership is clear:
 
 ```text
 /spawn --write implement the parser fix and run its focused tests
-/spawn --provider codex --model gpt-5.6-sol --write update only docs/mcp.md
+/spawn --provider codex --model gpt-6.3-astra --write update only docs/mcp.md
 /spawn --computer production --write migrate the service
 ```
 
@@ -409,7 +409,7 @@ prompt = "Deduplicate and prioritize these findings:\n\n{{.steps.review}}"
 [phases.steps.verify]
 prompt = "Verify attempt {{.attempt}} against the requested review. Candidate:\n{{.result}}"
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 pass_contract = "packetcode-workflow-verdict-v1"
 
 [phases.steps.retry]
@@ -727,7 +727,7 @@ The foreground provider does not need to match background providers. Keep a long
 
 ```text
 /spawn --provider gemini --model gemini-2.5-flash inventory all call sites
-/spawn --provider codex --model gpt-5.6-sol reason about the concurrency invariant
+/spawn --provider codex --model gpt-6.3-astra reason about the concurrency invariant
 ```
 
 Provider/model IDs must be configured and valid for the associated account. Per-job usage and cost remain separate even when results are injected.

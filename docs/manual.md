@@ -99,7 +99,7 @@ packetcode --provider ollama
 ```text
 packetcode
 packetcode --provider codex
-packetcode --provider codex --model gpt-5.6-sol
+packetcode --provider codex --model gpt-6.3-astra
 packetcode --resume <session-id>
 packetcode --permission-mode ask
 packetcode --permission-mode accept-edits
@@ -375,7 +375,7 @@ Custom slugs default to `PACKETCODE_<NORMALIZED_SLUG>_API_KEY` unless `api_key_e
 Open the model picker portably with `/model` (`Alt+M` also works when Alt is reported distinctly), or switch directly:
 
 ```text
-/model gpt-5.6-sol
+/model gpt-6.3-astra
 /models
 ```
 
@@ -604,7 +604,7 @@ the step it verifies:
 [phases.steps.verify]
 prompt = "Check attempt {{.attempt}}. Candidate:\n{{.result}}"
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 pass_contract = "packetcode-workflow-verdict-v1"
 
 [phases.steps.retry]
@@ -732,10 +732,10 @@ The main file is `~/.packetcode/config.toml`. This example shows the most common
 ```toml
 [default]
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 
 [providers.codex]
-default_model = "gpt-5.6-sol"
+default_model = "gpt-6.3-astra"
 reasoning_effort = "high"
 
 [providers.ollama]

@@ -20,10 +20,10 @@ that the requested isolation is actually active.
 ```toml
 [default]
 provider = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 
 [providers.codex]
-default_model = "gpt-5.6-sol"
+default_model = "gpt-6.3-astra"
 reasoning_effort = "high" # optional; low, medium, high, xhigh, max, or ultra
 
 [providers.anthropic]

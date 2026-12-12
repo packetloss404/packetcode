@@ -121,6 +121,16 @@ func (r *Registry) Active() (Provider, string) {
 	return r.active, r.activeModel
 }
 
+// ActiveModelNotices returns the active provider's notices for the active
+// model, or nil when the provider has none or offers no notices.
+func (r *Registry) ActiveModelNotices() []string {
+	p, model := r.Active()
+	if n, ok := p.(ModelNoticer); ok {
+		return n.ModelNotices(model)
+	}
+	return nil
+}
+
 // CachedModels returns the most recent cached ListModels result for a
 // provider slug, if one has been stored via SetCachedModels. The
 // returned slice is a defensive copy so callers cannot mutate the

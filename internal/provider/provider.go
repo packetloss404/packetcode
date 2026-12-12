@@ -54,3 +54,17 @@ type ReasoningEffortController interface {
 	ReasoningEfforts(modelID string) []ReasoningEffort
 	SetReasoningEffort(modelID, effort string) error
 }
+
+// ModelRecognizer is an optional provider capability for catalogs that hold
+// models ListModels leaves out, such as models the backend hides from pickers
+// but still serves. Model validation accepts a recognized ID.
+type ModelRecognizer interface {
+	RecognizesModel(modelID string) bool
+}
+
+// ModelNoticer is an optional provider capability: warnings to show when a
+// model becomes active, such as a scheduled retirement or a configured
+// setting the model cannot use. Each notice is one line.
+type ModelNoticer interface {
+	ModelNotices(modelID string) []string
+}

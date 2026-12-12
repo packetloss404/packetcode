@@ -5,6 +5,22 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+- Codex models the backend hides ahead of retirement keep working. A model
+  such as `gpt-5.6-sol` (retiring 2026-12-23) used to lose its context
+  window, reasoning levels and catalog default as soon as the Codex CLI
+  hid it, and `/model` and `/effort` refused it. It now stays usable, and
+  packetcode warns when it becomes active and names the replacement
+  (`gpt-6.2-sol`). `packetcode run` prints the same warning to stderr.
+
+- `[providers.codex] reasoning_effort` is no longer dropped silently. It used
+  to be checked against a guessed model at startup and discarded on any
+  mismatch. It now applies to every model that offers the level, and a model
+  that cannot use it says so and falls back to its default.
+
+- The Codex default and built-in fallback catalog follow the current line-up:
+  `gpt-6.3-astra` replaces `gpt-5.6-sol`, which retires on 2026-12-23. Docs
+  examples use the new model.
+
 - Background job lines no longer repeat themselves. A job queued with
   `/spawn` finishes with `[job:ID — done · 12s · $0.01]`, since its queued
   line already named the target and provider; jobs started by the agent or

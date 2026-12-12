@@ -103,11 +103,15 @@ func TestProviderFactoriesFromConfig_AppliesCodexReasoningEffort(t *testing.T) {
 	// model as unknown and this test read the "medium" fallback instead of
 	// the configured "high". Point CODEX_HOME at a fixture catalog whose
 	// default for the model is "low", so "high" can only come from config.
+	// The config is no longer checked against one guessed model, so it must
+	// also reach a model the config does not name, hidden ones included.
 	codexHome := t.TempDir()
 	t.Setenv("CODEX_HOME", codexHome)
 	require.NoError(t, os.WriteFile(filepath.Join(codexHome, "models_cache.json"), []byte(`{"models":[
 		{"slug":"gpt-5.6-sol","visibility":"list","default_reasoning_level":"low",
-		 "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]}
+		 "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]},
+		{"slug":"legacy-model","visibility":"hide","default_reasoning_level":"low",
+		 "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]}
 	]}`), 0o600))
 
 	cfg := config.Default()
@@ -120,4 +124,5 @@ func TestProviderFactoriesFromConfig_AppliesCodexReasoningEffort(t *testing.T) {
 	controller, ok := prov.(provider.ReasoningEffortController)
 	require.True(t, ok)
 	assert.Equal(t, "high", controller.ReasoningEffort("gpt-5.6-sol"))
+	assert.Equal(t, "high", controller.ReasoningEffort("legacy-model"))
 }

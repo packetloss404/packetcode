@@ -485,6 +485,7 @@ func New(deps Deps) (*App, error) {
 			app.showResumedSession(cur)
 		}
 	}
+	app.announceModelNotices()
 	return app, nil
 }
 

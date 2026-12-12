@@ -53,6 +53,7 @@ func (a *App) applyProviderSwitch(slug string) error {
 	a.refreshTopBar()
 	a.warmupOllama(modelID)
 	a.conversation.AppendSystem(fmt.Sprintf("switched provider: %s (%s)", slug, modelID))
+	a.announceModelNotices()
 	return nil
 }
 
@@ -79,7 +80,19 @@ func (a *App) applyModelSwitch(modelID string) error {
 	a.refreshTopBar()
 	a.warmupOllama(modelID)
 	a.conversation.AppendSystem(fmt.Sprintf("switched model: %s/%s", prov.Slug(), modelID))
+	a.announceModelNotices()
 	return nil
+}
+
+// announceModelNotices shows the active provider's warnings for the active
+// model, such as a scheduled retirement.
+func (a *App) announceModelNotices() {
+	if a.deps.Registry == nil {
+		return
+	}
+	for _, notice := range a.deps.Registry.ActiveModelNotices() {
+		a.conversation.AppendSystem("model: " + notice)
+	}
 }
 
 // persistDefault writes the current (provider, model) selection to
@@ -130,6 +143,11 @@ func (a *App) validateModelID(prov provider.Provider, modelID string) error {
 		if m.ID == modelID {
 			return nil
 		}
+	}
+	// A model the picker leaves out but the backend still serves, such as
+	// a Codex model hidden ahead of retirement.
+	if r, ok := prov.(provider.ModelRecognizer); ok && r.RecognizesModel(modelID) {
+		return nil
 	}
 	suggestions := findNearMatches(modelID, models, 3)
 	if len(suggestions) > 0 {

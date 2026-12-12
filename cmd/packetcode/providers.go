@@ -60,15 +60,11 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 		"codex": func(_ string) provider.Provider {
 			p := codex.New(codexAuthPath(cfg))
 			if cfg != nil {
-				pc := cfg.Providers["codex"]
-				model := pc.DefaultModel
-				if model == "" && cfg.Default.Provider == "codex" {
-					model = cfg.Default.Model
-				}
-				if model == "" {
-					model = codex.DefaultModel
-				}
-				_ = p.SetReasoningEffort(model, pc.ReasoningEffort)
+				// Not validated against a model here: the active model is
+				// settled later (--model, a resumed session, default.model),
+				// and the catalog may not list it. The provider applies the
+				// level per model and reports a mismatch via ModelNotices.
+				p.SetConfiguredReasoningEffort(cfg.Providers["codex"].ReasoningEffort)
 			}
 			return p
 		},
