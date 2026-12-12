@@ -1,7 +1,7 @@
 package app
 
 // Keymap descriptions exposed via /help. The actual key handling lives in
-// the App.handleKeypress switch — these strings are purely documentation.
+// App.handleKey — these strings are purely documentation.
 var (
 	GlobalKeys = []KeyHelp{
 		{"Ctrl+P", "Open provider picker"},
@@ -53,8 +53,8 @@ var (
 		{"type", "Filter items"},
 	}
 	// SlashCommands enumerates every slash command the user can type
-	// into the input bar. Displayed by /help; the actual parsing lives
-	// in internal/app/slashcmd.go.
+	// into the input bar. Displayed by /help; parsing lives in
+	// internal/app/slashcmd.go and dispatch in App.handleSlashCommand.
 	SlashCommands = []KeyHelp{
 		{"/spawn [--computer <name>] [--write] <prompt>", "Spawn a local or Packet Computer background agent"},
 		{"/agents", "List background agents"},
