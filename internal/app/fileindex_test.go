@@ -56,7 +56,9 @@ func TestListProjectFiles_GitRepo(t *testing.T) {
 		t.Fatalf("git add: %v", err)
 	}
 
-	got := listProjectFiles(dir)
+	// Exercise success and deadline expiry independently. Process startup
+	// on a busy host cannot tell us whether Git applied the ignore rules.
+	got := listWithGitDeadline(t.Context(), dir)
 
 	if !contains(got, "tracked.go") {
 		t.Errorf("expected tracked.go in %v", got)
