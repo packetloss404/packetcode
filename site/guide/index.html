@@ -203,7 +203,7 @@ packetcode</code></pre>
           <p>Background agents get their own session, model selection, context and result history. Start a read-only review, then inspect it in Agent View.</p>
           <div class="code-block guide-code">
             <div class="code-header"><span>Inside PacketCode · delegate a review</span><button class="copy-button" type="button" data-copy-target="guide-read-agent" aria-label="Copy read-only background agent commands">Copy <span aria-hidden="true">⧉</span></button></div>
-            <pre><code id="guide-read-agent">/spawn audit the current diff for correctness and test gaps
+            <pre><code id="guide-read-agent">/spawn Review the tests for missing edge cases
 /agents</code></pre>
           </div>
           <p>For an editing task, add <code>--write</code>:</p>
@@ -229,7 +229,7 @@ packetcode</code></pre>
           <div class="code-block guide-code">
             <div class="code-header"><span>Inside PacketCode · review workflow</span><button class="copy-button" type="button" data-copy-target="guide-workflow" aria-label="Copy review workflow commands">Copy <span aria-hidden="true">⧉</span></button></div>
             <pre><code id="guide-workflow">/workflows list
-/workflows run review target="the staged diff"</code></pre>
+/workflows run review target="the test suite"</code></pre>
           </div>
           <p><a href="https://github.com/packetloss404/packetcode/blob/main/docs/workflows.md">Workflow definitions</a> use TOML for ordered phases, parallel steps, optional verification, and retry caps. Extend your setup with <a href="https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md">stdio MCP servers</a> and <a href="https://github.com/packetloss404/packetcode#skills">Agent Skills</a> as you need them.</p>
         </section>

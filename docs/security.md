@@ -84,7 +84,8 @@ Running background jobs snapshot policy at startup. Foreground mode changes do n
 
 For unsuccessful HTTP responses, the shared provider error reader limits
 input to 64 KiB, discards incomplete diagnostics and removes terminal controls.
-It masks known bearer and API-key header values in common error formats.
+It masks known bearer tokens, API keys and Codex refresh tokens in common
+error formats.
 Arbitrary encodings, stream events, hook output and generated text can still
 contain private information. Inspect logs locally before sharing them.
 

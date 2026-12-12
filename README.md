@@ -1,14 +1,37 @@
-# packetcode
+# PacketCode
 
-A keyboard-first, multi-provider coding agent for the terminal, with a Claude Code-inspired TUI and first-class OpenAI Codex subscription support.
+[![Release v0.7.0](https://img.shields.io/badge/release-v0.7.0-007b73)](https://github.com/packetloss404/packetcode/releases/tag/v0.7.0)
+[![Local build instructions](https://img.shields.io/badge/build-Go_1.26-176ba0)](#build-from-source)
+[![MIT license](https://img.shields.io/badge/license-MIT-52606d)](LICENSE)
+
+PacketCode is a keyboard-first coding agent for your terminal. Review a diff,
+approve an edit, or delegate a test run without leaving your project. Use a
+Codex subscription, another hosted provider, or a local model through Ollama.
 
 [Website](https://packetloss404.github.io/packetcode/) ·
 [Getting started](https://packetloss404.github.io/packetcode/guide/) ·
 [Releases](https://github.com/packetloss404/packetcode/releases) ·
 [User manual](docs/manual.md)
 
-> **[Download v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)** for macOS, Windows, or Linux.
-> See the [installation instructions](#install) and [changelog](CHANGELOG.md).
+**[Download v0.7.0](https://github.com/packetloss404/packetcode/releases/tag/v0.7.0)**
+for macOS, Windows, or Linux. This release adds searchable transcripts,
+improves cancellation on SSH workspaces and checks the actual files in
+manual downloads. See the [changelog](CHANGELOG.md).
+
+## Quick start
+
+1. [Install the CLI](#install) and [configure a provider](docs/providers.md).
+   An existing Codex CLI sign-in works with the Codex provider.
+2. Open a project and run `packetcode`. Use `/provider` and `/model` to
+   check the selection, then ask it to explain a file or review a diff.
+3. Try `/spawn Review the tests for missing edge cases`. Open `/agents`,
+   select the job, press Enter and search its transcript with `/`.
+
+For a single read-only review in a script, run
+
+```bash
+packetcode run --permission-mode read-only "Read the tests and list important cases they miss"
+```
 
 **Upgrading from v0.6.3 with Codex?** The previous default, `gpt-5.6-sol`,
 retires on December 23, 2026. Version 0.6.4 defaults to `gpt-6.3-astra`.
@@ -16,7 +39,21 @@ If you saved the old model, use `/model` with Codex active to choose an
 available replacement. Background jobs now warn you when their model is
 retiring or uses a different reasoning effort than you configured.
 
-packetcode keeps the conversation, tools, approvals, background agents, and workflows in one terminal interface. It can inspect and edit the current project, execute commands, delegate work, connect to MCP tools, and use hosted or local models without routing through OpenCode.
+## How it works
+
+The terminal UI uses Go and Bubble Tea. The interactive client, headless
+`run` command and editor-facing ACP server share the agent runtime. Provider
+adapters stream responses into that runtime, which checks permissions before
+calling workspace tools or MCP servers. Local files hold configuration,
+sessions and job records. There is no database service to provision.
+
+| Task | Start here |
+| --- | --- |
+| Inspect or edit a checkout | [Permissions and approvals](#permission-modes) |
+| Run independent reviews in parallel | [Agents and workflows](#background-agents-and-workflows) |
+| Work on a remote project | [SSH Packet Computers](#ssh-packet-computers) |
+| Integrate an editor or custom tools | [ACP and MCP](#mcp-hooks-themes-and-statusline) |
+| Maintain a build | [Development](#development) and [release procedure](docs/releases.md) |
 
 The native foreground/ACP tool set also includes a bounded HTTP(S) `fetch` for untrusted web
 evidence, a per-session `todo_write` plan, and a no-progress loop detector. A
@@ -91,16 +128,16 @@ The Windows installer defaults to
 `%LOCALAPPDATA%\Programs\PacketCode\bin` and does not silently modify `PATH`.
 PacketADE also checks that documented location.
 
-To pin v0.6.4 on macOS or Linux, run
+To pin v0.7.0 on macOS or Linux, run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.6.4 bash
+curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.7.0 bash
 ```
 
 On Windows, run
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.6.4
+& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.7.0
 ```
 
 Set a version for scripts that need a fixed release. Omit it to install the
@@ -124,7 +161,7 @@ Older versions, release notes, and the checksum and signature files are on the
 [releases page](https://github.com/packetloss404/packetcode/releases).
 
 Before extracting a manual download, [verify the signature and archive
-checksum](docs/releases.md#verifying-a-download). The v0.6.4 signing key
+checksum](docs/releases.md#verifying-a-download). The release signing key
 fingerprint is `SHA256:FKdVNbsgpwbn4DWKWv2YLVIqbeU2HTUJJLPWMDDV0ls`.
 
 The checksum file is signed, but the binaries themselves are not: packetcode
@@ -219,7 +256,7 @@ Run `packetcode --help` or `<command> --help` for the current flags. Headless
 execution takes the prompt as positional arguments:
 
 ```text
-packetcode run --provider codex --model gpt-6.3-astra "review the current diff"
+packetcode run --provider codex --model gpt-6.3-astra "summarize the README"
 packetcode run --permission-mode read-only --json "summarize this repository"
 packetcode run --resume <session-id> "continue with the next step"
 ```
@@ -380,6 +417,10 @@ revokes remembered/session rules and restores the startup policy. See
 Each job owns a bounded `todo_write` plan; Agent View shows its completed/total
 count and current item, and the plan persists with abandoned-job evidence.
 
+In `/transcript` or `/agents <id>`, press `/` and type a search. Enter keeps
+the matches, `n` and `N` move between them, and Esc clears the search.
+Use `G` or End to return to the latest output and resume following it.
+
 After an app exit, running jobs are recorded as abandoned and jobs that never
 started as cancelled. `/jobs resubmit` lists eligible saved prompts with full
 IDs. Inspect `/jobs <id>` before `/jobs resubmit <id>` starts a new run;
@@ -392,7 +433,7 @@ successors.
 ```text
 /workflows run review
 /workflows run --computer production review
-/workflows run review target="the staged diff"
+/workflows run review target="the test suite"
 /workflows validate review
 /workflows list
 /workflows stop all
@@ -781,6 +822,18 @@ See [MCP servers](docs/mcp.md), [Hooks and statusline](docs/hooks-and-statusline
   PacketADE, not here; Packet Computers Phases 1–2 are tracked in
   [docs/packet-computers-loop.md](docs/packet-computers-loop.md).
 
+## Limits and recovery
+
+- PacketCode is pre-1.0. Inspect proposed commands and edits before approving.
+  Hosted providers receive the context you send. Review [security](docs/security.md)
+  before enabling hooks, MCP servers, or remote execution.
+- A background job cannot keep running after the CLI exits. Inspect abandoned
+  work before resubmitting it. A cancelled remote write may already have reached
+  the server. Check the destination before retrying.
+- Releases include signed checksums. Native OS signing is still pending.
+  See [rollback and recovery](docs/releases.md#rollback-and-recovery) and
+  [open work](docs/backlog.md).
+
 ## Development
 
 Start with [the developer guide](docs/development.md) for code ownership,
@@ -821,6 +874,14 @@ These browser tests cover the manual. The terminal application is covered by
 Go integration tests, executable subprocess tests, the cross-platform smoke
 suite, and the POSIX PTY gate. See [testing and coverage limits](docs/testing.md)
 for the feature map and external checks that automation does not establish.
+
+### Contributing
+
+Branch from `main`, add a regression test for a bug fix, and open a pull
+request with the commands and results you verified. Keep credentials and
+personal session data out of fixtures. Run the [native checks](docs/releases.md)
+locally. Only the prebuilt [project website](docs/website.md) uses GitHub's
+managed Pages deployment.
 
 ## License
 

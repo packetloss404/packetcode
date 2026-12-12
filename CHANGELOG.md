@@ -5,6 +5,43 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Added
+
+- Search job and session transcripts with `/`. Press Enter to keep a search,
+  use `n` or `N` to move between matching lines, and press `G` or End to
+  resume following output. Searches stay in memory.
+
+### Fixed
+
+- Cancelling an SSH workspace operation now releases the caller even if the
+  SFTP server has stalled. The pending operation drains separately. If a
+  write was already committed remotely, cancellation cannot undo it.
+- Transcript panels keep their frame within the terminal, wrap long tool
+  output and ignore stale job updates.
+- The project website restores focus after clipboard fallback, supports
+  keyboard dismissal on mobile and provides install commands without JavaScript.
+
+### Performance
+
+- Job status updates reuse the rendered transcript when its content is
+  unchanged. The site build copies an explicit list of public assets.
+
+### Security
+
+- Provider HTTP diagnostics remove terminal controls and mask reflected
+  bearer tokens, API keys and Codex refresh tokens in common error formats.
+  Incomplete responses are discarded.
+- Updated SFTP and Go cryptography dependencies. Manual download verification
+  now checks each downloaded release archive against the signed manifest.
+
+### Upgrading
+
+- Run the current [installer](README.md#install). No configuration or session
+  migration is required. If an SFTP server never replies, reconnect before
+  starting another file operation on that connection.
+
 ## [0.6.4] - 2026-12-12
 
 - Background jobs now accept Codex models hidden from the picker when Codex
