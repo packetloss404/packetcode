@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/packetcode/packetcode/internal/cost"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
 	"github.com/packetcode/packetcode/internal/tools"
@@ -360,7 +361,7 @@ func renderSessionsTable(summaries []session.Summary, currentID string) string {
 			padRight(age, 6),
 			padRight(fmt.Sprintf("%d", s.MessageCount), 5),
 			padRight(humanCount(tokens), 11),
-			padRight(fmt.Sprintf("$%.4f", s.Cost.TotalUSD), 9),
+			padRight(cost.FormatUSD(s.Cost.TotalUSD), 9),
 			padRight(trunc(provModel, 22), 22),
 			padRight(active, 5),
 		)

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/mattn/go-runewidth"
+
+	"github.com/packetcode/packetcode/internal/cost"
 )
 
 // RenderDefault produces packetcode's built-in statusline line, rendered
@@ -132,7 +134,7 @@ func defaultSegments(s Snapshot) ([]defaultSegment, []string) {
 	// Session cost — hidden at ~$0 (e.g. a Codex/ChatGPT subscription bills a
 	// flat rate, and local Ollama is free).
 	if s.Cost.TotalCostUSD > 0.0005 {
-		segs = append(segs, defaultSegment{text: fmt.Sprintf("💲%.2f", s.Cost.TotalCostUSD), priority: 20})
+		segs = append(segs, defaultSegment{text: "💲" + strings.TrimPrefix(cost.FormatUSD(s.Cost.TotalCostUSD), "$"), priority: 20})
 	}
 
 	if s.Jobs.Active > 0 {

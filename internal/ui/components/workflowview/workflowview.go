@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/packetcode/packetcode/internal/cost"
 	jobspkg "github.com/packetcode/packetcode/internal/jobs"
 	"github.com/packetcode/packetcode/internal/ui/theme"
 	"github.com/packetcode/packetcode/internal/workflow"
@@ -518,7 +519,7 @@ func (m Model) renderAgentRow(r row, selected bool, w int) string {
 	// Background tokens are cumulative input/output API usage, not the
 	// foreground conversation's context-window occupancy.
 	tokens := fmt.Sprintf("api %d/%d", j.Tokens.Input, j.Tokens.Output)
-	cost := fmt.Sprintf("$%.4f", j.CostUSD)
+	usd := cost.FormatUSD(j.CostUSD)
 
 	fixedW := lipgloss.Width(cursor) + len(indent) + 8 + 1 + 10 + 1 + 20 + 1 + 11 + 1 + 8 + 1
 	msgW := w - fixedW
@@ -533,7 +534,7 @@ func (m Model) renderAgentRow(r row, selected bool, w int) string {
 		state,
 		padOrTrunc(prov, 20),
 		padOrTrunc(tokens, 11),
-		padOrTrunc(cost, 8),
+		padOrTrunc(usd, 8),
 		msg,
 	}, " ")
 	line = truncate(line, w)

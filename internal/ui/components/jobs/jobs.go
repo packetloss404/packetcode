@@ -23,6 +23,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/packetcode/packetcode/internal/cost"
 	"github.com/packetcode/packetcode/internal/jobs"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/ui/terminaltext"
@@ -229,8 +230,8 @@ func (m Model) renderHeader() string {
 	state := s.State.String()
 	id := theme.StyleAccent.Render(fmt.Sprintf("[job:%s]", s.ID))
 	rest := theme.StyleSecondary.Render(fmt.Sprintf(
-		"%s · %s · %s · $%.4f",
-		state, prov, age, s.CostUSD,
+		"%s · %s · %s · %s",
+		state, prov, age, cost.FormatUSD(s.CostUSD),
 	))
 	header := id + " " + rest
 	if wt := m.renderWorktreeLine(); wt != "" {

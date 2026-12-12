@@ -2111,8 +2111,8 @@ func formatTerminalJobLine(snap jobs.Snapshot) string {
 	if snap.ComputerName != "" {
 		target = snap.ComputerName
 	}
-	head := fmt.Sprintf("[job:%s — %s · %s · %s · %s · $%.4f]",
-		snap.ID, label, roundedDuration(dur), target, prov, snap.CostUSD)
+	head := fmt.Sprintf("[job:%s — %s · %s · %s · %s · %s]",
+		snap.ID, label, roundedDuration(dur), target, prov, cost.FormatUSD(snap.CostUSD))
 	body := strings.TrimSpace(snap.Summary)
 	if hasErrorDetail(snap) {
 		if body != "" {
@@ -2640,7 +2640,7 @@ func (a *App) handleTranscriptCommand(args []string) (tea.Model, tea.Cmd) {
 			prov = cur.Model
 		}
 	}
-	meta := fmt.Sprintf("%s · %d messages · $%.4f", prov, len(cur.Messages), cur.Cost.TotalUSD)
+	meta := fmt.Sprintf("%s · %d messages · %s", prov, len(cur.Messages), cost.FormatUSD(cur.Cost.TotalUSD))
 	a.jobsPanel.ShowSession(title, meta, cur.Messages)
 	return a, nil
 }

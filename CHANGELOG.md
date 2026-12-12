@@ -5,6 +5,19 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+- Costs read as cents: `$0.00` instead of `$0.0000`, `$1.23` instead of
+  `$1.2340`. Amounts under a cent keep up to four places (`$0.0042`) so a
+  cheap job does not look free. This applies to Agent View, the workflow
+  view, job lines, `/cost`, `/sessions`, and the default status line.
+
+- The selected row in Agent View, the workflow view, and slash-command
+  autocomplete is highlighted across its full width. Styled segments used
+  to clear the highlight, leaving the cursor row mostly dark.
+
+- `install.sh` runs from a function called on its last line, so a download
+  cut off mid-pipe installs nothing, and it reads the latest release from
+  the GitHub redirect instead of the rate-limited API.
+
 - CI and release builds use Go 1.26.12 for the current standard-library
   security fixes. CI retains the Apple silicon executable and its SHA-256
   checksum as a downloadable rebuild artifact.

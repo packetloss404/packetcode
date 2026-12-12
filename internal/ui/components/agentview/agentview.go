@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/packetcode/packetcode/internal/cost"
 	jobspkg "github.com/packetcode/packetcode/internal/jobs"
 	"github.com/packetcode/packetcode/internal/ui/theme"
 )
@@ -644,7 +645,7 @@ func (m Model) renderJobRow(j Job, selected bool, w int) string {
 	lead := cursor + iconStyle.Render(icon) + " " + theme.StyleAccent.Render(j.ID) + "  " + theme.StylePrimary.Render(prompt)
 	space := max(1, w-lipgloss.Width(lead)-lipgloss.Width(age))
 	line := truncate(lead+strings.Repeat(" ", space)+theme.StyleDim.Render(age), w)
-	details := fmt.Sprintf("    %s · %s · %s · api %d/%d · $%.4f", targetLabel(j), providerLabel(j), statusBadge(j), j.Tokens.Input, j.Tokens.Output, j.CostUSD)
+	details := fmt.Sprintf("    %s · %s · %s · api %d/%d · %s", targetLabel(j), providerLabel(j), statusBadge(j), j.Tokens.Input, j.Tokens.Output, cost.FormatUSD(j.CostUSD))
 	line += "\n" + theme.StyleDim.Render(truncate(details, w))
 	// The agent's own plan, when it kept one. This is the only place a
 	// background job can say what it is part-way through, so it belongs

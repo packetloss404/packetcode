@@ -74,7 +74,7 @@ func TestAgentView_RendersGroupedJobRows(t *testing.T) {
 	assert.Contains(t, out, "run11111")
 	assert.Contains(t, out, "done1111")
 	assert.Contains(t, out, "gemini/gemini")
-	assert.Contains(t, out, "$0.0000")
+	assert.Contains(t, out, "$0.00")
 	assert.Contains(t, out, "120/45")
 	assert.Contains(t, out, "find call sites")
 	assert.Contains(t, out, "p peek")
@@ -100,7 +100,7 @@ func TestAgentView_RendersStatusBadges(t *testing.T) {
 	assert.Contains(t, out, "approval")
 	assert.Contains(t, out, "seen")
 	assert.Contains(t, out, "consumed")
-	assert.Contains(t, out, "$0.0123")
+	assert.Contains(t, out, "$0.01")
 }
 
 func TestAgentView_RendersWorktreeDetailsFromSnapshot(t *testing.T) {

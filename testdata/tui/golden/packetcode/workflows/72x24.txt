@@ -4,7 +4,7 @@
  ▶ run00001  review  @default               running
    phase analysis ─────────────────────────────────────────────────────
      step fan-out review [parallel · unverified]
-         a1b2c3d4 running    codex/gpt-5.6-sol    api 0/0     $0.0000 …
+         a1b2c3d4 running    codex/gpt-5.6-sol    api 0/0     $0.00   …
 
 
 

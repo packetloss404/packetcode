@@ -57,7 +57,7 @@ func renderCostTable(tracker *cost.Tracker) string {
 	})
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Total: $%.4f (since %s)\n\n", total, start)
+	fmt.Fprintf(&b, "Total: %s (since %s)\n\n", cost.FormatUSD(total), start)
 	b.WriteString("SESSION   PROV/MODEL              TOK(IN/OUT)   CACHE(R/W)    USD\n")
 
 	top := entries
@@ -84,12 +84,12 @@ func renderCostTable(tracker *cost.Tracker) string {
 		// the column reports how much of that input was served from cache
 		// (read) versus written into it (creation), never a further total.
 		cache := fmt.Sprintf("%s/%s", fmtTokensShort(e.CacheRead), fmtTokensShort(e.CacheCreation))
-		fmt.Fprintf(&b, "%s  %s  %s  %s  $%.4f\n",
+		fmt.Fprintf(&b, "%s  %s  %s  %s  %s\n",
 			padRight(shortID(e.SessionID), 8),
 			padRight(trunc(provModel, 22), 22),
 			padRight(tok, 12),
 			padRight(cache, 12),
-			e.USD,
+			cost.FormatUSD(e.USD),
 		)
 	}
 	if len(entries) > 5 {
