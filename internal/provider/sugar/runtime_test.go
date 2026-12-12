@@ -155,6 +155,17 @@ func TestRuntimeClientNestedRouteFallbackDistinguishesMissingEndpointFromMissing
 	assert.False(t, client.Enabled(), "a generic route 404 disables optional hooks")
 }
 
+func TestRuntimeClientRedactsCredentialInServerError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"error":{"message":"rejected sgr_example\u001b[2J"}}`)
+	}))
+	defer server.Close()
+	client := NewRuntimeClient(server.URL, "sgr_example", server.Client(), true)
+	_, err := client.EmitEvent(context.Background(), validRuntimeEvent())
+	require.EqualError(t, err, "emit Conduit shadow event: status 401: rejected [redacted]")
+}
+
 func validRuntimeRunStart() RuntimeRunStart {
 	return RuntimeRunStart{
 		IdempotencyKey: "run-start-1",

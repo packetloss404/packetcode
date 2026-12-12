@@ -511,7 +511,7 @@ packetcode sugar login</code></pre>
               <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd></td><td>Cancel active work, clear a draft, or quit from an empty prompt.</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Quit from an empty prompt.</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Clear visible output while keeping the saved session.</td></tr>
-              <tr><td><kbd>Esc</kbd></td><td>Close the current popup, picker, or transcript view; in an approval it selects Reject this request.</td></tr>
+              <tr><td><kbd>Esc</kbd></td><td>Clear transcript search or close the open view. In an approval it selects Reject this request.</td></tr>
             </tbody>
           </table>
         </div>
@@ -705,6 +705,7 @@ action = "ask"</code></pre>
 
         <h3 id="agent-view">Agent View</h3>
         <p>Open <code>/agents</code>, press Left Arrow from an empty idle prompt, or open one transcript with <code>/agents &lt;id&gt;</code>.</p>
+        <p>In a job transcript or <code>/transcript</code>, press <kbd>/</kbd> to search visible lines without matching case. Enter keeps the results. Use <kbd>n</kbd> and <kbd>N</kbd> to step through them, Esc to clear, and <kbd>G</kbd> or End to follow new output.</p>
         <p>Each job owns a bounded <code>todo_write</code> list. Its row shows completed/total items and the current in-progress (or next pending) item; the list persists with the job so an abandoned run retains that evidence.</p>
         <div class="table-wrap">
           <table>

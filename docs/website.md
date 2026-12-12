@@ -18,11 +18,15 @@ Open `http://127.0.0.1:4177/packetcode/`. Set `SITE_PORT` to select another port
 The preview intentionally includes the `/packetcode/` prefix used by GitHub
 project Pages, so relative links are checked under their real deployment path.
 
-`scripts/build-site.mjs` produces `dist/site/`. It copies the website, original
-app screenshots, documentation, and root reference documents needed by the
-offline HTML manual's links. It generates `.nojekyll` and leaves other files
+`scripts/build-site.mjs` produces `dist/site/`. Its public file list includes
+the website, four original app screenshots and the references linked by the
+offline HTML manual. It generates `.nojekyll` and leaves other files
 in `dist/`, including compiled release artifacts, intact. Generated output is
 ignored by Git and is rebuilt for every deployment.
+
+The build rewrites links in the published Markdown copies. Screenshots use
+the site's shared image directory. Links to documents omitted from the
+public file list open the corresponding source on GitHub.
 
 Use relative URLs for internal page links and assets. Downloads point to the
 repository's latest release assets; the website does not host executable files
@@ -70,12 +74,18 @@ available separately through `npm run test:browser`.
 
 ## Static publication
 
-Run `make site-check` or the build and test commands above. Upload only
-the tested contents of `dist/site/` to your static host. Verify the guide,
-offline manual, download links and screenshot viewer at the deployed URL.
-Keep the previous build for rollback. Update the public links if the URL
-changes.
+Build on the verified `main` checkout after refreshing the release screenshots.
+Run `make site-check` or the commands above. Review the generated file list
+and changed content before publication. Only the contents of `dist/site/`
+belong in the root of the dedicated `gh-pages` branch, including `.nojekyll`.
+Keep the working copy of that branch separate from your source checkout.
 
-The existing Pages site stays at its last deployment. Even branch-based
-[GitHub Pages deployments](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
-run through Actions. There is no automatic deploy or push to a Pages branch.
+GitHub Pages uses **Deploy from a branch** with `gh-pages` and `/ (root)`.
+GitHub runs its [managed Pages deployment](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+when that branch receives a push. This is the only permitted Actions run.
+Application builds, tests, packaging and publishing stay local.
+
+Verify the served home page, guide, offline manual, screenshots and release
+links at the project URL. For a rollback, revert the deployment commit on
+`gh-pages`, push the revert and repeat the checks. Preserve the existing
+Pages domain and branch history.

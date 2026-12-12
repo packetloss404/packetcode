@@ -722,11 +722,14 @@ drain:
 // of its own accord. Used to prove the agent unblocks the approver when
 // Run's ctx is cancelled.
 type blockingApprover struct {
-	called int32
+	called  int32
+	started chan struct{}
 }
 
 func (b *blockingApprover) Approve(ctx context.Context, _ ApprovalRequest) ApprovalDecision {
-	atomic.AddInt32(&b.called, 1)
+	if atomic.AddInt32(&b.called, 1) == 1 {
+		close(b.started)
+	}
 	<-ctx.Done()
 	return ApprovalDecision{Approved: false, Reason: "cancelled"}
 }
@@ -761,7 +764,7 @@ func TestAgent_Run_CancelDuringApproval(t *testing.T) {
 		},
 	}}
 	rt := &recordingTool{name: "danger", approval: true}
-	app := &blockingApprover{}
+	app := &blockingApprover{started: make(chan struct{})}
 
 	reg := provider.NewRegistry()
 	reg.Register(prov)
@@ -778,14 +781,26 @@ func TestAgent_Run_CancelDuringApproval(t *testing.T) {
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	events := a.Run(ctx, "be dangerous")
 
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-	}()
+	// Measure shutdown from the actual approval prompt, excluding session
+	// setup. Drain earlier events even if the producer is unbuffered.
+	startup := time.After(5 * time.Second)
+waiting:
+	for {
+		select {
+		case <-app.started:
+			cancel()
+			break waiting
+		case _, ok := <-events:
+			require.True(t, ok, "turn ended before approval")
+		case <-startup:
+			t.Fatal("turn did not reach approval")
+		}
+	}
 
-	// Drain the channel; require close within 500ms of cancel.
+	// Keep the one-second cancellation deadline independent of startup.
 	deadline := time.After(1 * time.Second)
 	var channelClosed bool
 drain:

@@ -201,8 +201,8 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return nil, fmt.Errorf("list ollama models: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		message := provider.HTTPErrorMessage(resp)
+		return nil, fmt.Errorf("list ollama models: status %d: %s", resp.StatusCode, message)
 	}
 
 	var parsed tagsResponse
@@ -577,10 +577,10 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 		return nil, fmt.Errorf("ollama chat: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
-		errBody := provider.ReadErrorBody(resp.Body)
+		message := provider.HTTPErrorMessage(resp)
 		_ = resp.Body.Close()
 		guard.Stop()
-		return nil, fmt.Errorf("ollama chat: status %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
+		return nil, fmt.Errorf("ollama chat: status %d: %s", resp.StatusCode, message)
 	}
 
 	ch := make(chan provider.StreamEvent, 8)

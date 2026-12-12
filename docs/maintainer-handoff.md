@@ -6,8 +6,8 @@ Updated: 2026-12-12
 
 **Run checks and releases locally.** The [release guide](releases.md)
 covers one-time key setup, per-platform checks, local preparation and
-explicit publication to GitHub Releases. No push, pull request or tag
-starts a repository workflow. The [publication gate](testing.md#publication-gate)
+explicit publication to GitHub Releases. Only the dedicated `gh-pages`
+branch uses GitHub's managed Pages deployment. The [publication gate](testing.md#publication-gate)
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
 
@@ -477,8 +477,9 @@ For documentation changes, check:
 The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
 steps are:
 
-1. Reproduce the SFTP cancellation risk from the September 8 review. Keep the
-   fix bounded and preserve backend parity.
+1. Check SFTP cancellation on a controlled remote host. Local tests cover
+   stalled requests and late replies. Inspect the destination when a remote
+   rename might already have taken effect.
 2. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
    command already has contract tests and native help smoke coverage.
@@ -490,7 +491,7 @@ steps are:
    oversized tool output spills to `internal/toolout`.
 5. If Streamable HTTP MCP is selected, implement it only against
    `packetcode-mcp-http-trust-v1`; independently, add workflow pipeline stages,
-   safe worktree apply/cleanup assistance, and transcript search/jump-to-latest.
+   safe worktree apply/cleanup assistance, and cross-line transcript search.
 6. Continue the PacketADE/BridgeCode ledger from
    [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)
    and

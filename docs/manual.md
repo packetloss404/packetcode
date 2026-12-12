@@ -189,7 +189,8 @@ Completed turns move into your terminal's normal scrollback. The small live area
 | `Ctrl+C` | Cancel active work, clear a draft, or quit from an empty prompt. |
 | `Ctrl+D` | Quit from an empty prompt. |
 | `Ctrl+L` | Clear visible output while keeping the saved session. |
-| `Esc` | Close the current popup, picker, or transcript; in an approval prompt it selects **Reject this request**. |
+| `Esc` | Clear transcript search or close the open view. In an approval prompt it selects **Reject this request**. |
+| `/` in a transcript | Search rendered lines without matching case. Press Enter to keep results, `n` or `N` to move, and `G` or End to follow the latest output. |
 
 The input grows to multiple rows as needed. Its default maximum height is 10 rows and is configurable with `max_input_rows`.
 

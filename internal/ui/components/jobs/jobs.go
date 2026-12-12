@@ -5,7 +5,7 @@
 // The component is presentation-only: it does not call into
 // jobs.Manager. Callers (App) resolve the Snapshot and transcript via
 // jobs.Manager.Get / Transcript and pass them to Show(). Esc or `q`
-// closes the panel; `j/k` / `up/down` scroll.
+// closes the panel; `j/k` scroll, `/` searches and `G` follows the latest output.
 //
 // Styling deliberately mirrors the conversation pane so the transcript
 // feels familiar — user messages in an accent-bordered bubble,
@@ -16,12 +16,14 @@ package jobs
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/packetcode/packetcode/internal/cost"
 	"github.com/packetcode/packetcode/internal/jobs"
@@ -35,15 +37,19 @@ import (
 // Bubble Tea component conventions already used by approval and
 // spinner.
 type Model struct {
-	visible bool
-	snap    jobs.Snapshot
-	msgs    []provider.Message
-	vp      viewport.Model
-	width   int
-	height  int
-	mode    string
-	title   string
-	meta    string
+	visible      bool
+	snap         jobs.Snapshot
+	msgs         []provider.Message
+	vp           viewport.Model
+	width        int
+	height       int
+	mode         string
+	title        string
+	meta         string
+	manifest     string
+	body         string
+	messageStart int
+	search       transcriptSearch
 }
 
 // New returns an empty, hidden Model. The caller typically holds it as
@@ -57,8 +63,10 @@ func New() Model {
 // transcript. The transcript slice is copied defensively so later
 // mutations by the caller don't race with rendering.
 func (m *Model) Show(snap jobs.Snapshot, msgs []provider.Message) {
+	m.search = transcriptSearch{}
 	m.snap = snap
-	m.msgs = append([]provider.Message(nil), msgs...)
+	m.manifest = jobs.ArtifactManifest(snap.Artifacts, 12)
+	m.msgs = cloneMessages(msgs)
 	m.mode = "job"
 	m.title = ""
 	m.meta = ""
@@ -70,8 +78,10 @@ func (m *Model) Show(snap jobs.Snapshot, msgs []provider.Message) {
 // session. The header stays outside the viewport, which gives the
 // modal a useful sticky anchor while the body scrolls.
 func (m *Model) ShowSession(title, meta string, msgs []provider.Message) {
+	m.search = transcriptSearch{}
+	m.manifest = ""
 	m.snap = jobs.Snapshot{}
-	m.msgs = append([]provider.Message(nil), msgs...)
+	m.msgs = cloneMessages(msgs)
 	m.mode = "session"
 	m.title = title
 	m.meta = meta
@@ -80,7 +90,10 @@ func (m *Model) ShowSession(title, meta string, msgs []provider.Message) {
 }
 
 // Hide closes the panel. No-op if already hidden.
-func (m *Model) Hide() { m.visible = false }
+func (m *Model) Hide() {
+	// Release the transcript and search index when the overlay closes.
+	*m = Model{width: m.width, height: m.height, vp: viewport.New(m.vp.Width, m.vp.Height)}
+}
 
 // Visible reports whether the panel is currently on-screen. Used by
 // the App to gate overlay precedence and message routing.
@@ -102,31 +115,49 @@ func (m *Model) RefreshJob(snap jobs.Snapshot, msgs []provider.Message) bool {
 	if !m.visible || m.mode != "job" || m.snap.ID != snap.ID {
 		return false
 	}
-	follow := m.vp.AtBottom()
+	if snap.Seq > 0 && snap.Seq < m.snap.Seq {
+		return false
+	}
+	// Status and cost updates still refresh the header, but needn't render
+	// and re-index every message again.
+	manifest := jobs.ArtifactManifest(snap.Artifacts, 12)
+	unchanged := manifest == m.manifest && slices.Equal(snap.ModelNotices, m.snap.ModelNotices) &&
+		slices.EqualFunc(m.msgs, msgs, sameMessage)
 	m.snap = snap
-	m.msgs = append([]provider.Message(nil), msgs...)
-	m.refreshContent(follow)
+	if !unchanged {
+		m.manifest = manifest
+		m.msgs = cloneMessages(msgs)
+		m.refreshContent(m.vp.AtBottom() && !m.search.active())
+	}
 	return true
+}
+
+func cloneMessages(msgs []provider.Message) []provider.Message {
+	out := slices.Clone(msgs)
+	for i := range out {
+		out[i].ToolCalls = slices.Clone(out[i].ToolCalls)
+	}
+	return out
+}
+
+func sameMessage(a, b provider.Message) bool {
+	return a.Role == b.Role && a.Content == b.Content && a.Name == b.Name && slices.Equal(a.ToolCalls, b.ToolCalls)
 }
 
 // Resize updates the outer frame dimensions. Called by App.resize when
 // the terminal is resized. The inner viewport sizes itself against
 // these bounds on the next View() call.
 func (m *Model) Resize(w, h int) {
+	follow := m.vp.AtBottom() && !m.search.active()
 	m.width = w
 	m.height = h
-	// Leave room for the border (2) + padding (2) + header (3) + footer (1).
-	innerW := w - 4
-	if innerW < 10 {
-		innerW = 10
+	// Reserve space for borders, horizontal padding, two header lines and the footer.
+	m.vp.Width = max(1, w-4)
+	m.vp.Height = max(1, h-5)
+	if m.visible {
+		m.refreshContent(follow)
+		m.moveMatch(0)
 	}
-	innerH := h - 6
-	if innerH < 3 {
-		innerH = 3
-	}
-	m.vp.Width = innerW
-	m.vp.Height = innerH
-	m.refresh()
 }
 
 // Update handles modal-local input: Esc / q close the panel; j/k and
@@ -136,9 +167,34 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if km, ok := msg.(tea.KeyMsg); ok {
+		if m.search.editing {
+			m.editSearch(km)
+			return m, nil
+		}
+		// Bubble Tea can deliver a slash and following query in a single
+		// event. A paste into the viewer must not activate a shortcut.
+		if km.Type == tea.KeyRunes && !km.Alt && !km.Paste && len(km.Runes) > 0 && km.Runes[0] == '/' {
+			m.search = transcriptSearch{editing: true}
+			m.search.index(m.body)
+			km.Runes = km.Runes[1:]
+			if len(km.Runes) > 0 {
+				m.editSearch(km)
+			}
+			return m, nil
+		}
 		switch km.String() {
+		case "n":
+			m.moveMatch(1)
+			return m, nil
+		case "N":
+			m.moveMatch(-1)
+			return m, nil
 		case "esc", "q", "Q":
-			m.visible = false
+			if km.Type == tea.KeyEsc && m.search.active() {
+				m.search = transcriptSearch{}
+			} else {
+				m.Hide()
+			}
 			return m, nil
 		case "j", "down":
 			m.vp.ScrollDown(1)
@@ -149,7 +205,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		case "g":
 			m.vp.GotoTop()
 			return m, nil
-		case "G":
+		case "G", "end":
+			m.search = transcriptSearch{}
 			m.vp.GotoBottom()
 			return m, nil
 		case "pgdown", " ":
@@ -177,9 +234,13 @@ func (m Model) View() string {
 		width = 80
 	}
 
-	header := m.renderHeader()
-	body := m.vp.View()
-	footer := theme.StyleDim.Render(m.renderFooter())
+	headerLines := strings.Split(m.renderHeader(), "\n")
+	for i, line := range headerLines {
+		headerLines[i] = ansi.Truncate(line, m.vp.Width, "…")
+	}
+	header := strings.Join(headerLines, "\n")
+	body := m.search.highlight(m.vp.View(), m.vp.YOffset, m.vp.Width)
+	footer := theme.StyleDim.Render(ansi.Truncate(m.renderFooter(), m.vp.Width, "…"))
 
 	content := strings.Join([]string{header, body, footer}, "\n")
 
@@ -188,7 +249,8 @@ func (m Model) View() string {
 		BorderForeground(theme.AccentPrimary).
 		Padding(0, 1)
 
-	return frame.Width(width - 4).Render(content)
+	// Lipgloss Width includes padding, but excludes the border.
+	return frame.Width(max(1, width-2)).Render(content)
 }
 
 // renderHeader builds the single-line modal header:
@@ -199,12 +261,12 @@ func (m Model) View() string {
 // ID stays the visual anchor.
 func (m Model) renderHeader() string {
 	if m.mode == "session" {
-		title := strings.TrimSpace(m.title)
+		title := strings.TrimSpace(singleLine(m.title))
 		if title == "" {
 			title = "current session"
 		}
 		head := theme.StyleAccent.Render(title)
-		meta := strings.TrimSpace(m.meta)
+		meta := strings.TrimSpace(singleLine(m.meta))
 		if meta == "" {
 			return head
 		}
@@ -228,14 +290,14 @@ func (m Model) renderHeader() string {
 		age = shortDuration(ref.Sub(s.CreatedAt))
 	}
 	state := s.State.String()
-	id := theme.StyleAccent.Render(fmt.Sprintf("[job:%s]", s.ID))
+	id := theme.StyleAccent.Render(fmt.Sprintf("[job:%s]", singleLine(s.ID)))
 	rest := theme.StyleSecondary.Render(fmt.Sprintf(
 		"%s · %s · %s · %s",
-		state, prov, age, cost.FormatUSD(s.CostUSD),
+		state, singleLine(prov), age, cost.FormatUSD(s.CostUSD),
 	))
 	header := id + " " + rest
 	if wt := m.renderWorktreeLine(); wt != "" {
-		header += "\n" + theme.StyleDim.Render(wt)
+		header += "\n" + theme.StyleDim.Render(singleLine(wt))
 	}
 	return header
 }
@@ -259,20 +321,26 @@ func (m Model) renderWorktreeLine() string {
 }
 
 func (m Model) renderFooter() string {
+	if m.search.active() {
+		return m.search.footer(m.vp.Width)
+	}
 	total := m.vp.TotalLineCount()
-	if total <= m.vp.Height || m.vp.Height <= 0 {
-		return "Esc / q close · j/k scroll · G newest"
-	}
 	top := m.vp.YOffset + 1
-	bottom := m.vp.YOffset + m.vp.Height
-	if bottom > total {
-		bottom = total
+	bottom := min(total, m.vp.YOffset+m.vp.Height)
+	hint := "Esc / q close · / find · j/k scroll · g top · G newest"
+	if total > m.vp.Height {
+		hint += fmt.Sprintf(" · lines %d-%d/%d", top, bottom, total)
 	}
-	return fmt.Sprintf("Esc / q close · j/k scroll · g top · G newest · lines %d-%d/%d", top, bottom, total)
+	if ansi.StringWidth(hint) <= m.vp.Width {
+		return hint
+	}
+	if bottom < total {
+		return fmt.Sprintf("G newest · / find · %d below", total-bottom)
+	}
+	return "/ find · G newest · Esc close"
 }
 
-// refresh re-renders the transcript into the inner viewport. Called
-// from Show and Resize.
+// refresh opens a transcript at its most recent output.
 func (m *Model) refresh() {
 	m.refreshContent(true)
 }
@@ -288,15 +356,27 @@ func (m *Model) refreshContent(followBottom bool) {
 			b.WriteString(theme.StyleWarning.Width(contentW - 2).Render("model: " + terminaltext.Clean(notice)))
 			b.WriteByte('\n')
 		}
-		if manifest := jobs.ArtifactManifest(m.snap.Artifacts, 12); manifest != "" {
+		if manifest := m.manifest; manifest != "" {
 			b.WriteString(theme.StyleSecondary.Bold(true).Render("artifacts"))
 			b.WriteByte('\n')
-			b.WriteString(theme.StyleDim.Render(manifest))
+			b.WriteString(theme.StyleDim.Width(contentW).Render(terminaltext.Clean(manifest)))
 			if len(m.msgs) > 0 {
 				b.WriteString("\n\n")
 			}
 		}
 	}
+	// Completion can prepend an artifact index containing the very term
+	// being searched. Keep both the selected line and scroll offset relative
+	// to the messages, regardless of new results in the prefix.
+	top, selected := m.vp.YOffset, m.search.currentRow()
+	start := strings.Count(b.String(), "\n")
+	if top >= m.messageStart || selected >= m.messageStart {
+		top += start - m.messageStart
+	}
+	if selected >= m.messageStart {
+		selected += start - m.messageStart
+	}
+	m.messageStart = start
 	for i, msg := range m.msgs {
 		if i > 0 {
 			b.WriteString("\n")
@@ -306,7 +386,13 @@ func (m *Model) refreshContent(followBottom bool) {
 	if len(m.msgs) == 0 {
 		b.WriteString(theme.StyleDim.Render("(no messages yet)"))
 	}
-	m.vp.SetContent(b.String())
+	m.body = b.String()
+	m.vp.SetContent(m.body)
+	m.vp.SetYOffset(top)
+	if m.search.active() {
+		m.search.index(m.body)
+		m.findMatches(selected)
+	}
 	if followBottom {
 		m.vp.GotoBottom()
 	}
@@ -325,7 +411,7 @@ func renderMessage(msg provider.Message, width int) string {
 		if content == "" && len(msg.ToolCalls) > 0 {
 			names := make([]string, 0, len(msg.ToolCalls))
 			for _, tc := range msg.ToolCalls {
-				names = append(names, tc.Name)
+				names = append(names, singleLine(tc.Name))
 			}
 			content = theme.StyleDim.Render(
 				fmt.Sprintf("(tool calls: %s)", strings.Join(names, ", ")),
@@ -337,18 +423,18 @@ func renderMessage(msg provider.Message, width int) string {
 		if name == "" {
 			name = "tool"
 		}
-		head := theme.StyleDim.Render(fmt.Sprintf("[tool:%s]", name))
+		head := theme.StyleDim.Width(width).Render(fmt.Sprintf("[tool:%s]", singleLine(name)))
 		body := strings.TrimSpace(terminaltext.Clean(msg.Content))
 		if body == "" {
 			return head
 		}
-		return head + "\n" + theme.StyleDim.Render(body)
+		return head + "\n" + theme.StyleDim.Render(ansi.Wrap(body, width, ""))
 	case provider.RoleSystem:
-		return theme.StyleSystemMessage.Render(terminaltext.Clean(msg.Content))
+		return theme.StyleSystemMessage.Width(width).Render(terminaltext.Clean(msg.Content))
 	}
 	// Unknown role: render the content as secondary text so we never
 	// drop it silently.
-	return theme.StyleSecondary.Render(terminaltext.Clean(msg.Content))
+	return theme.StyleSecondary.Width(width).Render(terminaltext.Clean(msg.Content))
 }
 
 // renderBubble mirrors conversation.renderBubble so the transcript

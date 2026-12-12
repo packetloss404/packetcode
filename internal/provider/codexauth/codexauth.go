@@ -28,6 +28,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/atomicfile"
 	"github.com/packetcode/packetcode/internal/diaglog"
+	"github.com/packetcode/packetcode/internal/provider"
 )
 
 const (
@@ -262,7 +263,7 @@ func (s *Store) exchange(ctx context.Context, refreshToken string) (tokenRespons
 	defer resp.Body.Close()
 
 	if resp.StatusCode/100 != 2 {
-		snippet := readSnippet(resp.Body)
+		snippet := readSnippet(resp.Body, refreshToken)
 		return tokenResponse{}, fmt.Errorf("refresh token rejected: status %d: %s", resp.StatusCode, snippet)
 	}
 
@@ -285,11 +286,12 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// readSnippet returns the leading bytes of an error body for a diagnostic
-// message. It reads until the cap rather than taking whatever one Read call
-// happens to return: a single Read is allowed to deliver one byte, which would
-// truncate the OAuth error description the user needs to act on.
-func readSnippet(r io.Reader) string {
-	buf, _ := io.ReadAll(io.LimitReader(r, 512))
-	return strings.TrimSpace(string(buf))
+// Redact before clipping the diagnostic to avoid exposing a token prefix.
+func readSnippet(r io.Reader, credentials ...string) string {
+	body := provider.ReadErrorBody(r)
+	if int64(len(body)) > provider.MaxErrorBodyBytes {
+		return strings.TrimSpace(provider.ErrorBodyTruncatedMarker)
+	}
+	message := provider.SanitizeDiagnostic(string(body), credentials...)
+	return strings.ToValidUTF8(message[:min(512, len(message))], "")
 }

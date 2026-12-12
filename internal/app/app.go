@@ -1256,10 +1256,14 @@ func (a *App) View() string {
 	// autocomplete popup, input, and topbar.
 	status := a.topbar.View()
 	in := a.input.View()
-	if a.approval.Visible() || a.picker.Visible() || a.jobsPanel.Visible() {
+	if a.approval.Visible() || a.picker.Visible() {
 		in = a.input.ViewBlurred()
 	}
-	if a.agentView.Visible() {
+	if a.jobsPanel.Visible() {
+		// The transcript owns n for search. Hide the task composer and
+		// its conflicting shortcut until the reader returns to Agent View.
+		in, status = "", ""
+	} else if a.agentView.Visible() {
 		// Agent View owns the screen's lifecycle summary and shortcut footer.
 		// Keep the input geometry but use its task-oriented placeholder.
 		placeholder := "press n to describe a task for a new agent"

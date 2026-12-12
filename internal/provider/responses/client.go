@@ -314,10 +314,10 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 		return nil, err
 	}
 	if resp.StatusCode/100 != 2 {
-		errBody := provider.ReadErrorBody(resp.Body)
+		message := provider.HTTPErrorMessage(resp)
 		_ = resp.Body.Close()
 		guard.Stop()
-		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, extractErrorMessage(errBody))
+		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, message)
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
@@ -397,28 +397,6 @@ func newSessionID() string {
 	b[8] = (b[8] & 0x3f) | 0x80 // variant 10
 	s := hex.EncodeToString(b[:])
 	return s[0:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:32]
-}
-
-// extractErrorMessage pulls a human-readable message out of a Responses error
-// body, which may be {error:{message}} or {detail:...}. Falls back to the raw
-// trimmed body.
-func extractErrorMessage(body []byte) string {
-	trimmed := strings.TrimSpace(string(body))
-	var wrapper struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Detail string `json:"detail"`
-	}
-	if err := json.Unmarshal(body, &wrapper); err == nil {
-		if wrapper.Error.Message != "" {
-			return wrapper.Error.Message
-		}
-		if wrapper.Detail != "" {
-			return wrapper.Detail
-		}
-	}
-	return trimmed
 }
 
 // ---- SSE event wire types ---------------------------------------------

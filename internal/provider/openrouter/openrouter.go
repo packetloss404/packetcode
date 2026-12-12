@@ -113,8 +113,8 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return nil, fmt.Errorf("list openrouter models: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		message := provider.HTTPErrorMessage(resp)
+		return nil, fmt.Errorf("list openrouter models: status %d: %s", resp.StatusCode, message)
 	}
 
 	var parsed orModelsResponse

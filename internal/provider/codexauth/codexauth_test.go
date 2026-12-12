@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -182,6 +183,24 @@ func TestRefreshKeepsOldRefreshTokenWhenOmitted(t *testing.T) {
 	}
 }
 
+func TestRefreshRejectsReflectedCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, "rejected synthetic-refresh\x1b[2J")
+	}))
+	defer srv.Close()
+	s := New(filepath.Join(t.TempDir(), "auth.json"))
+	s.tokenURL = srv.URL
+	_, err := s.exchange(context.Background(), "synthetic-refresh")
+	if err == nil || err.Error() != "refresh token rejected: status 401: rejected [redacted]" {
+		t.Fatalf("unexpected rejection: %v", err)
+	}
+	got := readSnippet(strings.NewReader(strings.Repeat("a", 506)+"synthetic-refresh"), "synthetic-refresh")
+	if strings.Contains(got, "synthe") || len(got) > 512 {
+		t.Fatal("snippet retained part of the credential or exceeded its limit")
+	}
+}
+
 func TestRefreshServerError(t *testing.T) {
 	dir := t.TempDir()
 	path := writeAuthFile(t, dir, map[string]any{
@@ -226,6 +245,10 @@ func TestReadSnippetToleratesShortReads(t *testing.T) {
 }
 
 func TestReadSnippetCapsLongBodies(t *testing.T) {
+	prefix := strings.Repeat("a", 511)
+	if got := readSnippet(strings.NewReader(prefix + "界")); got != prefix {
+		t.Fatal("snippet ended with a partial UTF-8 character")
+	}
 	body := make([]byte, 4096)
 	for i := range body {
 		body[i] = 'x'

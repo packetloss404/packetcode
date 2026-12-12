@@ -196,7 +196,7 @@ func (c *RuntimeClient) StartRun(ctx context.Context, start RuntimeRunStart) (*R
 		return nil, nil
 	}
 	if status != http.StatusCreated && status != http.StatusOK {
-		return nil, runtimeStatusError("start Conduit shadow run", status, responseBody)
+		return nil, c.runtimeStatusError("start Conduit shadow run", status, responseBody)
 	}
 	var response RuntimeRunResponse
 	if err := json.Unmarshal(responseBody, &response); err != nil || !validOpaqueID(response.Run.ID, 128) || response.ExecutesUpstream {
@@ -226,7 +226,7 @@ func (c *RuntimeClient) EmitEvent(ctx context.Context, event RuntimeEvent) (*Run
 		return nil, nil
 	}
 	if status != http.StatusCreated && status != http.StatusOK {
-		return nil, runtimeStatusError("emit Conduit shadow event", status, responseBody)
+		return nil, c.runtimeStatusError("emit Conduit shadow event", status, responseBody)
 	}
 	var response RuntimeEventResponse
 	if err := json.Unmarshal(responseBody, &response); err != nil || response.ExecutesUpstream {
@@ -252,7 +252,7 @@ func (c *RuntimeClient) Continue(ctx context.Context, runID, idempotencyKey stri
 		return nil, nil
 	}
 	if status != http.StatusOK {
-		return nil, runtimeStatusError("continue Conduit shadow run", status, responseBody)
+		return nil, c.runtimeStatusError("continue Conduit shadow run", status, responseBody)
 	}
 	var response RuntimeContinueResponse
 	if err := json.Unmarshal(responseBody, &response); err != nil || response.ExecutesUpstream {
@@ -309,14 +309,14 @@ func runtimeEndpointUnavailable(status int, body []byte) bool {
 	return json.Unmarshal(body, &payload) != nil || payload.Error.Type == ""
 }
 
-func runtimeStatusError(operation string, status int, body []byte) error {
+func (c *RuntimeClient) runtimeStatusError(operation string, status int, body []byte) error {
 	var payload struct {
 		Error struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(body, &payload) == nil && payload.Error.Message != "" {
-		return fmt.Errorf("%s: status %d: %s", operation, status, payload.Error.Message)
+		return fmt.Errorf("%s: status %d: %s", operation, status, provider.SanitizeDiagnostic(payload.Error.Message, c.apiKey))
 	}
 	return fmt.Errorf("%s: status %d", operation, status)
 }

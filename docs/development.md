@@ -13,6 +13,9 @@ not instructions to reapply old patches.
 | Slash commands | `internal/app/slash_dispatch.go`, `slash_registry.go`, `slashcmd*.go` | `slash_dispatch_test.go` (reads the dispatch `switch` from the package source), `slash_registry_test.go`, `slashcmd_test.go` |
 | Foreground turns and queue | `internal/app/app_turns.go`, `slashcmd_queue.go`, `slashcmd_compact.go`, `slashcmd_loop.go` | `turn_recovery_test.go`, `app_cancel_test.go`, `slashcmd_loop_test.go` |
 | Background job lines and Agent View | `internal/app/app_jobs.go`, `internal/ui/components/agentview`, `workflowview` | `app_worktree_test.go`, `app_jobs_e2e_test.go`, `agentview_test.go` |
+| Transcript search, scrolling and refresh | `internal/ui/components/jobs` | `search_test.go`, `refresh_test.go`, `BenchmarkRefreshJobStatus` |
+| SSH cancellation | `internal/computers/ssh_backend.go` | `ssh_cancel_test.go` uses a local SFTP peer |
+| Provider HTTP diagnostics | `internal/provider/errors.go` | `errors_test.go`, `openaicompat/diagnostics_test.go` |
 | Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/app_approval.go`, `approval_remember.go` | `clarity_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |
 | Temporary skill authority | `internal/app/skillgrant.go` | `skillgrant_lifecycle_test.go` |
 | Background recovery and persistence | `internal/jobs/manager.go`, `resubmit.go`, `internal/app/app_jobs.go`, `job_recovery.go` | `resubmit_recovery_test.go`, `persistence_failure_test.go`, `recovery_guidance_test.go` |

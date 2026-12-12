@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { readdir, stat } = require('node:fs/promises');
+const { resolve } = require('node:path');
 
 const releaseBase = 'https://github.com/packetloss404/packetcode/releases/latest/download/';
 const downloads = [
@@ -40,10 +42,91 @@ test('product page loads real screenshots and all six native download targets', 
     // as well as checking the initially visible screenshot in the browser.
     const response = await page.request.get(await image.getAttribute('src'));
     expect(response.ok(), response.url()).toBe(true);
+    expect(response.headers()['content-type']).toBe('image/jpeg');
   }
   const visibleImage = page.locator('[role="tabpanel"]:visible img').first();
   await expect(visibleImage).toBeVisible();
   await expect.poll(() => visibleImage.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+});
+
+test('static build includes only public references and the four release images', async ({ page, request }) => {
+  const site = resolve(__dirname, '../../dist/site');
+  expect((await readdir(site)).sort()).toEqual([
+    '.nojekyll', '404.html', 'CHANGELOG.md', 'LICENSE', 'README.md', 'assets',
+    'docs', 'guide', 'index.html', 'robots.txt', 'sitemap.xml',
+  ]);
+  expect((await readdir(resolve(site, 'docs'))).sort()).toEqual([
+    'mcp-http-trust-contract.md', 'packetcode-manual.html', 'releases.md',
+  ]);
+  expect((await readdir(resolve(site, 'assets/screenshots'))).sort()).toEqual([
+    'packetcode-agents.jpg', 'packetcode-approval.jpg', 'packetcode-chat.jpg', 'packetcode-models.jpg',
+  ]);
+  await page.locator('a[href="docs/packetcode-manual.html#architecture"]').click();
+  await expect(page.locator('#architecture')).toBeVisible();
+  const linked = await page.locator('a[href]:not([href^="#"])').evaluateAll(links => links
+    .map(link => new URL(link.href)).filter(url => url.origin === location.origin).map(url => url.href));
+  for (const url of new Set(linked)) expect((await request.get(url)).ok(), url).toBe(true);
+});
+
+test('published Markdown links resolve locally or to the corresponding repository file', async ({ request, baseURL }) => {
+  const repo = 'https://github.com/packetloss404/packetcode/blob/main/';
+  const checked = new Set();
+  for (const file of ['README.md', 'CHANGELOG.md', 'docs/releases.md', 'docs/mcp-http-trust-contract.md']) {
+    const response = await request.get(file);
+    expect(response.ok(), file).toBe(true);
+    const text = await response.text();
+    if (file === 'README.md') {
+      expect(text).toContain('src="assets/screenshots/packetcode-chat.jpg"');
+      expect(text).toContain('(assets/screenshots/packetcode-models.jpg)');
+      expect(text).toContain(`(${repo}docs/providers.md)`);
+    }
+    if (file === 'docs/releases.md') {
+      expect(text).toContain(`(${repo}docs/getting-started.md)`);
+      expect(text).toContain(`(${repo}scripts/release.py)`);
+    }
+    for (const [, href] of text.matchAll(/(?:\]\(|(?:src|href)=["'])([^)"'\s]+)/g)) {
+      const url = new URL(href, response.url());
+      url.hash = '';
+      if (checked.has(url.href)) continue;
+      checked.add(url.href);
+      if (url.href.startsWith(repo)) {
+        const path = decodeURIComponent(url.pathname.slice(new URL(repo).pathname.length));
+        expect((await stat(resolve(__dirname, '../..', path))).isFile(), path).toBe(true);
+      } else if (url.origin === new URL(baseURL).origin) {
+        expect(url.href.startsWith(baseURL), href).toBe(true);
+        expect((await request.get(url.href)).ok(), href).toBe(true);
+      }
+    }
+  }
+});
+
+test('clipboard denial selects the right command and restores keyboard focus', async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    document.execCommand = () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  });
+  const panel = page.locator('.install-panel:visible');
+  const button = panel.getByRole('button');
+  const command = await panel.locator('pre code').textContent();
+  await button.focus();
+  await button.press('Enter');
+  await expect(page.getByRole('status')).toContainText('selected');
+  await expect(button).toBeFocused();
+  await expect(page.locator('textarea')).toHaveCount(0);
+  expect(await page.evaluate(() => getSelection().toString())).toBe(command);
+});
+
+test('both installers and all four captures remain available without JavaScript', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, baseURL });
+  try {
+    await page.goto('./');
+    await expect(page.locator('[data-copy-target]:visible')).toHaveCount(0);
+    await expect(page.locator('#install-command-windows')).toBeVisible();
+    await expect(page.locator('#install-command-unix')).toBeVisible();
+    await expect(page.locator('[data-screenshot-open]:visible')).toHaveCount(4);
+  } finally {
+    await page.close();
+  }
 });
 
 test('installation tabs show the matching platform command and support keyboard navigation', async ({ page }) => {
@@ -144,6 +227,11 @@ test('navigation remains usable on mobile and leads to the getting-started guide
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(nav).toBeVisible();
+    await nav.locator('a').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav).toBeHidden();
+    await toggle.click();
   } else {
     await expect(nav).toBeVisible();
   }

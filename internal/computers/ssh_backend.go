@@ -1,6 +1,7 @@
 package computers
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -39,11 +40,9 @@ type SSHBackend struct {
 	sftp     *sftp.Client
 	agent    io.ReadWriteCloser
 
-	// sftpMu serializes access to the shared SFTP client. SSH command
-	// sessions deliberately do not hold this lock: ssh.Client multiplexes
-	// independent channels, and a long-running command must not block file
-	// reads, keepalives, or transport shutdown.
-	sftpMu    sync.Mutex
+	// A single slot serializes file tools without blocking independent
+	// command channels, keepalives, or transport shutdown.
+	sftpSlot  chan struct{}
 	closeOnce sync.Once
 	closed    chan struct{}
 }
@@ -140,6 +139,7 @@ func NewSSHBackend(ctx context.Context, computer Computer) (*SSHBackend, error) 
 		root:     path.Clean(resolvedRoot),
 		client:   client,
 		sftp:     sftpClient,
+		sftpSlot: make(chan struct{}, 1),
 		agent:    agentConn,
 		closed:   make(chan struct{}),
 	}
@@ -158,7 +158,7 @@ func (b *SSHBackend) Close() error {
 	b.closeOnce.Do(func() {
 		close(b.closed)
 		// Close the SSH transport first. This interrupts command and SFTP
-		// channels without waiting for sftpMu, so Close remains a reliable
+		// channels without waiting for the SFTP slot, so Close remains a reliable
 		// escape hatch when an operation is blocked in network I/O.
 		if b.client != nil {
 			first = b.client.Close()
@@ -299,16 +299,59 @@ func expandIdentityPath(name string) (string, error) {
 	return filepath.Clean(abs), nil
 }
 
-func (b *SSHBackend) Resolve(ctx context.Context, name string, forWrite bool) (string, error) {
-	b.sftpMu.Lock()
-	defer b.sftpMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return "", err
+// Most SFTP requests have no context parameter. Let a canceled caller
+// leave immediately while its one outstanding request drains. The slot
+// stays occupied until the worker has finished, so repeated cancellations
+// cannot accumulate workers or race a pending write. Closing the transport
+// to interrupt a single request would also disconnect unrelated SSH jobs.
+func withSFTP[T any](ctx context.Context, b *SSHBackend, op func() (T, error)) (T, error) {
+	var zero T
+	select {
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	case <-b.closed:
+		return zero, net.ErrClosed
+	case b.sftpSlot <- struct{}{}:
 	}
-	return b.resolveLocked(name, forWrite)
+	run := func() (T, error) {
+		defer func() { <-b.sftpSlot }()
+		if err := ctx.Err(); err != nil {
+			return zero, err
+		}
+		select {
+		case <-b.closed:
+			return zero, net.ErrClosed
+		default:
+			return op()
+		}
+	}
+	if ctx.Done() == nil {
+		return run()
+	}
+	type result struct {
+		value T
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := run()
+		done <- result{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
 }
 
-func (b *SSHBackend) resolveLocked(name string, forWrite bool) (string, error) {
+func (b *SSHBackend) Resolve(ctx context.Context, name string, forWrite bool) (string, error) {
+	return withSFTP(ctx, b, func() (string, error) {
+		return b.resolveLocked(ctx, name, forWrite)
+	})
+}
+
+func (b *SSHBackend) resolveLocked(ctx context.Context, name string, forWrite bool) (string, error) {
 	candidate, err := remoteCandidate(b.root, name)
 	if err != nil {
 		return "", err
@@ -324,6 +367,9 @@ func (b *SSHBackend) resolveLocked(name string, forWrite bool) (string, error) {
 		return path.Clean(resolved), nil
 	}
 	if _, err := b.sftp.Lstat(candidate); err == nil {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		resolved, err := b.sftp.RealPath(candidate)
 		if err != nil {
 			return "", err
@@ -337,6 +383,9 @@ func (b *SSHBackend) resolveLocked(name string, forWrite bool) (string, error) {
 	}
 	ancestor := path.Dir(candidate)
 	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		if _, err := b.sftp.Lstat(ancestor); err == nil {
 			resolved, err := b.sftp.RealPath(ancestor)
 			if err != nil {
@@ -382,13 +431,17 @@ func remotePathWithin(root, target string) bool {
 }
 
 func (b *SSHBackend) ReadFile(ctx context.Context, name string) ([]byte, error) {
-	b.sftpMu.Lock()
-	defer b.sftpMu.Unlock()
-	if err := ctx.Err(); err != nil {
+	return withSFTP(ctx, b, func() ([]byte, error) {
+		return b.readFileLocked(ctx, name)
+	})
+}
+
+func (b *SSHBackend) readFileLocked(ctx context.Context, name string) ([]byte, error) {
+	resolved, err := b.resolveLocked(ctx, name, false)
+	if err != nil {
 		return nil, err
 	}
-	resolved, err := b.resolveLocked(name, false)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	info, err := b.sftp.Stat(resolved)
@@ -401,12 +454,15 @@ func (b *SSHBackend) ReadFile(ctx context.Context, name string) ([]byte, error) 
 	if info.Size() > sshMaxReadFileBytes {
 		return nil, fmt.Errorf("remote file exceeds %d-byte read limit", sshMaxReadFileBytes)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	f, err := b.sftp.Open(resolved)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, sshMaxReadFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(sftpReader{ctx, f}, sshMaxReadFileBytes+1))
 	if err != nil {
 		return nil, err
 	}
@@ -416,14 +472,39 @@ func (b *SSHBackend) ReadFile(ctx context.Context, name string) ([]byte, error) 
 	return data, nil
 }
 
+// Check for cancellation between chunks of a read or temporary upload.
+type sftpReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r sftpReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
 func (b *SSHBackend) WriteFile(ctx context.Context, name string, data []byte) error {
-	b.sftpMu.Lock()
-	defer b.sftpMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	resolved, err := b.resolveLocked(name, true)
+	// The caller can reuse its slice as soon as cancellation returns.
+	if ctx.Done() != nil {
+		data = bytes.Clone(data)
+	}
+	_, err := withSFTP(ctx, b, func() (struct{}, error) {
+		return struct{}{}, b.writeFileLocked(ctx, name, data)
+	})
+	return err
+}
+
+func (b *SSHBackend) writeFileLocked(ctx context.Context, name string, data []byte) error {
+	resolved, err := b.resolveLocked(ctx, name, true)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := b.sftp.MkdirAll(path.Dir(resolved)); err != nil {
@@ -431,13 +512,18 @@ func (b *SSHBackend) WriteFile(ctx context.Context, name string, data []byte) er
 	}
 	// Re-confine after directory creation to catch a symlink introduced in an
 	// ancestor before opening the temporary file.
-	resolved, err = b.resolveLocked(name, true)
+	resolved, err = b.resolveLocked(ctx, name, true)
 	if err != nil {
 		return err
 	}
 	mode := os.FileMode(0o644)
 	if info, statErr := b.sftp.Stat(resolved); statErr == nil {
 		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(statErr) {
+		return fmt.Errorf("inspect remote destination: %w", statErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	tmp := path.Join(path.Dir(resolved), fmt.Sprintf(".packetcode-write-%d.tmp", time.Now().UnixNano()))
 	f, err := b.sftp.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
@@ -448,11 +534,15 @@ func (b *SSHBackend) WriteFile(ctx context.Context, name string, data []byte) er
 		_ = f.Close()
 		_ = b.sftp.Remove(tmp)
 	}
+	if err := ctx.Err(); err != nil {
+		cleanup()
+		return err
+	}
 	if err := f.Chmod(mode); err != nil {
 		cleanup()
 		return fmt.Errorf("chmod remote temp: %w", err)
 	}
-	if _, err := f.Write(data); err != nil {
+	if _, err := io.Copy(f, sftpReader{ctx, bytes.NewReader(data)}); err != nil {
 		cleanup()
 		return fmt.Errorf("write remote temp: %w", err)
 	}
@@ -460,7 +550,17 @@ func (b *SSHBackend) WriteFile(ctx context.Context, name string, data []byte) er
 		_ = b.sftp.Remove(tmp)
 		return fmt.Errorf("close remote temp: %w", err)
 	}
+	// Never issue a new rename after observing cancellation. A rename
+	// already sent to the peer cannot be recalled.
+	if err := ctx.Err(); err != nil {
+		_ = b.sftp.Remove(tmp)
+		return err
+	}
 	if err := b.sftp.PosixRename(tmp, resolved); err != nil {
+		if cancelErr := ctx.Err(); cancelErr != nil {
+			_ = b.sftp.Remove(tmp)
+			return cancelErr
+		}
 		if fallbackErr := b.sftp.Rename(tmp, resolved); fallbackErr != nil {
 			_ = b.sftp.Remove(tmp)
 			return fmt.Errorf("rename remote temp: %w (fallback: %v)", err, fallbackErr)
@@ -470,13 +570,17 @@ func (b *SSHBackend) WriteFile(ctx context.Context, name string, data []byte) er
 }
 
 func (b *SSHBackend) ReadDir(ctx context.Context, name string) ([]FileEntry, error) {
-	b.sftpMu.Lock()
-	defer b.sftpMu.Unlock()
-	if err := ctx.Err(); err != nil {
+	return withSFTP(ctx, b, func() ([]FileEntry, error) {
+		return b.readDirLocked(ctx, name)
+	})
+}
+
+func (b *SSHBackend) readDirLocked(ctx context.Context, name string) ([]FileEntry, error) {
+	resolved, err := b.resolveLocked(ctx, name, false)
+	if err != nil {
 		return nil, err
 	}
-	resolved, err := b.resolveLocked(name, false)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	info, err := b.sftp.Stat(resolved)
@@ -486,8 +590,17 @@ func (b *SSHBackend) ReadDir(ctx context.Context, name string) ([]FileEntry, err
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", name)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// ReadDirContext can discard a late OPENDIR reply before acquiring
+	// the handle to close it. Let withSFTP cancel the caller and keep
+	// draining this request until the handle has been closed.
 	entries, err := b.sftp.ReadDir(resolved)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	out := make([]FileEntry, 0, len(entries))
@@ -497,35 +610,38 @@ func (b *SSHBackend) ReadDir(ctx context.Context, name string) ([]FileEntry, err
 	return out, nil
 }
 
-func (b *SSHBackend) Execute(ctx context.Context, command, cwd string, output io.Writer) (ExecResult, error) {
-	if err := ctx.Err(); err != nil {
-		return ExecResult{ExitCode: -1}, nil
-	}
-
-	// Resolve and inspect cwd through the shared SFTP channel, then release
-	// it before opening the command channel. This keeps SFTP operations
-	// serialized without making a long-running command a global backend lock.
-	b.sftpMu.Lock()
+func (b *SSHBackend) cwdLocked(ctx context.Context, cwd string) (string, error) {
 	resolved := b.root
 	var err error
 	if strings.TrimSpace(cwd) != "" && cwd != "." {
-		resolved, err = b.resolveLocked(cwd, false)
+		resolved, err = b.resolveLocked(ctx, cwd, false)
 		if err != nil {
-			b.sftpMu.Unlock()
-			return ExecResult{}, err
+			return "", err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	info, err := b.sftp.Stat(resolved)
-	if err != nil || !info.IsDir() {
-		b.sftpMu.Unlock()
-		if err != nil {
-			return ExecResult{}, err
-		}
-		return ExecResult{}, fmt.Errorf("remote cwd %s is not a directory", cwd)
+	if err != nil {
+		return "", err
 	}
-	b.sftpMu.Unlock()
+	if !info.IsDir() {
+		return "", fmt.Errorf("remote cwd %s is not a directory", cwd)
+	}
+	return resolved, nil
+}
+
+func (b *SSHBackend) Execute(ctx context.Context, command, cwd string, output io.Writer) (ExecResult, error) {
+	// Release the SFTP slot before opening an independent command channel.
+	resolved, err := withSFTP(ctx, b, func() (string, error) {
+		return b.cwdLocked(ctx, cwd)
+	})
 	if err := ctx.Err(); err != nil {
 		return ExecResult{ExitCode: -1}, nil
+	}
+	if err != nil {
+		return ExecResult{}, err
 	}
 
 	session, err := b.client.NewSession()
@@ -537,6 +653,11 @@ func (b *SSHBackend) Execute(ctx context.Context, command, cwd string, output io
 	session.Stdout = locked
 	session.Stderr = locked
 	remoteCommand := "cd -- " + shellQuote(resolved) + " && " + command
+	// NewSession waits on the peer. A canceled caller must not start a
+	// command when a delayed channel-open reply finally arrives.
+	if err := ctx.Err(); err != nil {
+		return ExecResult{ExitCode: -1}, nil
+	}
 	if err := session.Start(remoteCommand); err != nil {
 		return ExecResult{}, fmt.Errorf("start remote command: %w", err)
 	}

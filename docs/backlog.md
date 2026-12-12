@@ -15,14 +15,29 @@ and packetcode competes with it, so those documents are written as clean-room
 specifications: implement from them with the upstream source closed, and never
 copy its code or prompt text.
 
+## Priorities and acceptance criteria
+
+No open GitHub issues or PRs were found at the start of the 0.7 review on
+2026-12-12. Track the work here. P0 blocks publication, P1 is next, P2 is
+planned and P3 awaits a design decision or external dependency. The sections
+below retain implementation evidence, decisions and scope limits.
+
+| Area | Priority and status | Completion criteria and dependencies |
+| --- | --- | --- |
+| Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
+| Security and reliability | P1 · partial | Test sensitive output from hooks, status lines, job artifacts and provider streams with synthetic credentials. Cover alternate encodings on success and error paths. Exact matches alone cannot cover arbitrary transformations. |
+| Bugs | P1 · reproducible under load | Stabilize job and workflow lifecycle tests under CPU contention and slow file syncs. Reproduce with disk-backed temporary storage, preserve deadlines and capture timing. |
+| Remote workspaces | P1 · partial | Verify cancellation and late replies against a controlled SSH host, including disconnect during rename. Bound stalled SSH session setup without closing unrelated sessions. This needs a transport isolation test before changing connection ownership. |
+| Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
+| Performance | P2 · planned | Measure occupied context without storing prompt text. Confirm token counts against supported provider fixtures. |
+| Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
+| Features | P2 · planned | Cover queue edits, worktree cleanup and workflow pipelines with explicit confirmation and recovery tests. |
+| Testing and docs | P2 · planned | Exercise first-run through session resume and refresh the manual from those verified interactions. Use disposable accounts or offline fixtures. |
+| Technical debt | P2 · planned | Compare both filesystem confinement implementations on symlinks and non-regular files before consolidating. Upgrade Go after compatible lint tooling is available. |
+| Future integrations | P3 · deferred | Resolve protocol ownership and trust boundaries before remote MCP, a session daemon or durable handoff. Follow the linked contracts and cross-project dependencies below. |
+
 ## v1 Release Readiness
 
-- Choose a static host for future [website](website.md) updates. The current
-  Pages site will stay at its last deployment.
-- Make SFTP I/O cancellation-aware. Local and SSH whole-file reads now reject
-  non-regular files and enforce a 16 MiB cap. A stalled SFTP operation can still
-  outlive cancellation; reproduce that case before changing shared-connection
-  teardown. Preserve backend parity and account for other active calls.
 - Make `internal/jobs` survive CPU pressure. The package runs in ~3.4s idle
   and took 88s with `TestManager_ReadOnlyJobWithoutVerifyRootCannotSeeWorktree`
   failing outright when three `golangci-lint` passes ran alongside it. It
@@ -77,7 +92,9 @@ copy its code or prompt text.
 
 ## TUI and Interaction Parity
 
-- Add transcript search/filter and a compact jump-to-latest affordance.
+- Evaluate matching across wrapped lines in transcript search. Current
+  results are per visible line. Keep the displayed position stable during
+  resize and streaming updates before widening the matching scope.
 - Add queue reorder/edit controls; list, drop, and clear already ship.
 - Improve visibility when cancellation is draining a provider or child process that has not exited yet.
 - Add golden coverage for very tall approval/tool blocks.
@@ -436,9 +453,9 @@ review-gate, and Flight surfaces to show them in. See
 ## Security and Trust
 
 - Define shared policy axes for filesystem, shell, network, MCP, browser, desktop, secrets, and remote computers.
-- Add redaction tests for provider errors, hooks, statuslines, job artifacts,
-  and future control evidence. MCP log and future remote-output redaction are
-  covered by the PCH5 suite.
+- Extend redaction tests to provider stream events, hooks, statuslines, job
+  artifacts and future control evidence. Ordinary HTTP error responses now
+  have fixture tests. MCP logs and remote output have PCH5 coverage.
 - Add audit events for live permission-mode changes and remembered approvals.
 - Keep Bypass Permissions explicit, visible, outside the normal Shift+Tab cycle, and subordinate to deny rules.
 - Treat remote/browser/desktop content as untrusted evidence rather than instructions.

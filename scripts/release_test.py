@@ -71,6 +71,33 @@ class ReleaseTests(unittest.TestCase):
         checksums.write_bytes(release.manifest(self.root, release.ARCHIVES + ["build.json"]).encode())
         subprocess.run(["ssh-keygen", "-Y", "sign", "-f", key, "-n", "packetcode-" + self.tag, checksums], check=True)
 
+    def test_download_verifies_partial_archives_and_metadata(self):
+        self.sign_example()
+        for name in release.ARCHIVES[1:]:
+            (self.root / name).unlink()
+        release.verify_download(self.root, self.tag)
+        metadata = self.root / "build.json"
+        metadata.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch for build.json"):
+            release.verify_download(self.root, self.tag)
+        metadata.unlink()
+        release.verify_download(self.root, self.tag)
+        archive = self.root / release.ARCHIVES[0]
+        archive.write_bytes(b"modified")
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch for packetcode"):
+            release.verify_download(self.root, self.tag)
+        archive.unlink()
+        with self.assertRaisesRegex(ValueError, "Download a release archive"):
+            release.verify_download(self.root, self.tag)
+
+    def test_download_rejects_ambiguous_or_unexpected_manifest_names(self):
+        self.sign_example()
+        manifest = (self.root / "checksums.txt").read_bytes()
+        for invalid in (manifest + manifest, manifest.replace(b"build.json", b"../outside"),
+                        manifest.replace(b"  build.json", b"*build.json")):
+            with patch.object(release, "verify_signature", return_value=invalid), self.assertRaises(ValueError):
+                release.verify_download(self.root, self.tag)
+
     def test_signature_binds_version_commit_and_every_asset(self):
         self.sign_example()
         release.verify_build(self.root, self.tag, self.head)

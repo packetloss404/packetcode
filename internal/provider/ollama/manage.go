@@ -75,9 +75,9 @@ func (p *Provider) PullModel(ctx context.Context, model string) (<-chan PullProg
 		return nil, fmt.Errorf("pull %s: %w", model, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
+		message := provider.HTTPErrorMessage(resp)
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("pull %s: status %d: %s", model, resp.StatusCode, extractOllamaError(body))
+		return nil, fmt.Errorf("pull %s: status %d: %s", model, resp.StatusCode, message)
 	}
 
 	ch := make(chan PullProgress, 8)
@@ -150,8 +150,8 @@ func (p *Provider) LoadedModels(ctx context.Context) ([]LoadedModel, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return nil, fmt.Errorf("ollama ps: status %d: %s", resp.StatusCode, extractOllamaError(body))
+		message := provider.HTTPErrorMessage(resp)
+		return nil, fmt.Errorf("ollama ps: status %d: %s", resp.StatusCode, message)
 	}
 	var parsed psResponse
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
@@ -189,21 +189,9 @@ func (p *Provider) Warmup(ctx context.Context, model string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return fmt.Errorf("warm up %s: status %d: %s", model, resp.StatusCode, extractOllamaError(body))
+		message := provider.HTTPErrorMessage(resp)
+		return fmt.Errorf("warm up %s: status %d: %s", model, resp.StatusCode, message)
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
-}
-
-// extractOllamaError pulls the message out of Ollama's {"error":"..."} body,
-// falling back to the trimmed raw body.
-func extractOllamaError(body []byte) string {
-	var wrapper struct {
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(body, &wrapper); err == nil && wrapper.Error != "" {
-		return wrapper.Error
-	}
-	return string(bytes.TrimSpace(body))
 }

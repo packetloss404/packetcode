@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gitAvailable reports whether `git` is on PATH; git-backed tests skip
@@ -54,7 +56,9 @@ func TestListProjectFiles_GitRepo(t *testing.T) {
 		t.Fatalf("git add: %v", err)
 	}
 
-	got := listProjectFiles(dir)
+	// Exercise success and deadline expiry independently. Process startup
+	// on a busy host cannot tell us whether Git applied the ignore rules.
+	got := listWithGitDeadline(t.Context(), dir)
 
 	if !contains(got, "tracked.go") {
 		t.Errorf("expected tracked.go in %v", got)
@@ -72,6 +76,35 @@ func TestListProjectFiles_GitRepo(t *testing.T) {
 		if p == ".git" || strings.HasPrefix(p, ".git/") {
 			t.Errorf(".git internals should never appear, got %q", p)
 		}
+	}
+	expired, cancel := context.WithTimeout(t.Context(), -time.Second)
+	defer cancel()
+	if got := listWithGitDeadline(expired, dir); len(got) != 0 {
+		t.Errorf("expired Git deadline exposed an unfiltered file list: %v", got)
+	}
+}
+
+func TestListProjectFiles_GitFailureKeepsIgnoredFilesOut(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, marker := range []string{".git", ".git/HEAD"} {
+		t.Run(marker, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, marker), "worktree marker\n")
+			writeFile(t, filepath.Join(dir, ".gitignore"), "ignored.log\n")
+			writeFile(t, filepath.Join(dir, "sub", "ignored.log"), "private\n")
+			for _, root := range []string{dir, filepath.Join(dir, "sub")} {
+				if got := ListProjectFiles(root); len(got) != 0 {
+					t.Errorf("unfiltered worktree suggestions when Git failed: %v", got)
+				}
+			}
+		})
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "main.go"), "package main\n")
+	writeFile(t, filepath.Join(dir, "nested", ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeFile(t, filepath.Join(dir, "nested", "ignored.log"), "private\n")
+	if got := ListProjectFiles(dir); len(got) != 1 || got[0] != "main.go" {
+		t.Errorf("expected the ordinary file only, skipping the nested worktree: %v", got)
 	}
 }
 
