@@ -105,8 +105,8 @@ func (c *Client) ListModels(ctx context.Context) ([]provider.Model, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body := provider.ReadErrorBody(resp.Body)
-		return nil, fmt.Errorf("list models: status %d: %s", resp.StatusCode, extractAPIErrorMessage(body))
+		message := provider.HTTPErrorMessage(resp)
+		return nil, fmt.Errorf("list models: status %d: %s", resp.StatusCode, message)
 	}
 
 	var parsed modelsResponse
@@ -145,8 +145,8 @@ func (c *Client) ValidateKey(ctx context.Context, apiKey string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return fmt.Errorf("validate key: status %d: %s", resp.StatusCode, extractAPIErrorMessage(body))
+		message := provider.HTTPErrorMessage(resp)
+		return fmt.Errorf("validate key: status %d: %s", resp.StatusCode, message)
 	}
 	return nil
 }
@@ -329,11 +329,11 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 		return nil, fmt.Errorf("request: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
-		errBody := provider.ReadErrorBody(resp.Body)
+		message := provider.HTTPErrorMessage(resp)
 		_ = resp.Body.Close()
 		guard.Stop()
 		return nil, fmt.Errorf("status %d: %s",
-			resp.StatusCode, extractAPIErrorMessage(errBody))
+			resp.StatusCode, message)
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
@@ -364,23 +364,6 @@ func marshalChatRequest(body chatRequestBody, extra map[string]any) ([]byte, err
 		object[key] = value
 	}
 	return json.Marshal(object)
-}
-
-// extractAPIErrorMessage pulls the human-readable message out of a JSON
-// error body if it has the canonical {error:{message:...}} shape (OpenAI,
-// MiniMax, OpenRouter all do). Falls back to the raw trimmed body so
-// non-JSON responses still render something useful.
-func extractAPIErrorMessage(body []byte) string {
-	trimmed := strings.TrimSpace(string(body))
-	var wrapper struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(body, &wrapper); err == nil && wrapper.Error.Message != "" {
-		return wrapper.Error.Message
-	}
-	return trimmed
 }
 
 func (c *Client) applyHeaders(req *http.Request, json bool) {

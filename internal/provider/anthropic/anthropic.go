@@ -68,8 +68,8 @@ func (p *Provider) ValidateKey(ctx context.Context, apiKey string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return fmt.Errorf("validate key: status %d: %s", resp.StatusCode, extractErrorMessage(body))
+		message := provider.HTTPErrorMessage(resp)
+		return fmt.Errorf("validate key: status %d: %s", resp.StatusCode, message)
 	}
 	return nil
 }
@@ -98,8 +98,8 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return nil, fmt.Errorf("list models: status %d: %s", resp.StatusCode, extractErrorMessage(body))
+		message := provider.HTTPErrorMessage(resp)
+		return nil, fmt.Errorf("list models: status %d: %s", resp.StatusCode, message)
 	}
 
 	var parsed modelsResponse
@@ -167,10 +167,10 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 		return nil, fmt.Errorf("request: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
+		message := provider.HTTPErrorMessage(resp)
 		_ = resp.Body.Close()
 		guard.Stop()
-		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, extractErrorMessage(body))
+		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, message)
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
@@ -233,19 +233,6 @@ func prioritizeDefaultModel(models []provider.Model) []provider.Model {
 		return out
 	}
 	return models
-}
-
-func extractErrorMessage(body []byte) string {
-	trimmed := strings.TrimSpace(string(body))
-	var wrapper struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(body, &wrapper); err == nil && wrapper.Error.Message != "" {
-		return wrapper.Error.Message
-	}
-	return trimmed
 }
 
 type wireRequest struct {

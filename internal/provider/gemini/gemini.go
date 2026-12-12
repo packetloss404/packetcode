@@ -76,8 +76,8 @@ func (p *Provider) ValidateKey(ctx context.Context, apiKey string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return fmt.Errorf("validate key: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		message := provider.HTTPErrorMessage(resp)
+		return fmt.Errorf("validate key: status %d: %s", resp.StatusCode, message)
 	}
 	return nil
 }
@@ -154,8 +154,8 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		body := provider.ReadErrorBody(resp.Body)
-		return nil, fmt.Errorf("list models: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		message := provider.HTTPErrorMessage(resp)
+		return nil, fmt.Errorf("list models: status %d: %s", resp.StatusCode, message)
 	}
 
 	var parsed modelsResponse
@@ -197,23 +197,6 @@ func supportsGenerate(methods []string) bool {
 
 func stripModelsPrefix(name string) string {
 	return strings.TrimPrefix(name, "models/")
-}
-
-// extractGeminiErrorMessage unwraps the {error:{message:...}} envelope
-// Google returns on non-2xx responses so the UI shows a one-line reason
-// instead of the raw JSON blob. Falls back to the trimmed raw bytes on
-// parse failure.
-func extractGeminiErrorMessage(body []byte) string {
-	trimmed := strings.TrimSpace(string(body))
-	var wrapper struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(body, &wrapper); err == nil && wrapper.Error.Message != "" {
-		return wrapper.Error.Message
-	}
-	return trimmed
 }
 
 func (p *Provider) Pricing(modelID string) (float64, float64) {
@@ -442,10 +425,10 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 		return nil, fmt.Errorf("request: %w", redactAPIKey(err, p.apiKey))
 	}
 	if resp.StatusCode/100 != 2 {
-		errBody := provider.ReadErrorBody(resp.Body)
+		message := provider.HTTPErrorMessage(resp)
 		_ = resp.Body.Close()
 		guard.Stop()
-		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, extractGeminiErrorMessage(errBody))
+		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, message)
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
