@@ -17,6 +17,11 @@ stores the finished archives. Nothing runs on push or tag creation.
 
 ### One-time signing setup
 
+Both installers already pin the Ed25519 key used for v0.6.4. Its fingerprint
+is `SHA256:FKdVNbsgpwbn4DWKWv2YLVIqbeU2HTUJJLPWMDDV0ls`. For subsequent
+releases, use the same key and [start with the checks](#1-run-the-checks).
+The setup below is for a new project with empty pins.
+
 The release maintainer keeps a dedicated passphrase-protected Ed25519 key
 outside the repository. On Linux, create it once if you do not have one.
 Keep an encrypted backup of the private key and share the public fingerprint.
@@ -83,7 +88,7 @@ Choose an unused stable version newer than all published versions. From
 the checked Linux checkout, with your Git author identity configured, run
 
 ```bash
-tag=v0.6.4  # example only
+tag=v0.6.5  # example only
 python3 scripts/release.py prepare "$tag" --key "$HOME/.ssh/packetcode-release"
 ```
 

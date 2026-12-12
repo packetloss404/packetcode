@@ -11,9 +11,11 @@ starts a repository workflow. The [publication gate](testing.md#publication-gate
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
 
-Users of v0.6.3 need a new release to receive the default-model change.
-Until then they can select an available model explicitly, for example
-`packetcode --provider codex --model gpt-6.3-astra`.
+[v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)
+is the first locally signed release. Commit `8bd0223` passed native checks
+on macOS, Windows and Linux. Users upgrading from v0.6.3 should use the
+[current installers](../README.md#install). Anyone who saved the retiring
+model can choose its replacement with `/model`.
 
 **Codex model retirement.** The Codex backend now hides `gpt-5.6-sol` and
 retires it on 2026-12-23. It was packetcode's default Codex model. On `main`:
@@ -475,23 +477,21 @@ For documentation changes, check:
 The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
 steps are:
 
-1. Pin the release public key and cut a local release so v0.6.3 users get
-   the new Codex default before `gpt-5.6-sol` retires on 2026-12-23.
-2. Reproduce the SFTP cancellation risk from the September 8 review. Keep the
+1. Reproduce the SFTP cancellation risk from the September 8 review. Keep the
    fix bounded and preserve backend parity.
-3. Add broader end-to-end smoke coverage for first-run setup, provider
+2. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
    command already has contract tests and native help smoke coverage.
-4. Return to the Bubble Tea v2 migration for enhanced key reporting and
+3. Return to the Bubble Tea v2 migration for enhanced key reporting and
    synchronized output against the committed golden/protocol contract; add tall
    approval/tool fixtures and a native ConPTY evidence lane alongside it.
-5. Continue other v1 readiness work: provider catalogue freshness, opt-in live
+4. Continue other v1 readiness work: provider catalogue freshness, opt-in live
    contract tests, and raising `execute_command`'s own output cap now that
    oversized tool output spills to `internal/toolout`.
-6. If Streamable HTTP MCP is selected, implement it only against
+5. If Streamable HTTP MCP is selected, implement it only against
    `packetcode-mcp-http-trust-v1`; independently, add workflow pipeline stages,
    safe worktree apply/cleanup assistance, and transcript search/jump-to-latest.
-7. Continue the PacketADE/BridgeCode ledger from
+6. Continue the PacketADE/BridgeCode ledger from
    [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)
    and
    [docs/bridgecode-plus-hardening-loop-2026-07-27.md](bridgecode-plus-hardening-loop-2026-07-27.md).

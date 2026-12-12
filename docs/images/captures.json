@@ -1,11 +1,11 @@
 {
-  "captured_on": "2026-11-03",
+  "captured_on": "2026-12-12",
   "application": "PacketCode",
-  "version": "0.6.3",
-  "commit": "58065b5cc04c0fd69250b9d168e1e572acf5289f",
+  "version": "0.6.4",
+  "commit": "8bd02234ace07b165ca857948cffb3d6e50a3e84",
   "platform": "linux-amd64",
-  "release_archive_sha256": "a0404e467e928ad703a01428e5b631c46a519ad75a785f880b6824108e6b1883",
-  "executable_sha256": "978d969351a1b35575f8b8bec7366bd51b54ca31b18f9e196f501877182ad746",
+  "release_archive_sha256": "51e940114a318ba9365d133763096e27fdddb5c05a649f7b7f65b44bc1c49653",
+  "executable_sha256": "c0d201a0b213e56ba3682f1ed143e8791de3a68b7f9e78ecc1343fd1f0813ef2",
   "provider": "local-demo",
   "model": "demo-code",
   "response_source": "scripted loopback-only demo provider",
@@ -16,70 +16,70 @@
     "rows": 38
   },
   "uses_tui_fixture": false,
-  "recipe_sha256": "717d34bdb2a8c7064ca227812ffe308653e69dea18b6b5c6c94f2855c7739592",
+  "recipe_sha256": "a81c30326bef8b45d43943f17ceada9a94618fd3fba52ae0c56e87d3e20821be",
   "screenshots": [
     {
       "file": "packetcode-chat.jpg",
-      "image_sha256": "c27e61e1bb0f100f0918bd6e96e2e56b9645ccf89f9f73f9be54cc41907ca232",
-      "ansi_sha256": "05fe5c5a3d9c95dc03aaab6325bf267f07e88e6d9b7fd6ff744f65a3b432299a",
+      "image_sha256": "8565bd3d396738f94de55dd898e4b4b45ca7dba584c37f2351c69211fd0b2ed6",
+      "ansi_sha256": "fef05df9004326ea6673dff473e633fdeca168075ab5fc6da4c3a8933ccd1834",
       "viewport": {
         "width": 1280,
         "height": 720
       },
       "cropped": false,
       "preview_bounds": {
-        "x": 228,
-        "y": 60,
-        "width": 823,
-        "height": 474
+        "x": 295,
+        "y": 28,
+        "width": 690,
+        "height": 524
       }
     },
     {
       "file": "packetcode-approval.jpg",
-      "image_sha256": "631bf7064b086cf0e2849398a388438f03c917cda60efbe71f4d9a870a87f13e",
-      "ansi_sha256": "cb798c67e0dca80cb806a8a4fc9d4475aa17ff99d20486f94955e1504373a562",
+      "image_sha256": "19d65742ea83ae47dc33587686906f4cdf5032b81b1406751cc0e9cc204408e6",
+      "ansi_sha256": "20ac18e1c4866e518695055e2b50e7e544c1898a80f064257ce41f8c638e391c",
       "viewport": {
         "width": 1280,
         "height": 720
       },
       "cropped": false,
       "preview_bounds": {
-        "x": 228,
-        "y": 150,
-        "width": 823,
-        "height": 564
+        "x": 295,
+        "y": 128,
+        "width": 690,
+        "height": 592
       }
     },
     {
       "file": "packetcode-agents.jpg",
-      "image_sha256": "4354433cf9f8538bb6ee7ccff14bdc306dc05418d26604a63679adf5471abe89",
-      "ansi_sha256": "30006ed0c9b4d9f9d3a9ebf3f10b571faed138b50c0a75454c984febd8993cf0",
+      "image_sha256": "b4c4a84e9468355fd97e777d1cb851258ea8490e6f58b2ba2a96abe893b5d72c",
+      "ansi_sha256": "40686620a9ea9a1a77a9238cf04974fc77699d0f13f5ca807df6ea0f7cd9ae14",
       "viewport": {
         "width": 1280,
         "height": 720
       },
       "cropped": false,
       "preview_bounds": {
-        "x": 228,
-        "y": 186,
-        "width": 823,
-        "height": 528
+        "x": 295,
+        "y": 168,
+        "width": 690,
+        "height": 552
       }
     },
     {
       "file": "packetcode-models.jpg",
-      "image_sha256": "514f900853879d1f714e74560bcf38d2d5e77d244bdd5d74f6655d5cd5487bbc",
-      "ansi_sha256": "aca6fd5e865a0565eb3e71b7b045fef393c4a08af4efdb567f8fcf045fb0985a",
+      "image_sha256": "8ec505c5b4d21cc90a814afba9ba9d202b34021649d1f8a6d49a677a9fa47d6e",
+      "ansi_sha256": "e3c30b5c00b573ae588f30dc03494b95104cf3899c19b28124b50042bd1b6254",
       "viewport": {
         "width": 1280,
         "height": 720
       },
       "cropped": false,
       "preview_bounds": {
-        "x": 228,
-        "y": 276,
-        "width": 823,
-        "height": 348
+        "x": 295,
+        "y": 268,
+        "width": 690,
+        "height": 384
       }
     }
   ]

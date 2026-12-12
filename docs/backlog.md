@@ -17,10 +17,6 @@ copy its code or prompt text.
 
 ## v1 Release Readiness
 
-- Pin the maintainer's release public key in both installers and complete
-  the [first local release](releases.md) before `gpt-5.6-sol` retires on
-  2026-12-23. Collect native results for the release commit on all three
-  platforms. The default-model change has yet to reach v0.6.3 users.
 - Choose a static host for future [website](website.md) updates. The current
   Pages site will stay at its last deployment.
 - Make SFTP I/O cancellation-aware. Local and SSH whole-file reads now reject
