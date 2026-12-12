@@ -61,7 +61,7 @@
           <a href="#permissions"><span aria-hidden="true">04</span> Set your permissions</a>
           <a href="#agents"><span aria-hidden="true">05</span> Work with agents</a>
           <a href="#automation"><span aria-hidden="true">06</span> Automate a task</a>
-          <a href="#troubleshooting"><span aria-hidden="true">07</span> Find your footing</a>
+          <a href="#troubleshooting"><span aria-hidden="true">07</span> Troubleshoot</a>
           <a href="#next-steps"><span aria-hidden="true">08</span> Keep exploring</a>
         </nav>
         <a class="guide-manual-link" href="../docs/packetcode-manual.html">Read the full manual <span aria-hidden="true">↗</span></a>
@@ -71,6 +71,7 @@
         <section class="guide-section" id="install" aria-labelledby="install-heading">
           <p class="guide-kicker">01 / Install</p>
           <h2 id="install-heading">Start with one binary.</h2>
+          <p>Install OpenSSH with <code>ssh-keygen -Y</code> support to verify the signed checksums. On Windows, enable the OpenSSH Client optional feature. To upgrade, rerun the installer below and check <code>packetcode --version</code>.</p>
           <p>PacketCode has prebuilt executables for Apple silicon and Intel Macs, x86-64 and ARM64 Linux, and x86-64 and ARM64 Windows. You don’t need Go to run a release download.</p>
 
           <h3>macOS &amp; Linux</h3>
@@ -104,7 +105,7 @@ export PATH="$HOME/.local/bin:$PATH"</code></pre>
           </div>
           <div class="guide-note">
             <strong>Download it your way.</strong>
-            <p>All six native archives are on <a href="https://github.com/packetloss404/packetcode/releases/latest">GitHub Releases</a>. For releases after v0.6.3 both installers require OpenSSH with <code>ssh-keygen -Y</code> support. For version pinning, manual checksum verification, and release signatures, see the <a href="https://github.com/packetloss404/packetcode/blob/main/docs/releases.md">release guide</a>. Go is only needed for <a href="https://github.com/packetloss404/packetcode#build-from-source">building from source</a>.</p>
+            <p>All six native archives are on <a href="https://github.com/packetloss404/packetcode/releases/latest">GitHub Releases</a>. For version pinning, manual checksum verification and release signatures, see the <a href="https://github.com/packetloss404/packetcode/blob/main/docs/releases.md">release guide</a>. Go is only needed for <a href="https://github.com/packetloss404/packetcode#build-from-source">building from source</a>.</p>
           </div>
         </section>
 
@@ -112,6 +113,7 @@ export PATH="$HOME/.local/bin:$PATH"</code></pre>
           <p class="guide-kicker">02 / Connect</p>
           <h2 id="providers-heading">Bring the model you use.</h2>
           <p>On first launch, choose a provider, enter an API key when required, and select a model. PacketCode saves your choices in <code>~/.packetcode/config.toml</code>. You can change providers later with <kbd>Ctrl</kbd> + <kbd>P</kbd> or <code>/provider</code>.</p>
+          <p>If you previously saved the Codex model <code>gpt-5.6-sol</code>, use <code>/model</code> with Codex active to choose an available replacement before December 23, 2026. The current default is <code>gpt-6.3-astra</code>.</p>
 
           <h3>Use your Codex ChatGPT login</h3>
           <p>For a Codex-enabled ChatGPT plan, sign in through the official Codex CLI first. Choose <strong>Sign in with ChatGPT</strong>; PacketCode reuses that credential store.</p>
@@ -198,7 +200,7 @@ packetcode</code></pre>
         <section class="guide-section" id="agents" aria-labelledby="agents-heading">
           <p class="guide-kicker">05 / Background agents</p>
           <h2 id="agents-heading">Give a focused task its own space.</h2>
-          <p>Background agents get their own session, model selection, context, and result history. Start with a read-only review, then inspect it in Agent View:</p>
+          <p>Background agents get their own session, model selection, context and result history. Start a read-only review, then inspect it in Agent View.</p>
           <div class="code-block guide-code">
             <div class="code-header"><span>Inside PacketCode · delegate a review</span><button class="copy-button" type="button" data-copy-target="guide-read-agent" aria-label="Copy read-only background agent commands">Copy <span aria-hidden="true">⧉</span></button></div>
             <pre><code id="guide-read-agent">/spawn audit the current diff for correctness and test gaps
@@ -209,6 +211,7 @@ packetcode</code></pre>
             <div class="code-header"><span>Inside PacketCode · delegate an edit</span><button class="copy-button" type="button" data-copy-target="guide-write-agent" aria-label="Copy write-capable background agent command">Copy <span aria-hidden="true">⧉</span></button></div>
             <pre><code id="guide-write-agent">/spawn --write fix the focused tests</code></pre>
           </div>
+          <p>Open a job transcript with <code>/agents &lt;id&gt;</code>. Press <kbd>/</kbd> to search, type a phrase and press <kbd>Enter</kbd> to keep the results. Use <kbd>n</kbd> and <kbd>N</kbd> for the next and previous matches. Press <kbd>Esc</kbd> to clear the search. Press <kbd>G</kbd> or <kbd>End</kbd> to follow the latest activity again.</p>
           <p>Write-capable agents use separate Git worktrees based on the current commit. Uncommitted foreground changes are not copied into them, and completed work is preserved for you to inspect. PacketCode does not merge it automatically.</p>
           <p>Completed results enter the foreground conversation when you explicitly inject or collect them. See the <a href="https://github.com/packetloss404/packetcode/blob/main/docs/feature-background-agents.md">background-agent guide</a> for result handling, budgets, and recovery.</p>
         </section>

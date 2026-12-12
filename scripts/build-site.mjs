@@ -1,6 +1,6 @@
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -8,29 +8,66 @@ const output = join(root, 'dist', 'site');
 const prefix = '/packetcode/';
 const argumentsSet = new Set(process.argv.slice(2));
 
-async function copyDirectory(source, destination) {
-  await mkdir(destination, { recursive: true });
-  for (const entry of await readdir(source, { withFileTypes: true })) {
-    if (entry.name === '.DS_Store') continue;
-    const input = join(source, entry.name);
-    const target = join(destination, entry.name);
-    if (entry.isSymbolicLink()) throw new Error(`Static site contains a symbolic link: ${input}`);
-    if (entry.isDirectory()) await copyDirectory(input, target);
-    else if (entry.isFile()) await copyFile(input, target);
+// Keep the publication boundary explicit. Local files and maintainer notes
+// beside the manual must never get copied just because they share a folder.
+const siteFiles = [
+  'index.html', 'guide/index.html', '404.html', 'robots.txt', 'sitemap.xml',
+  'assets/favicon.svg', 'assets/site.css', 'assets/site.js',
+  'assets/social-card.png', 'assets/social-card.svg',
+  'assets/fonts/DMSans-LICENSE.txt', 'assets/fonts/DMSans-Variable.ttf',
+  'assets/fonts/InstrumentSerif-LICENSE.txt', 'assets/fonts/InstrumentSerif-Regular.ttf',
+  'assets/fonts/InstrumentSerif-Italic.ttf',
+];
+const references = [
+  'docs/packetcode-manual.html', 'docs/releases.md', 'docs/mcp-http-trust-contract.md',
+  'README.md', 'CHANGELOG.md', 'LICENSE',
+];
+const captures = ['chat', 'approval', 'agents', 'models'];
+
+// The manual links to Markdown that uses paths relative to the full checkout.
+// Retain local references and use the repository for omitted documents/tools.
+function siteMarkdown(source, text) {
+  const repo = 'https://github.com/packetloss404/packetcode/blob/main/';
+  const base = new URL(source, repo);
+  return text.replace(/(\]\(|\b(?:href|src)=["'])([^\s)"']+)/g, (match, start, href) => {
+    if (/^(?:[a-z]+:|#|\/)/i.test(href)) return match;
+    const url = new URL(href, base);
+    const path = url.href.slice(repo.length).split(/[?#]/)[0];
+    if (references.includes(path)) return match;
+    if (captures.some(view => path === `docs/images/packetcode-${view}.jpg`)) {
+      const image = posix.join('assets/screenshots', posix.basename(path));
+      return start + posix.relative(posix.dirname(source), image) + url.search + url.hash;
+    }
+    return start + url.href;
+  });
+}
+
+async function publishFile(source, destination) {
+  let input = root;
+  for (const part of source.split('/')) {
+    input = join(input, part);
+    if ((await lstat(input)).isSymbolicLink()) throw new Error(`Static site contains a symbolic link: ${input}`);
+  }
+  const target = join(output, destination);
+  await mkdir(dirname(target), { recursive: true });
+  if (source.endsWith('.md')) {
+    await writeFile(target, siteMarkdown(source, await readFile(input, 'utf8')));
+  } else {
+    await copyFile(input, target);
   }
 }
 
 async function build() {
   // Delete only this project's generated website, never the release binaries
   // or other artifacts that may already be in dist/.
+  await mkdir(dirname(output), { recursive: true });
+  if ((await lstat(dirname(output))).isSymbolicLink()) throw new Error('Refusing to build through a linked dist directory.');
   await rm(output, { recursive: true, force: true });
-  await copyDirectory(join(root, 'site'), output);
-  await copyDirectory(join(root, 'docs'), join(output, 'docs'));
-  await copyDirectory(join(root, 'docs', 'images'), join(output, 'assets', 'screenshots'));
-  // The offline manual and reference Markdown retain their repository-relative
-  // links. Publish their root document targets beside docs/ as well.
-  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE']) {
-    await copyFile(join(root, file), join(output, file));
+  for (const file of siteFiles) await publishFile(`site/${file}`, file);
+  for (const file of references) await publishFile(file, file);
+  for (const view of captures) {
+    const name = `packetcode-${view}.jpg`;
+    await publishFile(`docs/images/${name}`, `assets/screenshots/${name}`);
   }
   await writeFile(join(output, '.nojekyll'), '');
   await stat(join(output, 'index.html'));
@@ -41,6 +78,7 @@ async function build() {
 const contentTypes = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
+  '.jpg': 'image/jpeg',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/plain; charset=utf-8',

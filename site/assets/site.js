@@ -16,6 +16,11 @@
   navigation?.addEventListener('click', (event) => {
     if (event.target.closest('a')) setMenu(false);
   });
+  // Keep the sticky menu from covering the next keyboard focus target.
+  document.addEventListener('focusin', (event) => {
+    if (toggle?.getAttribute('aria-expanded') === 'true' &&
+        !navigation.contains(event.target) && !toggle.contains(event.target)) setMenu(false);
+  });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && toggle?.getAttribute('aria-expanded') === 'true') {
       setMenu(false);
@@ -152,10 +157,12 @@
     input.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
     document.body.append(input);
     input.select();
-    const copied = document.execCommand('copy');
-    input.remove();
-    previousFocus?.focus({ preventScroll: true });
-    if (!copied) throw new Error('Clipboard unavailable');
+    try {
+      if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+    } finally {
+      input.remove();
+      previousFocus?.focus({ preventScroll: true });
+    }
   };
   document.querySelectorAll('[data-copy-target]').forEach((button) => {
     const originalLabel = button.innerHTML;
@@ -174,7 +181,7 @@
         button.textContent = 'Copied!';
         if (status) status.textContent = 'Command copied to clipboard.';
       } catch {
-        button.textContent = 'Select command';
+        button.textContent = 'Selected';
         const range = document.createRange();
         range.selectNodeContents(target);
         const selection = window.getSelection();
