@@ -10,12 +10,15 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
   window, reasoning levels and catalog default as soon as the Codex CLI
   hid it, and `/model` and `/effort` refused it. It now stays usable, and
   packetcode warns when it becomes active and names the replacement
-  (`gpt-6.2-sol`). `packetcode run` prints the same warning to stderr.
+  (`gpt-6.2-sol`). `packetcode run` prints the same warning to stderr and
+  `packetcode acp` to its log. The date and replacement come from the Codex
+  CLI's model cache, so the next retirement needs no packetcode release.
 
 - `[providers.codex] reasoning_effort` is no longer dropped silently. It used
   to be checked against a guessed model at startup and discarded on any
   mismatch. It now applies to every model that offers the level, and a model
-  that cannot use it says so and falls back to its default.
+  that cannot use it says so and falls back to its default. A level no Codex
+  model offers (a typo, say) is reported at startup and by `packetcode doctor`.
 
 - The Codex default and built-in fallback catalog follow the current line-up:
   `gpt-6.3-astra` replaces `gpt-5.6-sol`, which retires on 2026-12-23. Docs

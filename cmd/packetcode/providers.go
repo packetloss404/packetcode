@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -173,6 +174,26 @@ func configuredSugarBaseURL(cfg *config.Config) string {
 		}
 	}
 	return ""
+}
+
+// providerConfigProblems lists provider settings only the provider can judge,
+// such as a reasoning effort no model in its catalog offers.
+// config.ValidationProblems cannot check these without importing providers.
+func providerConfigProblems(cfg *config.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	effort := strings.TrimSpace(cfg.Providers["codex"].ReasoningEffort)
+	if effort == "" || codex.New(codexAuthPath(cfg)).OffersReasoningEffort(effort) {
+		return nil
+	}
+	return []string{fmt.Sprintf("[providers.codex] reasoning_effort %q is not offered by any Codex model; each model uses its own default", effort)}
+}
+
+// configProblems is every config warning printed at startup by the TUI, run
+// and acp, and reported by doctor, so they cannot disagree.
+func configProblems(cfg *config.Config) []string {
+	return append(cfg.ValidationProblems(), providerConfigProblems(cfg)...)
 }
 
 // codexAuthPath resolves the Codex auth.json location. An explicit

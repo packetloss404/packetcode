@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -125,4 +126,62 @@ func TestProviderFactoriesFromConfig_AppliesCodexReasoningEffort(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "high", controller.ReasoningEffort("gpt-5.6-sol"))
 	assert.Equal(t, "high", controller.ReasoningEffort("legacy-model"))
+}
+
+// useCodexCatalog points CODEX_HOME at a temp dir holding catalog as
+// models_cache.json, so the codex provider never reads the real ~/.codex.
+func useCodexCatalog(t *testing.T, catalog string) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	writeCodexCatalog(t, home, catalog)
+	return home
+}
+
+func writeCodexCatalog(t *testing.T, home, catalog string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(catalog), 0o600))
+}
+
+// A configured effort used to be checked once, at construction, against the
+// configured model. When the cache did not list that model yet, the effort
+// was dropped and stayed dropped after the catalog refreshed.
+func TestProviderFactoriesFromConfig_CodexEffortSurvivesCatalogRefresh(t *testing.T) {
+	// At startup no catalogued model offers "high", so no check against the
+	// startup catalog can accept it; it must still apply once the refreshed
+	// catalog lists a model that does.
+	home := useCodexCatalog(t, `{"models":[
+		{"slug":"other","visibility":"list","default_reasoning_level":"low",
+		 "supported_reasoning_levels":[{"effort":"low"}]}]}`)
+	cfg := config.Default()
+	cfg.Providers["codex"] = config.ProviderConfig{DefaultModel: "late-model", ReasoningEffort: "high"}
+
+	prov := providerFactoriesFromConfig(cfg)["codex"]("")
+	writeCodexCatalog(t, home, `{"models":[
+		{"slug":"other","visibility":"list","default_reasoning_level":"low",
+		 "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},
+		{"slug":"late-model","visibility":"list","default_reasoning_level":"low",
+		 "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]}]}`)
+	_, err := prov.ListModels(context.Background())
+	require.NoError(t, err)
+
+	controller, ok := prov.(provider.ReasoningEffortController)
+	require.True(t, ok)
+	assert.Equal(t, "high", controller.ReasoningEffort("late-model"))
+}
+
+func TestConfigProblems_FlagsCodexEffortNoModelOffers(t *testing.T) {
+	useCodexCatalog(t, `{"models":[
+		{"slug":"m","visibility":"list",
+		 "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]}]}`)
+	cfg := config.Default()
+
+	cfg.Providers["codex"] = config.ProviderConfig{ReasoningEffort: "high"}
+	assert.Empty(t, providerConfigProblems(cfg))
+
+	cfg.Providers["codex"] = config.ProviderConfig{ReasoningEffort: "hgih"}
+	problems := providerConfigProblems(cfg)
+	require.Len(t, problems, 1)
+	assert.Contains(t, problems[0], `reasoning_effort "hgih" is not offered by any Codex model`)
+	assert.Contains(t, configProblems(cfg), problems[0])
 }

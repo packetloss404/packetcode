@@ -194,6 +194,19 @@ func (p *Provider) SetConfiguredReasoningEffort(effort string) {
 	p.mu.Unlock()
 }
 
+// OffersReasoningEffort reports whether some catalogued model offers effort.
+// An empty, "default" or "auto" value always passes. Startup and doctor use
+// it to flag a [providers.codex] reasoning_effort that no model can use.
+func (p *Provider) OffersReasoningEffort(effort string) bool {
+	effort = normalizeEffort(effort)
+	if effort == "" {
+		return true
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.anyModelSupports(effort)
+}
+
 func normalizeEffort(effort string) string {
 	effort = strings.ToLower(strings.TrimSpace(effort))
 	if effort == "default" || effort == "auto" {

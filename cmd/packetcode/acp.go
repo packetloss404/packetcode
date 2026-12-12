@@ -21,6 +21,7 @@ import (
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
 type packetACPFactory struct {
@@ -146,7 +147,7 @@ func runACPCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	for _, problem := range cfg.CompatProblems() {
 		fmt.Fprintf(stderr, "packetcode acp: config %s\n", problem)
 	}
-	for _, problem := range cfg.ValidationProblems() {
+	for _, problem := range configProblems(cfg) {
 		fmt.Fprintf(stderr, "packetcode acp: config %s\n", problem)
 	}
 	if *permissionFlag != "" {
@@ -576,6 +577,9 @@ func (f *packetACPFactory) NewSession(ctx context.Context, cfg acp.SessionConfig
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, notice := range rt.Registry.ActiveModelNotices() {
+		fmt.Fprintf(f.log, "packetcode acp: model: %s\n", terminaltext.Clean(notice))
 	}
 	source := "agent"
 	if clientSupplied {

@@ -199,7 +199,7 @@ func executeRunWithRuntime(ctx context.Context, opts runCommandOptions, stderr i
 	for _, problem := range cfg.CompatProblems() {
 		fmt.Fprintf(stderr, "packetcode run: config %s\n", problem)
 	}
-	for _, problem := range cfg.ValidationProblems() {
+	for _, problem := range configProblems(cfg) {
 		fmt.Fprintf(stderr, "packetcode run: config %s\n", problem)
 	}
 	if opts.PermissionMode != "" {
