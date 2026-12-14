@@ -314,6 +314,7 @@ Sugar defaults to `sugar/conduit`; `/model` can pin any model Sugar currently su
 | `gemini` | API key | Google Gemini API; independent of Gemini CLI login. |
 | `minimax` | API key | MiniMax OpenAI-compatible API; MiniMax M3 default. |
 | `deepseek` | API key | DeepSeek OpenAI-compatible API. |
+| `subq` | API key | [SubQ Savant](docs/providers.md#subq-savant) with a 4M-token context window, tool calling and adjustable reasoning. Available from source. |
 | `grok` | xAI API key | xAI API; packetcode does not reuse the consumer Grok subscription login. |
 | `mistral` | API key | Mistral API, including Devstral and Codestral models. |
 | `openrouter` | API key | OpenRouter model catalog and routing. |
@@ -321,6 +322,10 @@ Sugar defaults to `sugar/conduit`; `/model` can pin any model Sugar currently su
 | Custom | Optional | Any configured OpenAI-compatible endpoint. |
 
 The `codex` provider is the zero-key path for an OpenAI Codex ChatGPT subscription. Run `codex login`, choose **Sign in with ChatGPT**, then start packetcode with `--provider codex` or select Codex in the provider picker.
+
+To use SubQ from a source build, set `PACKETCODE_SUBQ_API_KEY` and run
+`packetcode --provider subq`. Savant defaults to `subq-savant-1.4` and
+high reasoning effort. Use `/effort` to see the available levels.
 
 See [Providers and models](docs/providers.md) for authentication, model discovery, local Ollama, and custom endpoints.
 

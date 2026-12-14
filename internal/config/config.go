@@ -152,8 +152,8 @@ func (c *Config) SugarIsEnabled() bool {
 	return configured && !provider.IsOpenAICompatible()
 }
 
-// SugarUsesCustomProvider reports the one supported built-in slug escape:
-// explicit built-in disable plus an OpenAI-compatible [providers.sugar].
+// SugarUsesCustomProvider requires an explicit built-in disable plus
+// an OpenAI-compatible [providers.sugar].
 func (c *Config) SugarUsesCustomProvider() bool {
 	if c == nil || !c.SugarExplicitlyDisabled() {
 		return false
@@ -277,7 +277,8 @@ func (c ProviderConfig) RequiresAPIKey(slug string) bool {
 	if IsKeylessProvider(slug) {
 		return false
 	}
-	if isReservedHostedProvider(slug) {
+	// Explicit custom SubQ endpoints predate the built-in provider.
+	if isReservedHostedProvider(slug) && (slug != "subq" || !c.IsOpenAICompatible()) {
 		return true
 	}
 	if c.APIKeyRequired != nil {
@@ -309,7 +310,7 @@ func (c *Config) ProviderRequiresAPIKey(slug string) bool {
 
 func isReservedHostedProvider(slug string) bool {
 	switch slug {
-	case "sugar", "openai", "anthropic", "gemini", "minimax", "deepseek", "grok", "mistral", "openrouter":
+	case "sugar", "openai", "anthropic", "gemini", "minimax", "deepseek", "subq", "grok", "mistral", "openrouter":
 		return true
 	default:
 		return false

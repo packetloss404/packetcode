@@ -1,9 +1,8 @@
 // Package openaicompat implements the request, response, and SSE streaming
 // logic shared by every OpenAI-compatible chat-completions endpoint.
 //
-// Three of packetcode's built-in providers (OpenAI itself, MiniMax, OpenRouter)
-// speak this protocol; each one wraps a Client with provider-specific base
-// URL, headers, model list, and pricing. The wrapper implements the public
+// Built-in providers wrap a Client with their own base URL, headers, model
+// list and pricing. The wrapper implements the public
 // provider.Provider interface; this package never imports lipgloss or
 // otherwise concerns itself with branding or UI.
 package openaicompat
@@ -41,9 +40,13 @@ type Client struct {
 	// ExtraHeaders is invoked just before each request is sent. Wrappers
 	// use it to add provider-specific headers without mutating Client state.
 	ExtraHeaders HeaderFunc
-	// ExtraChatFields is nil for ordinary OpenAI-compatible providers. Sugar
-	// uses it to serialize its validated private cache envelope.
+	// ExtraChatFields is nil for ordinary OpenAI-compatible providers.
+	// Wrappers supply only fields supported by their endpoint.
 	ExtraChatFields ExtraChatFieldsFunc
+	// StrictStream opts into Savant's SSE contract: preserve mixed text and
+	// tool deltas, read separate reasoning and require an explicit [DONE].
+	// Other endpoints can finish on a usage chunk or clean EOF.
+	StrictStream bool
 	// InterleavedThinking enables <think>-block handling for backends whose
 	// models stream their reasoning chain inline in `content` (MiniMax M2.x/M3).
 	// When set, reasoning is split out of the visible transcript and reported as
@@ -88,6 +91,16 @@ type modelsResponse struct {
 	} `json:"data"`
 }
 
+// ModelListError distinguishes rejected credentials from a catalog outage.
+type ModelListError struct {
+	Status  int
+	Message string
+}
+
+func (e *ModelListError) Error() string {
+	return fmt.Sprintf("list models: status %d: %s", e.Status, e.Message)
+}
+
 // ListModels calls GET <base>/models. The response is intentionally
 // model-agnostic: each wrapper layers its own filtering, pricing, and
 // context-window metadata on top of the bare ID list.
@@ -106,7 +119,7 @@ func (c *Client) ListModels(ctx context.Context) ([]provider.Model, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		message := provider.HTTPErrorMessage(resp)
-		return nil, fmt.Errorf("list models: status %d: %s", resp.StatusCode, message)
+		return nil, &ModelListError{Status: resp.StatusCode, Message: message}
 	}
 
 	var parsed modelsResponse
@@ -325,6 +338,9 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	}
 	resp, err := provider.DoWithRetry(sctx, c.httpClient(), provider.ConfiguredRetry(), newReq)
 	if err != nil {
+		if halt := provider.StreamHaltError(ctx, sctx); halt != nil {
+			err = halt
+		}
 		guard.Stop()
 		return nil, fmt.Errorf("request: %w", err)
 	}
@@ -341,7 +357,7 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	if c.InterleavedThinking {
 		filter = &thinkFilter{}
 	}
-	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter)
+	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, c.StrictStream)
 	return ch, nil
 }
 
@@ -349,13 +365,17 @@ func marshalChatRequest(body chatRequestBody, extra map[string]any) ([]byte, err
 	if len(extra) == 0 {
 		return json.Marshal(body)
 	}
-	base, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
+	// Keep the typed messages and schemas. Decoding and re-encoding the
+	// entire prompt for two extra fields is expensive at millions of tokens
+	// and converts large integers in JSON schemas to floating point.
+	object := map[string]any{
+		"model": body.Model, "messages": body.Messages, "stream": body.Stream,
 	}
-	var object map[string]any
-	if err := json.Unmarshal(base, &object); err != nil {
-		return nil, err
+	if len(body.Tools) > 0 {
+		object["tools"] = body.Tools
+	}
+	if body.StreamOptions != nil {
+		object["stream_options"] = body.StreamOptions
 	}
 	for key, value := range extra {
 		if _, exists := object[key]; exists {
@@ -384,6 +404,7 @@ func (c *Client) applyHeadersWithKey(req *http.Request, json bool, apiKey string
 
 // chatStreamChunk is one SSE frame from /chat/completions.
 type chatStreamChunk struct {
+	Error   json.RawMessage `json:"error"`
 	Choices []struct {
 		Index        int             `json:"index"`
 		Delta        chatStreamDelta `json:"delta"`
@@ -392,9 +413,23 @@ type chatStreamChunk struct {
 	Usage *chatUsage `json:"usage,omitempty"`
 }
 
+// A request always asks for a single choice. After the final choice only
+// the optional usage record and stream terminator may follow.
+func (c chatStreamChunk) valid(finished bool) bool {
+	if len(c.Error) > 0 && string(c.Error) != "null" {
+		return false
+	}
+	if len(c.Choices) == 0 {
+		return c.Usage != nil
+	}
+	return !finished && len(c.Choices) == 1 && c.Choices[0].Index == 0
+}
+
 type chatStreamDelta struct {
 	Role    string `json:"role,omitempty"`
 	Content string `json:"content,omitempty"`
+	// Other providers may return a structured object under this key.
+	Reasoning json.RawMessage `json:"reasoning,omitempty"`
 	// ReasoningContent is the out-of-band reasoning field used by some
 	// OpenAI-compatible backends instead of inline <think> blocks. It is
 	// surfaced for display only: we did not receive it as part of `content`,
@@ -414,9 +449,12 @@ type chatStreamToolCall struct {
 }
 
 type chatUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens            int `json:"prompt_tokens"`
+	CompletionTokens        int `json:"completion_tokens"`
+	TotalTokens             int `json:"total_tokens"`
+	CompletionTokensDetails *struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details,omitempty"`
 	// PromptTokensDetails carries the cached-input subset. OpenAI-compatible
 	// prompt_tokens already counts cached input, so cached_tokens is reported
 	// for billing and diagnostics only — never added to PromptTokens. The
@@ -440,7 +478,7 @@ type chatPromptTokensDetails struct {
 // path surfaces the friendlier "turn cancelled" rendering.
 // filter is non-nil only for interleaved-thinking backends; it splits inline
 // <think> blocks out of the content stream.
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter) {
+func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, strict bool) {
 	defer close(ch)
 	defer body.Close()
 	defer guard.Stop()
@@ -465,7 +503,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			return true
 		}
 		if filter == nil {
-			if !hasToolCalls {
+			if !hasToolCalls || strict {
 				return sink.Text(text)
 			}
 			return true
@@ -491,6 +529,10 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 
 	// activeCalls tracks which indices we've already emitted Start for.
 	activeCalls := map[int]bool{}
+	var finalUsage *provider.Usage
+	var finishErr error
+	var hasOutput bool
+	var finished bool
 
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -512,6 +554,16 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		guard.Tick()
 		if data == "[DONE]" {
+			if strict && len(activeCalls) > 0 && finishErr == nil {
+				finishErr = fmt.Errorf("incomplete tool call stream")
+			}
+			if strict && !hasOutput && finishErr == nil {
+				finishErr = fmt.Errorf("provider stream completed without an answer or tool call")
+			}
+			if finishErr != nil {
+				sink.Send(provider.StreamEvent{Type: provider.EventError, Error: finishErr, Usage: finalUsage})
+				return
+			}
 			if !flushFilter() {
 				return
 			}
@@ -525,7 +577,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 					return
 				}
 			}
-			if !sink.Send(provider.StreamEvent{Type: provider.EventDone}) {
+			if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: finalUsage}) {
 				return
 			}
 			return
@@ -539,8 +591,20 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			return
 		}
 
+		if strict && !chunk.valid(finished) {
+			// Never display arbitrary in-band errors, which can echo credentials.
+			sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid or failed chat stream chunk")})
+			return
+		}
 		for _, choice := range chunk.Choices {
 			hasToolCalls := len(choice.Delta.ToolCalls) > 0
+			hasOutput = hasOutput || hasToolCalls || choice.Delta.Content != ""
+			if strict && choice.Delta.ReasoningContent == "" && len(choice.Delta.Reasoning) > 0 {
+				if err := json.Unmarshal(choice.Delta.Reasoning, &choice.Delta.ReasoningContent); err != nil {
+					sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid reasoning delta")})
+					return
+				}
+			}
 			if choice.Delta.ReasoningContent != "" {
 				if !sink.Send(provider.StreamEvent{
 					Type:      provider.EventReasoningDelta,
@@ -553,6 +617,10 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 				return
 			}
 			for _, tc := range choice.Delta.ToolCalls {
+				if strict && (tc.Index < 0 || (!activeCalls[tc.Index] && (tc.ID == "" || tc.Function.Name == "")) || (tc.Type != "" && tc.Type != "function")) {
+					sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid tool call delta")})
+					return
+				}
 				if !activeCalls[tc.Index] {
 					if !sink.Send(provider.StreamEvent{
 						Type: provider.EventToolCallStart,
@@ -582,6 +650,20 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			}
 			if choice.FinishReason != nil {
 				reason := *choice.FinishReason
+				finished = true
+				if strict && reason == "tool_calls" && len(activeCalls) == 0 {
+					finishErr = fmt.Errorf("tool finish without a call")
+					continue
+				}
+				if strict && reason != "stop" && reason != "tool_calls" {
+					// A length stop can consume the whole budget in reasoning.
+					// Wait for its billed usage before failing the turn.
+					finishErr = fmt.Errorf("unexpected chat finish reason")
+					if reason == "length" || reason == "content_filter" {
+						finishErr = fmt.Errorf("chat stream stopped with finish_reason %q", reason)
+					}
+					continue
+				}
 				if reason == "length" || reason == "content_filter" {
 					if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("tool call stream stopped with finish_reason %q", reason)}) {
 						return
@@ -617,22 +699,34 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			if d := chunk.Usage.PromptTokensDetails; d != nil {
 				usage.CacheReadInputTokens = d.CachedTokens
 			}
+			if strict {
+				if d := chunk.Usage.CompletionTokensDetails; d != nil {
+					usage.ReasoningTokens = d.ReasoningTokens
+				}
+				if usage.CacheReadInputTokens < 0 || usage.CacheReadInputTokens > usage.InputTokens ||
+					usage.ReasoningTokens < 0 || usage.ReasoningTokens > usage.OutputTokens {
+					sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid token usage in chat stream")})
+					return
+				}
+				finalUsage = &usage
+				continue
+			}
 			if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: &usage}) {
 				return
 			}
 			return
 		}
 	}
+	if halt := provider.StreamHaltError(ctx, sctx); halt != nil {
+		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: halt})
+		return
+	}
 	if err := scanner.Err(); err != nil {
-		if ctx.Err() == nil && sctx.Err() != nil {
-			if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("provider stream stalled (no data received)")}) {
-				return
-			}
-			return
-		}
-		if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: err}) {
-			return
-		}
+		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: err})
+		return
+	}
+	if strict {
+		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("chat stream ended before [DONE]")})
 		return
 	}
 	if len(activeCalls) > 0 {

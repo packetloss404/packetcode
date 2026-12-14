@@ -28,6 +28,7 @@ below retain implementation evidence, decisions and scope limits.
 | Security and reliability | P1 · partial | Test sensitive output from hooks, status lines, job artifacts and provider streams with synthetic credentials. Cover alternate encodings on success and error paths. Exact matches alone cannot cover arbitrary transformations. |
 | Bugs | P1 · reproducible under load | Stabilize job and workflow lifecycle tests under CPU contention and slow file syncs. Reproduce with disk-backed temporary storage, preserve deadlines and capture timing. |
 | Remote workspaces | P1 · partial | Verify cancellation and late replies against a controlled SSH host, including disconnect during rename. Bound stalled SSH session setup without closing unrelated sessions. This needs a transport isolation test before changing connection ownership. |
+| [SubQ Savant](#providers-and-local-models) | P1 · implemented in source | Offline PacketCode integration and handoff are complete. Confirm service behavior separately before reporting live benchmark results. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Performance | P2 · planned | Measure occupied context without storing prompt text. Confirm token counts against supported provider fixtures. |
 | Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
@@ -350,6 +351,15 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 
 ## Providers and Local Models
 
+- **SubQ Savant (P1).** PacketCode is the first implementation. The native
+  provider uses the existing OpenAI-compatible transport and API-key flow,
+  preserves custom `subq` endpoints and keeps the application default unchanged.
+  The [research and PacketBench handoff](research/subq-provider.md) covers the
+  verified model IDs, 4M context, effort, usage, caching and offline fixtures.
+  - **Remaining, opt-in only.** With a separately authorized test account and
+    synthetic inputs, confirm streamed usage, tool replay, cache hits, actual
+    pricing and latency near the context ceiling. Keep Snap out of generation
+    benchmarks. PacketBench implementation remains a separate task.
 - Add sanctioned subscription-backed providers only when the provider publishes
   and supports a third-party integration path; otherwise use API-key providers.
   **GitHub Copilot parked until after v1** (ruled 2026-08-14). The engineering

@@ -21,6 +21,7 @@ import (
 	"github.com/packetcode/packetcode/internal/provider/ollama"
 	"github.com/packetcode/packetcode/internal/provider/openai"
 	"github.com/packetcode/packetcode/internal/provider/openrouter"
+	"github.com/packetcode/packetcode/internal/provider/subq"
 	"github.com/packetcode/packetcode/internal/provider/sugar"
 )
 
@@ -70,6 +71,23 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 			return p
 		},
 	}
+	if cfg == nil || !cfg.Providers[subq.Slug].IsOpenAICompatible() {
+		var pc config.ProviderConfig
+		if cfg != nil {
+			pc = cfg.Providers[subq.Slug]
+		}
+		// Never send a custom endpoint's key to the hosted service when its
+		// type is missing or misspelled.
+		if strings.TrimSpace(pc.Type) == "" && strings.TrimSpace(pc.BaseURL) == "" {
+			factories[subq.Slug] = func(key string) provider.Provider {
+				p := subq.New(key)
+				// providerConfigProblems reports invalid values. Keep the
+				// vendor default until a valid effort is selected.
+				_ = p.SetReasoningEffort(subq.DefaultModel, pc.ReasoningEffort)
+				return p
+			}
+		}
+	}
 	if cfg != nil && cfg.SugarIsEnabled() {
 		factories["sugar"] = func(key string) provider.Provider {
 			p := sugar.NewWithBaseURL(sugarBaseURL(cfg), key)
@@ -88,8 +106,7 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 		}
 		slug := strings.TrimSpace(slug)
 		pc := pc
-		customSugar := slug == "sugar" && cfg.SugarUsesCustomProvider()
-		if slug == "" || (isBuiltInProvider(slug) && !customSugar) {
+		if slug == "" || (isBuiltInProvider(slug) && !usesCustomProvider(cfg, slug)) {
 			continue
 		}
 		factories[slug] = func(key string) provider.Provider {
@@ -150,7 +167,20 @@ func providerRequiresAPIKey(cfg *config.Config, slug string) bool {
 }
 
 func builtInProviderSlugs() []string {
-	return []string{"sugar", "openai", "codex", "anthropic", "gemini", "minimax", "deepseek", "grok", "mistral", "openrouter", "ollama"}
+	return provider.DisplayOrder()
+}
+
+func usesCustomProvider(cfg *config.Config, slug string) bool {
+	return (slug == "sugar" && cfg.SugarUsesCustomProvider()) ||
+		(slug == subq.Slug && cfg.Providers[slug].IsOpenAICompatible())
+}
+
+func providerDefaultModel(cfg *config.Config, slug string) string {
+	pc := cfg.Providers[slug]
+	if slug == subq.Slug && !pc.IsOpenAICompatible() && strings.TrimSpace(pc.DefaultModel) == "" {
+		return subq.DefaultModel
+	}
+	return pc.DefaultModel
 }
 
 func sugarBaseURL(cfg *config.Config) string {
@@ -183,11 +213,26 @@ func providerConfigProblems(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
 	}
+	var problems []string
 	effort := strings.TrimSpace(cfg.Providers["codex"].ReasoningEffort)
-	if effort == "" || codex.New(codexAuthPath(cfg)).OffersReasoningEffort(effort) {
-		return nil
+	if effort != "" && !codex.New(codexAuthPath(cfg)).OffersReasoningEffort(effort) {
+		problems = append(problems, fmt.Sprintf("[providers.codex] reasoning_effort %q is not offered by any Codex model; each model uses its own default", effort))
 	}
-	return []string{fmt.Sprintf("[providers.codex] reasoning_effort %q is not offered by any Codex model; each model uses its own default", effort)}
+	if pc := cfg.Providers[subq.Slug]; !pc.IsOpenAICompatible() {
+		if pc.Type != "" || pc.BaseURL != "" {
+			problems = append(problems, "[providers.subq] set type = \"openai_compatible\" for a custom endpoint or remove type and base_url for hosted SubQ")
+		}
+		if err := subq.New("").SetReasoningEffort(subq.DefaultModel, pc.ReasoningEffort); err != nil {
+			problems = append(problems, "[providers.subq] reasoning_effort must be low, high or max; using high")
+		}
+		if pc.DefaultModel != "" && !subq.IsChatModel(pc.DefaultModel) {
+			problems = append(problems, "[providers.subq] default_model must be "+subq.DefaultModel+" or "+subq.LatestModel)
+		}
+		if cfg.Default.Provider == subq.Slug && cfg.Default.Model != "" && !subq.IsChatModel(cfg.Default.Model) {
+			problems = append(problems, "[default] SubQ model must be "+subq.DefaultModel+" or "+subq.LatestModel)
+		}
+	}
+	return problems
 }
 
 // configProblems is every config warning printed at startup by the TUI, run

@@ -171,7 +171,7 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 	if opts.ProviderOverride != "" {
 		if opts.ProviderOverride != activeProvider && opts.ModelOverride == "" {
-			activeModel = opts.Config.Providers[opts.ProviderOverride].DefaultModel
+			activeModel = providerDefaultModel(opts.Config, opts.ProviderOverride)
 		}
 		activeProvider = opts.ProviderOverride
 	}
@@ -194,7 +194,7 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 		return nil, fmt.Errorf("provider %q is unknown", activeProvider)
 	}
 	if activeModel == "" {
-		activeModel = opts.Config.Providers[activeProvider].DefaultModel
+		activeModel = providerDefaultModel(opts.Config, activeProvider)
 	}
 	if activeModel == "" {
 		return nil, fmt.Errorf("no model is configured for provider %q", activeProvider)

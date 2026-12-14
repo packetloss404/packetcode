@@ -168,13 +168,16 @@ func runACPCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	activeProvider := cfg.Default.Provider
 	activeModel := cfg.Default.Model
 	if *providerFlag != "" {
+		if *providerFlag != activeProvider {
+			activeModel = ""
+		}
 		activeProvider = *providerFlag
 	}
 	if *modelFlag != "" {
 		activeModel = *modelFlag
 	}
 	if activeModel == "" && activeProvider != "" {
-		activeModel = cfg.Providers[activeProvider].DefaultModel
+		activeModel = providerDefaultModel(cfg, activeProvider)
 	}
 	sessionsDir, err := config.SessionsDir()
 	if err != nil {
@@ -262,7 +265,7 @@ func (c *packetModelCatalog) ListModels() ([]acp.ModelOption, error) {
 	sort.Strings(slugs)
 	for _, slug := range slugs {
 		pc := c.cfg.Providers[slug]
-		add(slug, pc.DefaultModel)
+		add(slug, providerDefaultModel(c.cfg, slug))
 		for _, m := range pc.Models {
 			add(slug, m.ID)
 		}

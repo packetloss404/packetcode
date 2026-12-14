@@ -64,10 +64,7 @@ func (a *App) pickerProviders() []provider.Provider {
 // packetcode ships with. It is the single source of truth for "is this slug a
 // built-in?": listing a slug here but omitting it from the membership test
 // would show that provider twice in the picker.
-var knownProviderDisplayOrder = []string{
-	"sugar", "openai", "codex", "anthropic", "gemini",
-	"minimax", "deepseek", "grok", "mistral", "openrouter", "ollama",
-}
+var knownProviderDisplayOrder = provider.DisplayOrder()
 
 func isKnownProviderSlug(slug string) bool {
 	for _, known := range knownProviderDisplayOrder {
