@@ -20,7 +20,7 @@ packetcode supports these provider slugs:
 
 ## SubQ Savant
 
-For a source build with SubQ support, set `PACKETCODE_SUBQ_API_KEY` in the
+In PacketCode v0.8.0 or later, set `PACKETCODE_SUBQ_API_KEY` in the
 environment or your private PacketCode `.env` file. You can also use
 `/provider add subq` to validate and save a key. The built-in provider uses
 `https://api.subq.ai/v1`. No SubQ credentials are required for other providers.
