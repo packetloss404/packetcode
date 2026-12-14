@@ -1,0 +1,172 @@
+# SubQ Savant provider research and PacketBench handoff
+
+Checked 2026-12-14 for PacketCode. The linked sources were consulted on that date.
+"Documented" describes the vendor contract. "Tested" below refers to synthetic
+data over loopback HTTP. No SubQ account, production traffic, private prompts
+or billing records were used.
+
+## Decision
+
+Use the direct, versioned Savant model through Chat Completions. PacketCode
+already owns the conversation, permission checks, tools, and local session
+files. Responses offers server-side conversation state and hosted search that
+this integration does not need. The public preview opened on December 2.
+Keep the normal provider label **SubQ** and leave first-run selection and
+existing defaults alone.
+
+| Item | Direct API contract and PacketCode choice |
+| --- | --- |
+| Provider | `subq` with `PACKETCODE_SUBQ_API_KEY` or the ordinary saved key. Send bearer authentication to `https://api.subq.ai/v1`. |
+| Catalog | `GET /models` returns a key-scoped list under `data`. The documented objects have IDs and descriptive fields. They do not promise chat or tool capability flags. |
+| Models | Pin `subq-savant-1.4`. Accept `subq-savant-latest` as a moving alias. Snap 1.3 and its alias use Decisions. The older `subq-preview` and `subq-1p2-medium` IDs retired November 25. |
+| Chat | `POST /chat/completions` with the full message list, optional function definitions and `stream: true`. Savant also supports `POST /responses`. This adapter handles text and functions only. |
+| Context | 4,000,000 shared tokens for input, reasoning and answer. The API rejects input plus an excessive output reservation with HTTP 400 and `context_length_exceeded`. |
+| Generation | Omit temperature (fixed at 1) and the output cap. For a deliberate cap use `max_tokens`, with room for reasoning. SubQ recommends over 16,000 or omission. `max_completion_tokens` is the wrong field. |
+| Effort | Top-level `reasoning_effort` accepts `low`, `high` (default) or `max`. Reasoning cannot be disabled. PacketCode resets to high on `/effort default`. |
+
+Sources checked 2026-12-14 include the [model catalog](https://docs.subq.ai/using-the-api/models/),
+[release notes](https://docs.subq.ai/using-the-api/release-notes/),
+[authenticated Models API](https://docs.subq.ai/endpoints/models-api/),
+[endpoint comparison](https://docs.subq.ai/using-the-api/generate-text/),
+[Chat Completions reference](https://docs.subq.ai/endpoints/chat-completions-api/)
+and [coding agent guide](https://docs.subq.ai/cookbook/coding-agents/).
+
+## Fit with PacketCode
+
+| Existing path | Reuse or difference |
+| --- | --- |
+| DeepSeek | Reuse the thin provider wrapper, key check, authenticated discovery and curated fallback. SubQ requires an explicit eligibility list because the catalog also contains Decisions models. |
+| MiniMax | Its inline thinking parser and reasoning replay serve its own wire format. Savant returns a separate reasoning field. Keep it out of answer text and subsequent assistant messages. |
+| Custom | Preserve the existing `type = "openai_compatible"` or `"openai-compatible"` configuration named `subq`, including base URL, key policy, headers, custom models and prices. Never redirect its key to SubQ. |
+| OpenAI-compatible | Share bearer headers, retries, tool serialization, stream cancellation, model parsing and cost plumbing. SubQ opts into explicit stream completion and per-session cache affinity. Other clients retain their existing termination rules. |
+
+The live list is filtered, deduplicated and ordered with 1.4 first. An
+offline, unavailable or empty catalog falls back to the pinned version.
+An explicit authentication or authorization rejection is surfaced. A
+nonempty list containing only incompatible IDs does not establish access
+to Savant. An alias can move to a model with different capabilities or rates.
+Review the catalog before extending the allowlist.
+
+## Streaming, tools and compatibility
+
+- Read SSE `data:` records. A partial stream may close silently. Even if a
+  finish reason or usage arrived, a missing `[DONE]` is an error. Do not run
+  tools or commit an assistant reply from a truncated turn. A successful
+  HTTP status alone cannot establish success.
+- The reference identifies `delta.reasoning` separately from `delta.content`.
+  Keep it separate, accept an absent reasoning delta, and never require it
+  for accounting. PacketCode's normal local transcript persistence can include
+  separately recorded reasoning. Do not put private reasoning in a benchmark log.
+- Use nested function definitions. Tool choice defaults to auto. The other
+  supported choice is none. A required call or forced function is unsupported.
+  Strict schemas require additional constraints. The existing tools use the
+  ordinary schema path. Validate arguments locally and enforce permissions.
+- Group `delta.tool_calls` by index, retain IDs and names, concatenate JSON
+  argument fragments, and execute only complete calls after successful
+  termination. Send assistant `tool_calls`, then a `tool` result with the
+  corresponding `tool_call_id` and string content for each. Include the
+  definitions again. Preamble text can precede a tool call.
+- PacketCode requests `stream_options.include_usage` using its existing
+  compatibility layer. The vendor documents usage and SSE termination but
+  its request table does not explicitly promise that option or a final usage
+  chunk. Preserve missing usage as unknown. Test this against a consenting
+  live account before making usage-dependent comparisons.
+
+See [function calling](https://docs.subq.ai/using-the-api/function-calling/)
+and [Chat Completions](https://docs.subq.ai/endpoints/chat-completions-api/).
+
+## Pricing, caching and context accounting
+
+The [standard rate card](https://subq.ai/) and the November 11
+[release entry](https://docs.subq.ai/using-the-api/release-notes/) give USD
+per million tokens of $0.10 fresh input, $0.01 cached input and $0.50 output.
+The [promotion](https://subq.ai/contextmax) named December 13 as its end
+date, while the catalog still displayed free rates when checked. Treat the
+standard prices as estimates and confirm the account's actual invoice.
+Do not bake a promotion into the provider. No length surcharge is documented.
+
+Use a stable, opaque `prompt_cache_key` for one session. PacketCode hashes
+its local session ID with a provider-specific prefix. The body key takes
+precedence over the interchangeable `x-session-id` header. Reuse an identical
+prefix and stable tool ordering. Cache hits and retention time are not guaranteed.
+Never send Sugar's cache hints or private routing information to SubQ.
+
+Let P be `prompt_tokens`, C be `prompt_tokens_details.cached_tokens`,
+O be `completion_tokens`, and R be `completion_tokens_details.reasoning_tokens`.
+C is contained in P and R in O. Live occupancy is the latest P + O.
+Cumulative usage sums each completed request, including tool continuations.
+Estimated dollars are `((P - C) * 0.10 + C * 0.01 + O * 0.50) / 1_000_000`.
+A length stop may be entirely reasoning and still bill output. Keep any
+reported usage while failing the turn. Automatic compaction uses PacketCode's
+usual configurable threshold (80% by default), independent of the 4M ceiling.
+
+## Operations, latency and privacy
+
+The [rate limit table](https://docs.subq.ai/using-the-api/rate-limits/) lists
+organization-level defaults for the versioned model of 250 requests per
+minute, 5.5M combined tokens per minute, 5M input and 500K output per minute,
+10 concurrent requests and 5M concurrent input tokens. Admission uses estimates.
+The versioned model has its own pool. Aliases may use the shared pool.
+Check console overrides. Both quota pressure and backend load can return 429
+without retry headers. PacketCode retries 429 and transient 500, 502, 503 and
+504 responses with bounded exponential backoff and jitter before streaming.
+Surface 400, 401, 402, 403, 404 and 529 for diagnosis. Never replay a partial turn.
+
+The [December 2 launch report](https://subq.ai/introducing-subq-savant) puts
+first-token latency at 10.28 seconds for 1M tokens and 45 seconds for 4M.
+These are vendor measurements. A [December 3 independent agent run](https://github.com/jcarlosrodicio/savant-agent-bench)
+reported variable latency, occasional long silent connections, and inconsistent
+reasoning visibility and effort handling. Its prompts varied. Prefer today's
+documented effort values over inferring a new contract from that run.
+Use cancellation and an inactivity deadline, including before headers.
+PacketCode defaults to 60 seconds between progress events. Consider a longer
+`[behavior].provider_stall_timeout` for long prefills. A smaller explicit
+caller deadline still wins. No latency distribution was measured here.
+
+The [retention policy](https://docs.subq.ai/using-the-api/data-retention/)
+describes deletion of normal chat inputs and outputs within 60 days,
+subject to legal and investigation exceptions. Organization owners can
+enable zero data retention with a payment method on file. Service accounting
+metadata persists. Saved Responses history and files have separate lifecycles.
+This integration neither uploads files nor enables zero retention for you.
+Selecting a hosted model can send prompt text and tool results off machine.
+
+## PacketBench handoff
+
+Reproduce the offline checks with `go test ./internal/provider/subq` and
+`go test -run SubQ ./internal/agent ./internal/app ./internal/jobs ./cmd/packetcode`.
+The optional `TestLiveSubQCatalog` requires both `SUBQ_LIVE=1` and
+`PACKETCODE_SUBQ_API_KEY`. It only requests the authenticated model list.
+It does not generate text or submit project files. It was left disabled here.
+
+1. Add a Rust provider descriptor for direct SubQ. Store the versioned ID,
+   optional alias, 4M window, chat and tool capability, supported efforts,
+   rate-card date, and estimated prices. Use a PacketBench-owned credential
+   source. Do not reuse PacketCode keys or its config files. Join discovery
+   IDs to reviewed capabilities and keep Snap out of generation benchmarks.
+2. Reuse the Rust OpenAI-compatible Chat Completions transport if present.
+   Use typed Serde request/response structures, `reqwest` streaming and an SSE
+   decoder that handles split UTF-8, CRLF and fragmented records. Preserve
+   optional fields. Use Tokio cancellation and a resettable idle timer.
+   Treat failures after the first frame as incomplete samples.
+3. Maintain a per-choice map keyed by tool index. Execute the complete
+   batch under the harness policy, return results by ID and cap rounds.
+   Record first byte, first reasoning event, first visible text, tool latency
+   and wall time separately. Do not assume visible reasoning is available.
+4. Keep inclusive P and O totals and optional C and R subsets. Track the
+   effective model ID and price source. Separate cold and warm trials, use
+   a distinct cache key per trial and preserve it across that trial's turns.
+   Record missing counters explicitly. Gate concurrency by estimated tokens
+   as well as request count.
+5. Port the sanitized [SSE fixture](../../internal/provider/subq/testdata/savant.sse)
+   and [multi-turn cases](../../internal/agent/subq_test.go). Recheck malformed
+   frames, 401/403, 429, cancellation, stalls, lost termination, cache isolation
+   and occupancy near the limit. The 4M boundary test uses reported token counts,
+   not a real four-million-token prompt.
+
+**Readiness.** PacketBench can start the offline adapter and contract tests.
+Before publishing performance or cost comparisons, run separately approved
+probes with synthetic nonprivate data to confirm live catalog visibility,
+stream usage delivery, reasoning visibility, tool replay, quota enforcement,
+cache behavior, actual billing and latency near 4M. No PacketBench changes or
+live provider calls were made here.

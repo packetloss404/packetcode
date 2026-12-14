@@ -297,7 +297,11 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			Content: unsupportedToolsMessage(prov.Name(), modelID),
 		}}, req.Messages...)
 	}
-	if cur := a.session.Current(); cur != nil && a.sugarCache.Enabled && prov.Slug() == sugar.Slug {
+	cur := a.session.Current()
+	if cur != nil {
+		req.SessionID = cur.ID
+	}
+	if cur != nil && a.sugarCache.Enabled && prov.Slug() == sugar.Slug {
 		stablePrefixMessages := 0
 		if a.systemPrompt != "" {
 			stablePrefixMessages = 1
@@ -321,14 +325,13 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	}
 
 	asm := newCallAssembler()
-	var fullText string
-	var fullReasoning string
+	var fullText, fullReasoning strings.Builder
 	var lastUsage *provider.Usage
 
 	for ev := range stream {
 		switch ev.Type {
 		case provider.EventTextDelta:
-			fullText += ev.TextDelta
+			fullText.WriteString(ev.TextDelta)
 			events <- AgentEvent{Type: EventTextDelta, Text: ev.TextDelta}
 
 		case provider.EventReasoningDelta:
@@ -337,7 +340,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			// interleaved-thinking models can be handed their own chain back on
 			// the next request; providers that expose only reasoning summaries
 			// store it for display and never echo it.
-			fullReasoning += ev.TextDelta
+			fullReasoning.WriteString(ev.TextDelta)
 			events <- AgentEvent{Type: EventReasoningDelta, Text: ev.TextDelta}
 
 		case provider.EventToolCallStart:
@@ -355,6 +358,9 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			}
 
 		case provider.EventError:
+			if ev.Usage != nil {
+				a.recordTurnUsage(prov, modelID, ev.Usage, events)
+			}
 			shadow.providerFailure(ctx, ev.Error)
 			return false, ev.Error
 		}
@@ -367,19 +373,19 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		}
 	}
 
-	if fullText != "" || fullReasoning != "" || len(calls) > 0 {
+	if fullText.Len() != 0 || fullReasoning.Len() != 0 || len(calls) > 0 {
 		// Persist the assistant message (text + reasoning + completed tool
 		// calls). Reasoning is stored even on tool-calling turns, where the
 		// visible content is deliberately dropped: for interleaved-thinking
 		// models the chain is exactly what the next request has to replay.
-		content := fullText
+		content := fullText.String()
 		if len(calls) > 0 {
 			content = ""
 		}
 		assistantMsg := provider.Message{
 			Role:      provider.RoleAssistant,
 			Content:   content,
-			Reasoning: fullReasoning,
+			Reasoning: fullReasoning.String(),
 			ToolCalls: calls,
 		}
 		if err := a.session.AddMessage(assistantMsg); err != nil {
@@ -388,27 +394,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	}
 
 	if lastUsage != nil {
-		inRate, outRate := prov.Pricing(modelID)
-		// Cache pricing is asked for here, where the provider is in hand. The
-		// session manager prices cached input at a fraction of fresh input and
-		// defaults are right for most providers; this is what lets Anthropic
-		// state its cache-write premium instead of being averaged into them.
-		readMul, writeMul := provider.CacheMultipliersFor(prov, modelID)
-		a.session.SetCacheMultipliers(readMul, writeMul)
-		_ = a.session.UpdateUsage(*lastUsage, inRate, outRate)
-		if a.costTracker != nil {
-			cur := a.session.Current()
-			if cur != nil {
-				// Cache counts come from the session's running totals, which
-				// UpdateUsage has already accumulated from this turn's usage
-				// report. Passing them explicitly is what closes the last cut
-				// in the chain: the tally used to receive input/output only.
-				_ = a.costTracker.RecordUsageWithCache(cur.ID, prov.Slug(), modelID,
-					cur.TokenUsage.TotalInput, cur.TokenUsage.TotalOutput,
-					cur.TokenUsage.TotalCacheCreation, cur.TokenUsage.TotalCacheRead)
-			}
-		}
-		events <- AgentEvent{Type: EventUsageUpdate, Usage: *lastUsage}
+		a.recordTurnUsage(prov, modelID, lastUsage, events)
 	}
 
 	if len(calls) == 0 {
@@ -423,12 +409,35 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		}
 		observed = append(observed, obs)
 	}
-	// Judged only once every call in the turn has settled, so parallel calls
-	// are weighed as the single unit of work the model actually requested.
+	// Judge the entire batch after every parallel call has settled.
 	if err := loop.observe(observed); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func (a *Agent) recordTurnUsage(prov provider.Provider, modelID string, lastUsage *provider.Usage, events chan<- AgentEvent) {
+	inRate, outRate := prov.Pricing(modelID)
+	// Cache pricing is asked for here, where the provider is in hand. The
+	// session manager prices cached input at a fraction of fresh input and
+	// defaults are right for most providers; this is what lets Anthropic
+	// state its cache-write premium instead of being averaged into them.
+	readMul, writeMul := provider.CacheMultipliersFor(prov, modelID)
+	a.session.SetCacheMultipliers(readMul, writeMul)
+	_ = a.session.UpdateUsage(*lastUsage, inRate, outRate)
+	if a.costTracker != nil {
+		cur := a.session.Current()
+		if cur != nil {
+			// Cache counts come from the session's running totals, which
+			// UpdateUsage has already accumulated from this turn's usage
+			// report. Passing them explicitly is what closes the last cut
+			// in the chain: the tally used to receive input/output only.
+			_ = a.costTracker.RecordUsageWithCache(cur.ID, prov.Slug(), modelID,
+				cur.TokenUsage.TotalInput, cur.TokenUsage.TotalOutput,
+				cur.TokenUsage.TotalCacheCreation, cur.TokenUsage.TotalCacheRead)
+		}
+	}
+	events <- AgentEvent{Type: EventUsageUpdate, Usage: *lastUsage}
 }
 
 func unsupportedToolsMessage(providerName, modelID string) string {

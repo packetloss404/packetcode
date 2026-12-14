@@ -5,6 +5,10 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+- Added optional SubQ Savant support with streaming, tools, a 4M-token
+  context window, session cache affinity and `/effort` controls. Existing
+  custom OpenAI-compatible providers named `subq` retain their configuration.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

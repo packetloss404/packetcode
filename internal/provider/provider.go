@@ -62,6 +62,14 @@ type ModelRecognizer interface {
 	RecognizesModel(modelID string) bool
 }
 
+// LocalModelCatalog is optional for providers that can select and validate
+// a default without an authenticated catalog request. These checks must be
+// local, since the registry can hold its lock during activation.
+type LocalModelCatalog interface {
+	DefaultModelID() string
+	ValidateModel(modelID string) error
+}
+
 // ModelNoticer is an optional provider capability: warnings to show when a
 // model becomes active, such as a scheduled retirement or a configured
 // setting the model cannot use. Each notice is one line.

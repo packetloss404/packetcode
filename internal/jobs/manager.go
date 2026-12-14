@@ -1170,6 +1170,16 @@ func (m *Manager) resolveProviderModel(req SpawnRequest) (modelBinding, *SpawnEr
 	if provSlug == "" {
 		provSlug = defaultProvider
 	}
+	// An explicit provider change must not inherit another provider's model.
+	if reg != nil && provSlug != "" && modelID == "" && (defaultModel == "" || provSlug != defaultProvider) {
+		active, _ := reg.Active()
+		if active == nil || active.Slug() != provSlug {
+			p, _ := reg.Get(provSlug)
+			if d, ok := p.(provider.LocalModelCatalog); ok {
+				modelID = d.DefaultModelID()
+			}
+		}
+	}
 	if modelID == "" {
 		modelID = defaultModel
 	}

@@ -336,6 +336,7 @@ Bare `/plan` toggles the mode. You must finish or cancel an active foreground tu
 | `gemini` | Google Gemini API key. |
 | `minimax` | MiniMax API key. |
 | `deepseek` | DeepSeek API key. |
+| `subq` | SubQ API key for Savant chat and tools. |
 | `grok` | xAI API key. |
 | `mistral` | Mistral API key. |
 | `openrouter` | OpenRouter API key. |
@@ -367,6 +368,7 @@ PACKETCODE_ANTHROPIC_API_KEY
 PACKETCODE_GEMINI_API_KEY
 PACKETCODE_MINIMAX_API_KEY
 PACKETCODE_DEEPSEEK_API_KEY
+PACKETCODE_SUBQ_API_KEY
 PACKETCODE_GROK_API_KEY
 PACKETCODE_MISTRAL_API_KEY
 PACKETCODE_OPENROUTER_API_KEY
@@ -384,6 +386,15 @@ Open the model picker portably with `/model` (`Alt+M` also works when Alt is rep
 ```
 
 `/models` is an alias that opens the picker. Use the picker when unsure of the exact ID; it loads the catalog available to the active provider/account.
+
+### SubQ Savant
+
+Use `/provider add subq` or set `PACKETCODE_SUBQ_API_KEY`, then select
+`/provider subq`. The default `subq-savant-1.4` supports a shared
+4M-token window. The moving alias `subq-savant-latest` is also accepted.
+Run `/effort` to inspect the level or choose `low`, `high` or `max`.
+The default is high. Cached tokens count toward context and reasoning
+counts toward output. See [SubQ setup and privacy](providers.md#subq-savant).
 
 ### Codex reasoning effort
 

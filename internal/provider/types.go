@@ -88,6 +88,9 @@ type ChatRequest struct {
 	Messages []Message
 	Tools    []ToolDefinition
 	Stream   bool
+	// SessionID is local affinity information. Only a provider that supports
+	// prompt caching should derive a provider-specific key from it.
+	SessionID string `json:"-"`
 	// SugarCache carries member/session cache-affinity and governor hints to
 	// Sugar. Generic and direct provider adapters deliberately ignore it.
 	SugarCache *SugarCacheMetadata `json:"-"`
@@ -190,13 +193,14 @@ type ToolCallDelta struct {
 type Usage struct {
 	InputTokens              int
 	OutputTokens             int
+	ReasoningTokens          int // optional subset of OutputTokens
 	CacheCreationInputTokens int
 	CacheReadInputTokens     int
 }
 
 // StreamEvent is the provider-agnostic envelope yielded by ChatCompletion.
-// Exactly one of TextDelta / ToolCall / Usage / Error is meaningful, keyed
-// off Type.
+// A terminal error can carry billed usage, for example a reasoning-only
+// completion that exhausted its output budget.
 type StreamEvent struct {
 	Type      EventType
 	TextDelta string

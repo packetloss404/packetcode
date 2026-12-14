@@ -11,11 +11,50 @@ packetcode supports these provider slugs:
 | `gemini` | Yes | Uses the Google Gemini API; it does not reuse Gemini CLI authentication. |
 | `minimax` | Yes | Uses MiniMax's OpenAI-compatible API surface. |
 | `deepseek` | Yes | Uses DeepSeek's OpenAI-compatible API (`api.deepseek.com`). |
+| `subq` | Yes | [SubQ Savant](#subq-savant) via Chat Completions. |
 | `grok` | Yes | Uses xAI's OpenAI-compatible API (`api.x.ai`) with an xAI API key. |
 | `mistral` | Yes | Uses Mistral AI's OpenAI-compatible API (`api.mistral.ai`). |
 | `openrouter` | Yes | Lists models and pricing from OpenRouter. |
 | `ollama` | No | Uses a reachable Ollama server. |
 | custom slug | Optional | Uses a user-configured OpenAI-compatible `/v1` endpoint. |
+
+## SubQ Savant
+
+For a source build with SubQ support, set `PACKETCODE_SUBQ_API_KEY` in the
+environment or your private PacketCode `.env` file. You can also use
+`/provider add subq` to validate and save a key. The built-in provider uses
+`https://api.subq.ai/v1`. No SubQ credentials are required for other providers.
+
+```sh
+packetcode --provider subq
+packetcode run --provider subq --model subq-savant-1.4 "Describe this project"
+```
+
+The first command selects SubQ for that launch. In the TUI, `/provider subq`
+switches and saves the selection. Use `/model` for the discovered catalog or
+`/model subq-savant-latest` for the moving alias. The default and offline
+fallback are `subq-savant-1.4`. Snap is a Decisions model and cannot run an
+agent. Use `/effort low`, `/effort high` or `/effort max`. Reset with
+`/effort default` to use high. Reasoning is always enabled.
+
+The four-million-token window includes input, reasoning and answer.
+Automatic compaction still honors the configured threshold. Long prompts can
+take longer than 60 seconds to start. If the service is healthy but quiet,
+adjust `[behavior].provider_stall_timeout` in seconds. That setting applies
+to every provider. Use `packetcode doctor` to check local configuration
+and credential origin. A cached model list does not prove API access.
+
+PacketCode sends the conversation and tool results to this hosted service
+and derives an opaque cache key per session. Costs use standard rates
+with discounted cached input. Promotions and account terms may differ.
+Review [SubQ retention](https://docs.subq.ai/using-the-api/data-retention/)
+before sending sensitive data. See the [integration notes](research/subq-provider.md)
+for sources, limitations and offline test coverage.
+
+An existing `[providers.subq]` with `type = "openai_compatible"` (or
+`"openai-compatible"`) keeps its custom URL, headers, models and key policy.
+To use both, assign your custom endpoint a separate slug and credential
+variable before adding the hosted key.
 
 ## Codex Subscription
 
@@ -141,6 +180,7 @@ PACKETCODE_ANTHROPIC_API_KEY
 PACKETCODE_GEMINI_API_KEY
 PACKETCODE_MINIMAX_API_KEY
 PACKETCODE_DEEPSEEK_API_KEY
+PACKETCODE_SUBQ_API_KEY
 PACKETCODE_GROK_API_KEY
 PACKETCODE_MISTRAL_API_KEY
 PACKETCODE_OPENROUTER_API_KEY
@@ -259,6 +299,10 @@ default_model = "MiniMax-M3"
 [providers.deepseek]
 api_key = "sk-..."
 default_model = "deepseek-chat"
+
+[providers.subq]
+default_model = "subq-savant-1.4"
+reasoning_effort = "high"
 
 [providers.grok]
 api_key = "xai-..."

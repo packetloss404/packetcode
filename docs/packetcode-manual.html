@@ -546,6 +546,7 @@ packetcode sugar login</code></pre>
               <tr><td><code>anthropic</code></td><td>Anthropic API key</td><td>Anthropic Messages API.</td></tr>
               <tr><td><code>gemini</code></td><td>Google API key</td><td>Does not reuse Gemini CLI login.</td></tr>
               <tr><td><code>minimax</code>, <code>deepseek</code>, <code>grok</code>, <code>mistral</code></td><td>Provider API key</td><td>Hosted OpenAI-compatible APIs.</td></tr>
+              <tr><td><code>subq</code></td><td>SubQ API key</td><td>Savant chat and tools with a shared 4M-token window.</td></tr>
               <tr><td><code>openrouter</code></td><td>OpenRouter API key</td><td>OpenRouter catalog and routing.</td></tr>
               <tr><td><code>ollama</code></td><td>None</td><td>Requires a reachable Ollama daemon.</td></tr>
               <tr><td>Custom slug</td><td>Optional/configured</td><td>OpenAI-compatible <code>/v1</code> endpoint.</td></tr>
@@ -562,6 +563,9 @@ packetcode sugar login</code></pre>
 /model gpt-6.3-astra</code></pre>
         <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Switching in the TUI persists the active provider and model as the default.</p>
         <p>Environment variables override stored credentials. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
+
+        <h3 id="subq-savant">SubQ Savant</h3>
+        <p>Set <code>PACKETCODE_SUBQ_API_KEY</code> or use <code>/provider add subq</code>, then select <code>/provider subq</code>. The default is <code>subq-savant-1.4</code>. Choose <code>low</code>, <code>high</code> or <code>max</code> with <code>/effort</code>. The default is high. Reasoning counts toward output. Cached input still occupies context.</p>
 
         <h3 id="codex-subscription">Codex subscription and <code>/effort</code></h3>
         <p>The <code>codex</code> provider rereads its OAuth file for every request. If its access token expires, packetcode exchanges the stored refresh token and atomically updates the same file while preserving unrelated fields. API-key-only Codex auth is not accepted here; use the <code>openai</code> provider for API-key billing.</p>

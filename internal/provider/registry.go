@@ -9,7 +9,7 @@ import (
 
 // displayOrder controls the order providers appear in the selector modal.
 // It matches the order in the vision doc so the UI feels consistent.
-var displayOrder = []string{"sugar", "openai", "codex", "anthropic", "gemini", "minimax", "deepseek", "grok", "mistral", "openrouter", "ollama"}
+var displayOrder = []string{"sugar", "openai", "codex", "anthropic", "gemini", "minimax", "deepseek", "subq", "grok", "mistral", "openrouter", "ollama"}
 
 // DisplayOrder returns the canonical provider display order used by the TUI.
 func DisplayOrder() []string {
@@ -97,16 +97,19 @@ func (r *Registry) Slugs() []string {
 	return out
 }
 
-// SetActive switches the active provider and model atomically. The model is
-// not validated against the provider's ListModels — callers (the slash
-// command handler and the setup flow) are responsible for offering only
-// valid choices.
+// SetActive switches the pair atomically. Providers with a closed catalog
+// can reject incompatible IDs locally, including on resume and CLI overrides.
 func (r *Registry) SetActive(slug, modelID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.providers[slug]
 	if !ok {
 		return fmt.Errorf("provider %q not registered", slug)
+	}
+	if v, ok := p.(LocalModelCatalog); ok {
+		if err := v.ValidateModel(modelID); err != nil {
+			return err
+		}
 	}
 	r.active = p
 	r.activeModel = modelID

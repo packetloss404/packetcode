@@ -1,0 +1,186 @@
+// Package subq implements SubQ Savant via stateless Chat Completions.
+package subq
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/openaicompat"
+)
+
+const (
+	Slug           = "subq"
+	DefaultBaseURL = "https://api.subq.ai/v1"
+	DefaultModel   = "subq-savant-1.4"
+	LatestModel    = "subq-savant-latest"
+	contextWindow  = 4_000_000
+	// Published standard USD per million tokens. See docs/research/subq-provider.md.
+	inputRate  = 0.10
+	cacheRate  = 0.01
+	outputRate = 0.50
+)
+
+type Provider struct {
+	client *openaicompat.Client
+	mu     sync.RWMutex
+	effort string
+}
+
+func New(key string) *Provider { return NewWithBaseURL(DefaultBaseURL, key) }
+
+func NewWithBaseURL(baseURL, key string) *Provider {
+	client := openaicompat.NewClient(baseURL, strings.TrimSpace(key))
+	p := &Provider{client: client, effort: "high"}
+	client.StrictStream = true
+	client.ExtraChatFields = p.chatFields
+	return p
+}
+
+func (*Provider) Name() string               { return "SubQ" }
+func (*Provider) Slug() string               { return Slug }
+func (*Provider) BrandColor() lipgloss.Color { return "#27B6A1" }
+
+// /models reports IDs without endpoint or tool capabilities. Only enable
+// reviewed chat models. Snap is a Decisions model, even on the same account.
+func IsChatModel(id string) bool { return id == DefaultModel || id == LatestModel }
+
+func (*Provider) RecognizesModel(id string) bool { return IsChatModel(id) }
+func (*Provider) DefaultModelID() string         { return DefaultModel }
+func (*Provider) ValidateModel(id string) error {
+	if !IsChatModel(id) {
+		return fmt.Errorf("unsupported SubQ chat model %q; choose %s or %s", id, DefaultModel, LatestModel)
+	}
+	return nil
+}
+func (*Provider) SupportsTools(id string) bool { return IsChatModel(id) }
+func (*Provider) ContextWindow(id string) int {
+	if IsChatModel(id) {
+		return contextWindow
+	}
+	return 0
+}
+
+func (*Provider) Pricing(id string) (float64, float64) {
+	if IsChatModel(id) {
+		return inputRate, outputRate
+	}
+	return 0, 0
+}
+func (*Provider) CacheMultipliers(string) (float64, float64) { return cacheRate / inputRate, 1 }
+
+func (p *Provider) ValidateKey(ctx context.Context, key string) error {
+	return p.client.ValidateKey(ctx, strings.TrimSpace(key))
+}
+
+func model(id string) provider.Model {
+	name := "SubQ Savant 1.4"
+	if id == LatestModel {
+		name = "SubQ Savant (latest)"
+	}
+	return provider.Model{ID: id, DisplayName: name, SupportsTools: true, ContextWindow: contextWindow, InputPer1M: inputRate, OutputPer1M: outputRate}
+}
+
+func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if p.client.APIKey == "" {
+		return []provider.Model{model(DefaultModel)}, nil
+	}
+	// Leave room to return the pinned fallback before the picker's deadline.
+	listCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	raw, err := p.client.ListModels(listCtx)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	var status *openaicompat.ModelListError
+	if errors.As(err, &status) && (status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden) {
+		return nil, err
+	}
+	if err != nil || len(raw) == 0 {
+		return []provider.Model{model(DefaultModel)}, nil
+	}
+	var out []provider.Model
+	for _, id := range []string{DefaultModel, LatestModel} {
+		for _, m := range raw {
+			if m.ID == id {
+				out = append(out, model(id))
+				break
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("SubQ lists no supported Savant chat models for this key")
+	}
+	return out, nil
+}
+
+func (*Provider) ReasoningEfforts(id string) []provider.ReasoningEffort {
+	if !IsChatModel(id) {
+		return nil
+	}
+	return []provider.ReasoningEffort{
+		{ID: "low", Description: "Less reasoning"},
+		{ID: "high", Description: "Default"},
+		{ID: "max", Description: "Most reasoning"},
+	}
+}
+
+func (p *Provider) ReasoningEffort(id string) string {
+	if !IsChatModel(id) {
+		return ""
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.effort
+}
+
+func (p *Provider) SetReasoningEffort(id, effort string) error {
+	if err := p.ValidateModel(id); err != nil {
+		return err
+	}
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	switch effort {
+	case "", "default", "auto":
+		effort = "high"
+	case "low", "high", "max":
+	default:
+		return fmt.Errorf("SubQ supports low, high or max reasoning effort")
+	}
+	p.mu.Lock()
+	p.effort = effort
+	p.mu.Unlock()
+	return nil
+}
+
+func (p *Provider) chatFields(req provider.ChatRequest) (map[string]any, error) {
+	fields := map[string]any{"reasoning_effort": p.ReasoningEffort(req.Model)}
+	if req.SessionID != "" {
+		// Never expose a raw session identifier, workspace or prompt as a key.
+		fields["prompt_cache_key"] = fmt.Sprintf("%x", sha256.Sum256([]byte("packetcode:subq:"+req.SessionID)))
+	}
+	return fields, nil
+}
+
+func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if p.client.APIKey == "" {
+		return nil, fmt.Errorf("SubQ requires PACKETCODE_SUBQ_API_KEY or a configured API key")
+	}
+	if err := p.ValidateModel(req.Model); err != nil {
+		return nil, err
+	}
+	return p.client.ChatCompletion(ctx, req)
+}

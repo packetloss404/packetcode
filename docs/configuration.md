@@ -42,6 +42,11 @@ default_model = "MiniMax-M3"
 api_key = "sk-..."
 default_model = "deepseek-chat"
 
+# Optional. Set PACKETCODE_SUBQ_API_KEY separately.
+[providers.subq]
+default_model = "subq-savant-1.4"
+reasoning_effort = "high" # low, high or max
+
 [providers.grok]
 api_key = "xai-..."
 default_model = "grok-4.5"

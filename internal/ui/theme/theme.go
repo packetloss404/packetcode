@@ -50,6 +50,7 @@ var providerColors = map[string]lipgloss.Color{
 	"gemini":     lipgloss.Color("#4285F4"),
 	"minimax":    lipgloss.Color("#FF8C00"),
 	"deepseek":   lipgloss.Color("#4D6BFE"),
+	"subq":       lipgloss.Color("#27B6A1"),
 	"grok":       lipgloss.Color("#9CA3AF"),
 	"mistral":    lipgloss.Color("#FA500F"),
 	"openrouter": lipgloss.Color("#EC4899"),

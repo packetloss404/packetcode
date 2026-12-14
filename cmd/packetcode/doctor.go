@@ -20,6 +20,7 @@ import (
 	"github.com/packetcode/packetcode/internal/jobs"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider/codexauth"
+	"github.com/packetcode/packetcode/internal/provider/subq"
 )
 
 type doctorReport struct {
@@ -470,6 +471,9 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 
 	reported := map[string]bool{}
 	for _, slug := range builtInProviderSlugs() {
+		if usesCustomProvider(cfg, slug) {
+			continue
+		}
 		if slug == "sugar" && !cfg.SugarIsEnabled() {
 			continue
 		}
@@ -484,7 +488,7 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 		if source == "missing" {
 			status = doctorWarn
 			message = slug + " credential missing"
-			fix = "Open /provider add " + slug + " or set PACKETCODE_" + strings.ToUpper(slug) + "_API_KEY"
+			fix = "Open /provider add " + slug + " or set " + cfg.ProviderAPIKeyEnvName(slug)
 		}
 		r.add("providers."+slug, "providers", status, message, source, fix, "docs/providers.md")
 	}
@@ -495,7 +499,7 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 			// active or malformed provider. Re-enabling restores it.
 			continue
 		}
-		if isBuiltInProvider(slug) && !customSugar {
+		if isBuiltInProvider(slug) && !usesCustomProvider(cfg, slug) {
 			if invalid := builtInProviderCustomFields(slug, pc); len(invalid) > 0 {
 				r.add("providers."+slug+".custom_fields", "providers", doctorFail, "built-in provider has custom-provider fields", strings.Join(invalid, ", "), "Remove custom-provider fields from [providers."+slug+"] or choose a new custom slug", "docs/providers.md")
 			}
@@ -600,12 +604,14 @@ func addDefaultProviderChecks(r *doctorReport, cfg *config.Config) {
 	}
 	model := strings.TrimSpace(cfg.Default.Model)
 	if model == "" {
-		if pc, ok := cfg.Providers[active]; ok {
-			model = strings.TrimSpace(pc.DefaultModel)
-		}
+		model = strings.TrimSpace(providerDefaultModel(cfg, active))
 	}
 	if model == "" {
 		r.add("config.default_model", "config", doctorFail, "default model missing", active, "Run /model or set [default].model in "+doctorConfigPath(), "docs/configuration.md")
+		return
+	}
+	if active == subq.Slug && !pc.IsOpenAICompatible() && !subq.IsChatModel(model) {
+		r.add("config.default_model", "config", doctorFail, "unsupported SubQ chat model", active, "Choose "+subq.DefaultModel+" or "+subq.LatestModel, "docs/providers.md#subq-savant")
 		return
 	}
 	r.add("config.default_provider", "config", doctorOK, "default provider/model configured", active+" / "+model, "", "docs/configuration.md")

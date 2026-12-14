@@ -1,0 +1,11 @@
+: synthetic, no external requests
+
+data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning":"synthetic trace"}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"hel"}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":3999980,"completion_tokens":20,"total_tokens":4000000,"prompt_tokens_details":{"cached_tokens":3000000},"completion_tokens_details":{"reasoning_tokens":15}}}
+
+data: [DONE]
