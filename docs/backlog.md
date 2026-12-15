@@ -28,7 +28,7 @@ below retain implementation evidence, decisions and scope limits.
 | Security and reliability | P1 · partial | Test sensitive output from hooks, status lines, job artifacts and provider streams with synthetic credentials. Cover alternate encodings on success and error paths. Exact matches alone cannot cover arbitrary transformations. |
 | Bugs | P1 · reproducible under load | Stabilize job and workflow lifecycle tests under CPU contention and slow file syncs. Reproduce with disk-backed temporary storage, preserve deadlines and capture timing. |
 | Remote workspaces | P1 · partial | Verify cancellation and late replies against a controlled SSH host, including disconnect during rename. Bound stalled SSH session setup without closing unrelated sessions. This needs a transport isolation test before changing connection ownership. |
-| [SubQ Savant](#providers-and-local-models) | P1 · implemented in source | Offline PacketCode integration and handoff are complete. Confirm service behavior separately before reporting live benchmark results. |
+| [SubQ Savant](#providers-and-local-models) | P1 · released in v0.8.0 | PacketCode integration and handoff are complete. Confirm service behavior separately before reporting live benchmark results. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Performance | P2 · planned | Measure occupied context without storing prompt text. Confirm token counts against supported provider fixtures. |
 | Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |

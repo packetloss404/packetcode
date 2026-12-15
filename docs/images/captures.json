@@ -1,11 +1,11 @@
 {
-  "captured_on": "2026-12-12",
+  "captured_on": "2026-12-15",
   "application": "PacketCode",
-  "version": "0.7.0",
-  "commit": "ef8b91ca704c99f0cc4f72b27a17b5865848992c",
+  "version": "0.8.0",
+  "commit": "dabb9cc93e2a6c107ce5b85cecf5b032143095d5",
   "platform": "linux-amd64",
-  "release_archive_sha256": "8aeef5e932c8acb89f8740e71e427fb28ab8926a00b32f3ff5ac0f649efd9e61",
-  "executable_sha256": "502c5573449cf03ca1efb4457a31497b3341c7e6d51c176248149d32adab7baa",
+  "release_archive_sha256": "edf2e8e0cd95001172634d83e06c4423664f1a3c4896a4370e6961bc5b1973fa",
+  "executable_sha256": "fecd0cc97c3bf4853ce0563f9c8ca1de2df08efceb8c581a6e8a641f10aa492b",
   "provider": "local-demo",
   "model": "demo-code",
   "response_source": "scripted loopback-only demo provider",
@@ -20,8 +20,8 @@
   "screenshots": [
     {
       "file": "packetcode-chat.jpg",
-      "image_sha256": "783931f7d6b30af77b655a4136a21edc4f4738f0545033eebd0b8e3cdfb1ae9b",
-      "ansi_sha256": "91871b371b2e673bdda3faeffaca4f24ab12369b4c7fd30b9ecaffe03e0ae390",
+      "image_sha256": "67fbe9136f5f9725723151abbc2af0659e7b427c545293d58433a48a0b269e35",
+      "ansi_sha256": "aaee410fc32f2698d07d72b936bd8a04183e4c4cb73d38b3ee76bc9fafba5e5e",
       "viewport": {
         "width": 1280,
         "height": 720
@@ -36,8 +36,8 @@
     },
     {
       "file": "packetcode-approval.jpg",
-      "image_sha256": "9b9527857f5065905b447d3562c1b282ff2191e89113db4298202557d890b636",
-      "ansi_sha256": "1bd83ad784497185257ba04ca1fda8d7ab376d931b5ee28763e39e9815c7376c",
+      "image_sha256": "0654213935a9c8971c29337b973173304ecb6fa614810ef8940a011dfd20e512",
+      "ansi_sha256": "53ff4c5f002c5d42783744ad27e2690ebd950301b5563aa40dbe9c27f411b7e8",
       "viewport": {
         "width": 1280,
         "height": 720
@@ -52,8 +52,8 @@
     },
     {
       "file": "packetcode-agents.jpg",
-      "image_sha256": "4e5302b6ff6da277c43bf6d473170cf90e6afb00ea4a06b8258d731c2cc0a890",
-      "ansi_sha256": "2aad130b571f13f07ad3d8308cc736f45bbd4f6632505b539ada91ec4fcde163",
+      "image_sha256": "50d34bb0408ac73104bfbc5a7218affc28b0ea611aff4f5c3af51ab581f18a81",
+      "ansi_sha256": "7137091b7f7a3bad212a288abe7479b0f7cf0b13abb8ec9fd140e6be9121b310",
       "viewport": {
         "width": 1280,
         "height": 720
@@ -68,8 +68,8 @@
     },
     {
       "file": "packetcode-models.jpg",
-      "image_sha256": "5fc1729bb71a5d9700ca88afc8b92c61d6c36a091493931ebfe443d0b9e58963",
-      "ansi_sha256": "4e8327bba44277a5560e5139f1a44d08c48a86d6253ec2e83a6e5fce4fcd2135",
+      "image_sha256": "687bad48f12281e85c13602a2cdbb2f375d113c4f21acfcc3983a32af52f71cf",
+      "ansi_sha256": "6ad6c9ec140f781205c03dcc73b4e444034120e7aa9d5c60eea5ec5101fb518e",
       "viewport": {
         "width": 1280,
         "height": 720
