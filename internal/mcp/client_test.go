@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/testwait"
 )
 
 // stubInfo is the ClientInfo every test in this file uses.
@@ -153,35 +155,49 @@ func TestClient_CallTool_IsError(t *testing.T) {
 	assert.True(t, res.IsError)
 }
 
-// TestClient_CallTool_TimeoutDistinguishesParentContext asserts a
-// server-side tools/call timeout uses the MCP timeout sentinel.
-func TestClient_CallTool_TimeoutDistinguishesParentContext(t *testing.T) {
+const stubCallTimeout = 50 * time.Millisecond
+
+// Hold the reply until cleanup. The deliberately slower initialize response
+// catches accidental reuse of the tool deadline during fixture setup.
+func newTimeoutClient(t *testing.T, name, tool string) *Client {
+	t.Helper()
 	hold := make(chan struct{})
-	stub := makeBasicStub(t, "stub", []ServerTool{{Name: "slow"}}, map[string]StubHandler{
+	stub := makeBasicStub(t, name, []ServerTool{{Name: tool}}, map[string]StubHandler{
+		"initialize": func(params json.RawMessage) (any, *ErrorObj) {
+			time.Sleep(stubCallTimeout + 10*time.Millisecond)
+			return DefaultInitializeHandler(name)(params)
+		},
 		"tools/call": func(_ json.RawMessage) (any, *ErrorObj) {
 			<-hold
 			return map[string]any{"content": []any{}, "isError": false}, nil
 		},
 	})
 	stub.Start()
-	defer func() {
+	t.Cleanup(func() {
 		close(hold)
 		stub.Stop()
-	}()
+	})
 
 	cli, err := newClientFromIO(
-		context.Background(),
-		"stub",
+		t.Context(), name,
 		stub.StdinWriter(),
 		stub.StdoutReader(),
 		nil, nil,
-		50*time.Millisecond,
+		testwait.Timeout(time.Second), stubCallTimeout,
 		stubInfo,
 	)
 	require.NoError(t, err)
+	return cli
+}
 
-	_, err = cli.CallTool(context.Background(), "slow", nil)
+// TestClient_CallTool_TimeoutDistinguishesParentContext asserts a
+// server-side tools/call timeout uses the MCP timeout sentinel.
+func TestClient_CallTool_TimeoutDistinguishesParentContext(t *testing.T) {
+	cli := newTimeoutClient(t, "stub", "slow")
+	start := time.Now()
+	_, err := cli.CallTool(t.Context(), "slow", nil)
 	require.Error(t, err)
+	require.GreaterOrEqual(t, time.Since(start), stubCallTimeout)
 	assert.True(t, errors.Is(err, ErrToolCallTimeout), "unexpected error: %v", err)
 	assert.False(t, errors.Is(err, context.DeadlineExceeded), "tool timeout should use the MCP timeout sentinel")
 }

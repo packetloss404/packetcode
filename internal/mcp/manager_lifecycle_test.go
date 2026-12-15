@@ -41,7 +41,8 @@ func lifecycleManager(t *testing.T) (*Manager, *heldMCPClose) {
 	cmd, stdin, stdout, logFile, err := spawnServerProcess(m.cfg.Servers[0], m.cfg.LogDir)
 	require.NoError(t, err)
 	gate := &heldMCPClose{WriteCloser: stdin, entered: make(chan struct{}), release: make(chan struct{})}
-	c, err := newClientFromIO(context.Background(), "lifecycle", gate, stdout, logFile, cmd, testwait.Timeout(time.Second), m.cfg.ClientInfo)
+	timeout := testwait.Timeout(time.Second)
+	c, err := newClientFromIO(context.Background(), "lifecycle", gate, stdout, logFile, cmd, timeout, timeout, m.cfg.ClientInfo)
 	require.NoError(t, err)
 	// Handshake failures must be able to close the pipe before the test has
 	// an opportunity to release the barrier.

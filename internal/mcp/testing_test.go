@@ -235,13 +235,14 @@ func NewClientWithStub(name string, stub *StubServer, info ClientInfo, timeoutSe
 	if timeoutSec > 0 {
 		timeout = timeoutSec
 	}
+	budget := time.Duration(timeout) * time.Second
 	return newClientFromIO(
 		context.Background(),
 		name,
 		stub.StdinWriter(),
 		stub.StdoutReader(),
 		nil, nil,
-		time.Duration(timeout)*time.Second,
+		budget, budget,
 		info,
 	)
 }

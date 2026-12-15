@@ -142,7 +142,10 @@ func TestManager_ReadOnlyJobWithoutVerifyRootCannotSeeWorktree(t *testing.T) {
 
 	work, perr := mgr.Spawn(SpawnRequest{Prompt: "WORK: write the candidate", AllowWrite: true})
 	require.Nil(t, perr)
-	waitTerminal(t, mgr, work.ID, StateCompleted)
+	workDone := waitTerminal(t, mgr, work.ID, StateCompleted)
+	require.NotEmpty(t, workDone.WorktreePath)
+	require.FileExists(t, filepath.Join(workDone.WorktreePath, "candidate.txt"))
+	require.NoFileExists(t, filepath.Join(root, "candidate.txt"))
 
 	verifier, perr := mgr.Spawn(SpawnRequest{Prompt: "VERIFY: check the candidate"})
 	require.Nil(t, perr)

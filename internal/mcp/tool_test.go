@@ -173,9 +173,13 @@ func TestClient_CallTool_InvalidJSONParams(t *testing.T) {
 // TestMcpTool_Execute_CtxCancellation asserts that ctx cancellation
 // surfaces as a Go error so the agent loop can abort the turn.
 func TestMcpTool_Execute_CtxCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	hold := make(chan struct{})
 	stub := makeBasicStub(t, "srv", []ServerTool{{Name: "blocky"}}, map[string]StubHandler{
 		"tools/call": func(_ json.RawMessage) (any, *ErrorObj) {
+			// Cancel only once the request has reached the server.
+			cancel()
 			<-hold
 			return map[string]any{"content": []any{}, "isError": false}, nil
 		},
@@ -184,50 +188,22 @@ func TestMcpTool_Execute_CtxCancellation(t *testing.T) {
 
 	cli, err := NewClientWithStub("srv", stub, stubInfo, 5)
 	require.NoError(t, err)
-	defer cli.Close(time.Second)
 	mt := NewMcpTool(cli, cli.Tools()[0])
 
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-	}()
 	_, err = mt.Execute(ctx, json.RawMessage(`{}`))
-	require.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "context canceled"),
-		"unexpected error: %v", err)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 // TestMcpTool_Execute_ToolTimeout surfaces the MCP server timeout as
 // a tool error result instead of aborting the agent turn.
 func TestMcpTool_Execute_ToolTimeout(t *testing.T) {
-	hold := make(chan struct{})
-	stub := makeBasicStub(t, "srv", []ServerTool{{Name: "blocky"}}, map[string]StubHandler{
-		"tools/call": func(_ json.RawMessage) (any, *ErrorObj) {
-			<-hold
-			return map[string]any{"content": []any{}, "isError": false}, nil
-		},
-	})
-	stub.Start()
-	defer func() {
-		close(hold)
-		stub.Stop()
-	}()
-
-	cli, err := newClientFromIO(
-		context.Background(),
-		"srv",
-		stub.StdinWriter(),
-		stub.StdoutReader(),
-		nil, nil,
-		50*time.Millisecond,
-		stubInfo,
-	)
-	require.NoError(t, err)
+	cli := newTimeoutClient(t, "srv", "blocky")
 	mt := NewMcpTool(cli, cli.Tools()[0])
 
+	start := time.Now()
 	res, err := mt.Execute(context.Background(), json.RawMessage(`{}`))
 	require.NoError(t, err)
+	require.GreaterOrEqual(t, time.Since(start), stubCallTimeout)
 	assert.True(t, res.IsError)
 	assert.Contains(t, res.Content, "mcp: tool call timeout")
 	assert.Contains(t, res.Content, "srv.blocky")

@@ -1,10 +1,13 @@
 package git
 
 import (
+	"context"
 	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // gitAvailable returns true if `git` is on PATH. Tests that depend on
@@ -36,10 +39,15 @@ func TestIsRepo_FreshInit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	cmd := exec.Command("git", "-C", dir, "init", "-q", "-b", "main")
-	if err := cmd.Run(); err != nil {
-		t.Skip("git init failed:", err)
-	}
-	assert.True(t, IsRepo(dir))
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git init: %s", out)
+	// Process startup on a loaded runner is unrelated to repository
+	// detection. Exercise both outcomes on the same known-good checkout.
+	require.True(t, isRepo(t.Context(), dir))
+	expired, cancel := context.WithTimeout(t.Context(), -time.Second)
+	defer cancel()
+	require.ErrorIs(t, expired.Err(), context.DeadlineExceeded)
+	assert.False(t, isRepo(expired, dir))
 	// On a freshly-initialised repo with no commit, branch --show-current
 	// can return the configured initial branch ("main") or empty string
 	// depending on git version. Accept either.

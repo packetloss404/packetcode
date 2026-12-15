@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/hooks"
@@ -86,9 +87,14 @@ func TestWaitForJob_HappyPath(t *testing.T) {
 	prov := &scriptedProvider{turns: scriptedHello()}
 	mgr, _ := newTestManager(t, prov)
 
-	snap, _ := mgr.Spawn(SpawnRequest{Prompt: "x"})
-	res, ok := mgr.WaitForJob(snap.ID, 2e9)
-	assert.True(t, ok)
+	snap, perr := mgr.Spawn(SpawnRequest{Prompt: "x"})
+	require.Nil(t, perr)
+	// This wait includes the worker's session and terminal record writes.
+	// The separate timeout test below exercises the actual short deadline.
+	start := time.Now()
+	res, ok := mgr.WaitForJob(snap.ID, testwait.Timeout(2*time.Second))
+	t.Logf("job %s completion and consumption took %s", snap.ID, time.Since(start))
+	require.True(t, ok, "job %s did not produce a result", snap.ID)
 	assert.Equal(t, StateCompleted, res.State)
 	assert.Equal(t, snap.ID, res.JobID)
 	assert.Equal(t, ResultStatusConsumed, res.Status)
@@ -103,10 +109,19 @@ func TestWaitForJob_Timeout(t *testing.T) {
 	prov := &scriptedProvider{holdOpen: true}
 	mgr, _ := newTestManager(t, prov)
 
-	snap, _ := mgr.Spawn(SpawnRequest{Prompt: "x"})
-	_, ok := mgr.WaitForJob(snap.ID, 50_000_000) // 50ms
-	assert.False(t, ok)
+	snap, perr := mgr.Spawn(SpawnRequest{Prompt: "x"})
+	require.Nil(t, perr)
+	waitFor(t, 2*time.Second, "held provider received the job", func() bool {
+		return len(prov.snapshotRequests()) != 0
+	})
+	const timeout = 50 * time.Millisecond
+	start := time.Now()
+	_, ok := mgr.WaitForJob(snap.ID, timeout)
+	elapsed := time.Since(start)
+	require.False(t, ok)
+	require.GreaterOrEqual(t, elapsed, timeout, "wait returned before its deadline")
 	mgr.Cancel(snap.ID)
+	waitTerminal(t, mgr, snap.ID, StateCancelled)
 }
 
 func TestRunJob_PassesHooksToBackgroundAgent(t *testing.T) {
