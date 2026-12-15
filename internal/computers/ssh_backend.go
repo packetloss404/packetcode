@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -27,6 +28,7 @@ const (
 	sshDialTimeout        = 10 * time.Second
 	sshKeepaliveEvery     = 30 * time.Second
 	sshCancelDrainTimeout = 2 * time.Second
+	sshMaxPendingSetups   = 8
 	sshMaxReadFileBytes   = maxReadFileBytes
 )
 
@@ -42,9 +44,12 @@ type SSHBackend struct {
 
 	// A single slot serializes file tools without blocking independent
 	// command channels, keepalives, or transport shutdown.
-	sftpSlot  chan struct{}
-	closeOnce sync.Once
-	closed    chan struct{}
+	sftpSlot chan struct{}
+	// Unanswered channel opens cannot be recalled without disconnecting
+	// the entire client. Bound outstanding setups, not running commands.
+	setupSlots chan struct{}
+	closeOnce  sync.Once
+	closed     chan struct{}
 }
 
 // NewSSHBackend connects to a pinned SSH computer. Authentication uses the
@@ -93,55 +98,57 @@ func NewSSHBackend(ctx context.Context, computer Computer) (*SSHBackend, error) 
 		diaglog.L().Warn("ssh.connect", "computer", norm.Name, "addr", addr, "user", norm.SSHUser, "stage", "dial", "error", err.Error())
 		return nil, fmt.Errorf("ssh %s: dial: %w", norm.Name, err)
 	}
-	_ = raw.SetDeadline(time.Now().Add(sshDialTimeout))
-	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, config)
-	if err != nil {
+	// Until the backend is handed off, this transport belongs only to the
+	// constructor. Interrupt handshake, SFTP startup and root validation.
+	setup, cancel := context.WithTimeout(ctx, sshDialTimeout)
+	defer cancel()
+	closeSetup := sync.OnceFunc(func() {
 		_ = raw.Close()
 		if agentConn != nil {
 			_ = agentConn.Close()
 		}
-		diaglog.L().Warn("ssh.connect", "computer", norm.Name, "addr", addr, "user", norm.SSHUser, "stage", "handshake", "error", err.Error())
-		return nil, fmt.Errorf("ssh %s: handshake: %w", norm.Name, err)
+	})
+	stop := context.AfterFunc(setup, closeSetup)
+	setupError := func(stage string, err error) error {
+		closeSetup()
+		if setup.Err() != nil {
+			err = setup.Err()
+		}
+		return fmt.Errorf("ssh %s: %s: %w", norm.Name, stage, err)
 	}
-	_ = raw.SetDeadline(time.Time{})
+	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, config)
+	if err != nil {
+		diaglog.L().Warn("ssh.connect", "computer", norm.Name, "addr", addr, "user", norm.SSHUser, "stage", "handshake", "error", err.Error())
+		return nil, setupError("handshake", err)
+	}
 	client := ssh.NewClient(conn, chans, reqs)
 	sftpClient, err := sftp.NewClient(client)
 	if err != nil {
-		_ = client.Close()
-		if agentConn != nil {
-			_ = agentConn.Close()
-		}
-		return nil, fmt.Errorf("ssh %s: start sftp: %w", norm.Name, err)
+		return nil, setupError("start sftp", err)
 	}
 	resolvedRoot, err := sftpClient.RealPath(path.Clean(norm.ProjectRoots[0]))
 	if err != nil {
-		_ = sftpClient.Close()
-		_ = client.Close()
-		if agentConn != nil {
-			_ = agentConn.Close()
-		}
-		return nil, fmt.Errorf("ssh %s: resolve project root: %w", norm.Name, err)
+		return nil, setupError("resolve project root", err)
 	}
 	info, err := sftpClient.Stat(resolvedRoot)
-	if err != nil || !info.IsDir() {
-		_ = sftpClient.Close()
-		_ = client.Close()
-		if agentConn != nil {
-			_ = agentConn.Close()
-		}
-		if err != nil {
-			return nil, fmt.Errorf("ssh %s: inspect project root: %w", norm.Name, err)
-		}
-		return nil, fmt.Errorf("ssh %s: project root %s is not a directory", norm.Name, resolvedRoot)
+	if err != nil {
+		return nil, setupError("inspect project root", err)
+	}
+	if !info.IsDir() {
+		return nil, setupError("inspect project root", fmt.Errorf("%s is not a directory", resolvedRoot))
+	}
+	if !stop() || setup.Err() != nil {
+		return nil, setupError("connect", setup.Err())
 	}
 	b := &SSHBackend{
-		computer: norm,
-		root:     path.Clean(resolvedRoot),
-		client:   client,
-		sftp:     sftpClient,
-		sftpSlot: make(chan struct{}, 1),
-		agent:    agentConn,
-		closed:   make(chan struct{}),
+		computer:   norm,
+		root:       path.Clean(resolvedRoot),
+		client:     client,
+		sftp:       sftpClient,
+		sftpSlot:   make(chan struct{}, 1),
+		setupSlots: make(chan struct{}, sshMaxPendingSetups),
+		agent:      agentConn,
+		closed:     make(chan struct{}),
 	}
 	diaglog.L().Info("ssh.connect", "computer", norm.Name, "addr", addr, "user", norm.SSHUser,
 		"root", b.root, "agent", agentConn != nil)
@@ -493,13 +500,17 @@ func (b *SSHBackend) WriteFile(ctx context.Context, name string, data []byte) er
 	if ctx.Done() != nil {
 		data = bytes.Clone(data)
 	}
+	var committing atomic.Bool
 	_, err := withSFTP(ctx, b, func() (struct{}, error) {
-		return struct{}{}, b.writeFileLocked(ctx, name, data)
+		return struct{}{}, b.writeFileLocked(ctx, name, data, &committing)
 	})
+	if err != nil && committing.Load() {
+		return fmt.Errorf("remote rename unconfirmed, inspect the destination before retrying: %w", err)
+	}
 	return err
 }
 
-func (b *SSHBackend) writeFileLocked(ctx context.Context, name string, data []byte) error {
+func (b *SSHBackend) writeFileLocked(ctx context.Context, name string, data []byte, committing *atomic.Bool) error {
 	resolved, err := b.resolveLocked(ctx, name, true)
 	if err != nil {
 		return err
@@ -552,19 +563,23 @@ func (b *SSHBackend) writeFileLocked(ctx context.Context, name string, data []by
 	}
 	// Never issue a new rename after observing cancellation. A rename
 	// already sent to the peer cannot be recalled.
+	committing.Store(true)
 	if err := ctx.Err(); err != nil {
 		_ = b.sftp.Remove(tmp)
 		return err
 	}
-	if err := b.sftp.PosixRename(tmp, resolved); err != nil {
-		if cancelErr := ctx.Err(); cancelErr != nil {
-			_ = b.sftp.Remove(tmp)
-			return cancelErr
+	err = b.sftp.PosixRename(tmp, resolved)
+	// Only an explicit unsupported reply proves we can safely try the
+	// standard operation. A lost reply can mean the rename already ran.
+	var status *sftp.StatusError
+	if errors.As(err, &status) && status.FxCode() == sftp.ErrSSHFxOpUnsupported {
+		if err = ctx.Err(); err == nil {
+			err = b.sftp.Rename(tmp, resolved)
 		}
-		if fallbackErr := b.sftp.Rename(tmp, resolved); fallbackErr != nil {
-			_ = b.sftp.Remove(tmp)
-			return fmt.Errorf("rename remote temp: %w (fallback: %v)", err, fallbackErr)
-		}
+	}
+	if err != nil {
+		_ = b.sftp.Remove(tmp)
+		return fmt.Errorf("rename remote temp: %w", err)
 	}
 	return nil
 }
@@ -633,9 +648,15 @@ func (b *SSHBackend) cwdLocked(ctx context.Context, cwd string) (string, error) 
 }
 
 func (b *SSHBackend) Execute(ctx context.Context, command, cwd string, output io.Writer) (ExecResult, error) {
+	return b.execute(ctx, command, cwd, output, sshDialTimeout)
+}
+
+func (b *SSHBackend) execute(ctx context.Context, command, cwd string, output io.Writer, setupTimeout time.Duration) (ExecResult, error) {
+	setup, cancel := context.WithTimeout(ctx, setupTimeout)
+	defer cancel()
 	// Release the SFTP slot before opening an independent command channel.
-	resolved, err := withSFTP(ctx, b, func() (string, error) {
-		return b.cwdLocked(ctx, cwd)
+	resolved, err := withSFTP(setup, b, func() (string, error) {
+		return b.cwdLocked(setup, cwd)
 	})
 	if err := ctx.Err(); err != nil {
 		return ExecResult{ExitCode: -1}, nil
@@ -644,27 +665,27 @@ func (b *SSHBackend) Execute(ctx context.Context, command, cwd string, output io
 		return ExecResult{}, err
 	}
 
-	session, err := b.client.NewSession()
-	if err != nil {
-		return ExecResult{}, fmt.Errorf("open ssh session: %w", err)
-	}
-	defer session.Close()
 	locked := &lockedWriter{dst: output}
-	session.Stdout = locked
-	session.Stderr = locked
+	defer locked.detach()
 	remoteCommand := "cd -- " + shellQuote(resolved) + " && " + command
-	// NewSession waits on the peer. A canceled caller must not start a
-	// command when a delayed channel-open reply finally arrives.
-	if err := ctx.Err(); err != nil {
-		return ExecResult{ExitCode: -1}, nil
+	session, err := b.startCommand(setup, remoteCommand, locked)
+	if err != nil {
+		result := ExecResult{ExitCode: -1}
+		if session != nil {
+			// The exec request may already be running without a reply.
+			result.Teardown = stopSSHCommand(session, nil)
+		}
+		if ctx.Err() != nil {
+			return result, nil
+		}
+		return result, err
 	}
-	if err := session.Start(remoteCommand); err != nil {
-		return ExecResult{}, fmt.Errorf("start remote command: %w", err)
-	}
+	cancel() // Only the caller's deadline applies once exec is acknowledged.
 	done := make(chan error, 1)
 	go func() { done <- session.Wait() }()
 	select {
 	case runErr := <-done:
+		_ = session.Close()
 		if runErr == nil {
 			return ExecResult{ExitCode: 0}, nil
 		}
@@ -677,30 +698,109 @@ func (b *SSHBackend) Execute(ctx context.Context, command, cwd string, output io
 		// ignore outright, and no remote process group to fall back on. This
 		// is reported as unconfirmed rather than success-shaped, because a
 		// detached remote descendant may still be running.
-		signalErr := session.Signal(ssh.SIGTERM)
-		_ = session.Close()
-		drainSSHSession(done, sshCancelDrainTimeout)
-		return ExecResult{ExitCode: -1, Teardown: sshTeardownOutcome(signalErr)}, nil
+		outcome := stopSSHCommand(session, done)
+		return ExecResult{ExitCode: -1, Teardown: outcome}, nil
 	}
 }
 
-// drainSSHSession gives ssh.Session.Wait a bounded opportunity to observe a
-// cancellation. A broken server or transport must not hold a worker (and in
-// turn application shutdown) forever after Session.Close has been issued.
-// Closing SSHBackend remains the authoritative way to tear down the shared
-// transport if the session goroutine does not exit within this window.
+// NewSession and Start both wait for the peer without accepting a context.
+// Hand off the channel before issuing exec. If cancellation wins before
+// handoff, the worker owns any late channel and must only close it.
+func (b *SSHBackend) startCommand(ctx context.Context, command string, out io.Writer) (*ssh.Session, error) {
+	select {
+	case b.setupSlots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-b.closed:
+		return nil, net.ErrClosed
+	}
+	opened := make(chan *ssh.Session)
+	started := make(chan error, 1)
+	go func() {
+		defer func() { <-b.setupSlots }()
+		if ctx.Err() != nil {
+			return
+		}
+		session, err := b.client.NewSession()
+		if err != nil {
+			started <- fmt.Errorf("open ssh session: %w", err)
+			return
+		}
+		if ctx.Err() != nil {
+			_ = session.Close()
+			return
+		}
+		session.Stdout, session.Stderr = out, out
+		select {
+		case opened <- session:
+		case <-ctx.Done():
+			_ = session.Close()
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		err = session.Start(command)
+		started <- err
+		if err != nil {
+			_ = session.Close()
+		}
+	}()
+
+	var session *ssh.Session
+	select {
+	case session = <-opened:
+	case err := <-started:
+		return nil, err
+	case <-ctx.Done():
+		return nil, fmt.Errorf("open ssh session: %w", ctx.Err())
+	}
+	select {
+	case err := <-started:
+		if err != nil {
+			return nil, fmt.Errorf("start remote command: %w", err)
+		}
+		return session, nil
+	case <-ctx.Done():
+		return session, fmt.Errorf("remote command may have started, check before retrying: %w", ctx.Err())
+	}
+}
+
+// Share one drain budget between transport writes and an active Wait.
+// When exec is still pending there is no Wait to drain.
+func stopSSHCommand(session *ssh.Session, done <-chan error) *procrun.KillOutcome {
+	deadline := time.Now().Add(sshCancelDrainTimeout)
+	stopped := make(chan error, 1)
+	go func() {
+		err := session.Signal(ssh.SIGTERM)
+		_ = session.Close()
+		stopped <- err
+	}()
+	select {
+	case err := <-stopped:
+		if done != nil {
+			drainSSHSession(done, time.Until(deadline))
+		}
+		return sshTeardownOutcome(err)
+	case <-time.After(time.Until(deadline)):
+		return &procrun.KillOutcome{Method: procrun.KillMethodNone, Reason: "SSH signal or channel close timed out, remote command may still be running"}
+	}
+}
+
 // sshTeardownOutcome describes a remote cancellation honestly. There is no
 // remote job object and no remote process group here, so nothing this
 // function can say is ever Confirmed; the value exists so callers can tell
 // "we could not verify" apart from "there was nothing to stop".
 func sshTeardownOutcome(signalErr error) *procrun.KillOutcome {
-	reason := "SIGTERM was sent to the remote session and the channel closed, but SSH offers no process-group teardown and sshd may ignore channel signals; a detached remote descendant may still be running"
+	reason := "SIGTERM was sent to the remote session, but sshd may ignore channel signals and detached descendants may still be running"
 	if signalErr != nil {
-		reason = "the remote session could not even be signalled (" + signalErr.Error() + "); " + reason
+		reason = "the remote session could not be signalled (" + signalErr.Error() + "), remote processes may still be running"
 	}
 	return &procrun.KillOutcome{Method: procrun.KillMethodNone, Reason: reason}
 }
 
+// Give Wait a bounded opportunity to finish. Backend.Close can interrupt
+// any remaining I/O when the shared transport is no longer needed.
 func drainSSHSession(done <-chan error, timeout time.Duration) {
 	if timeout <= 0 {
 		return
@@ -720,6 +820,14 @@ func shellQuote(value string) string {
 type lockedWriter struct {
 	mu  sync.Mutex
 	dst io.Writer
+}
+
+// A late exec reply or an undrained session must never write into the
+// caller's buffer after Execute returns.
+func (w *lockedWriter) detach() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.dst = io.Discard
 }
 
 func (w *lockedWriter) Write(p []byte) (int, error) {

@@ -5,16 +5,30 @@ current direct-SSH slice supports foreground coding plus process-lifetime
 background agents and workflows. Core file and shell tools run on a registered
 remote project root over host-key-pinned SSH and SFTP connections.
 
-## Cancelling file operations
+## Cancelling file operations and commands
 
 A cancelled SFTP request returns control while the pending server reply
 drains. Commands already running keep their connection. File operations and
 new commands that need to resolve a working directory still queue behind
 the pending reply. Reconnect if the server stops responding. Writes check
 for cancellation before committing the temporary file. If a rename was
-already in flight, inspect the destination before retrying. A command
-waiting for the server to open an SSH session can still block until that
-handshake finishes or the connection closes.
+already in flight, **inspect the destination before retrying**. A server
+can apply a write and disconnect before acknowledging it. PacketCode tries
+the standard SFTP rename only when the server explicitly reports that
+POSIX rename is unsupported.
+
+After dialing, the SSH handshake, SFTP startup and root checks share a
+10-second deadline. Once connected, each command has up to 10 seconds to
+validate its working directory, open a channel and receive the server's
+acknowledgment. An earlier caller deadline takes precedence. After the
+acknowledgment, the command runs under its own timeout.
+
+Cancelling an unanswered channel open leaves other sessions connected.
+PacketCode closes the channel if it arrives late. Up to eight unanswered
+command setups can drain on one connection. Further setups wait within
+their own deadlines. If the server has received the command but has yet to
+acknowledge it, PacketCode attempts to signal and close that channel.
+Check the remote process and any side effects before repeating a command.
 
 ## Feature gate
 

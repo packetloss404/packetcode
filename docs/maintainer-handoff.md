@@ -89,8 +89,10 @@ the manual's mobile/print layouts, and Windows save contention with active
 persistent-state readers. The `v0.6.1` preflight blocked publication after
 catching the Windows failure; its fix proceeds in `v0.6.2`.
 Cost tallies retain aggregate fields and
-add model buckets; older binaries can discard those buckets. Stalled SFTP
-cancellation and the external checks in the coverage guide remain open.
+add model buckets; older binaries can discard those buckets. The
+[SSH cancellation tests](testing.md#ssh-cancellation-and-late-replies)
+use a pinned loopback server. The external checks in the coverage guide
+remain open.
 
 Use current local results for the commit and check the published assets.
 The September baseline below is historical evidence.
@@ -133,8 +135,8 @@ current tip rather than treating the hash as permanently current.
 At that baseline the remaining priority issues were per-model cost accounting,
 backend read bounds/SFTP cancellation repros, and broader offline provider
 replay fixtures. Per-model cost attribution and bounded regular-file reads have
-since shipped (v0.6.2); SFTP cancellation and provider replay fixtures remain in
-[backlog.md](backlog.md).
+since shipped (v0.6.2). The SSH tests now reproduce stalled requests and
+lost rename replies. See [the backlog](backlog.md) for remaining work.
 
 Historical audit baseline: `main` and `origin/main` began at `d646094` (`Merge
 fix/help-lists-commands: help names what dispatch runs`), version
@@ -485,9 +487,9 @@ For documentation changes, check:
 The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
 steps are:
 
-1. Check SFTP cancellation on a controlled remote host. Local tests cover
-   stalled requests and late replies. Inspect the destination when a remote
-   rename might already have taken effect.
+1. Check interoperability with a separately managed OpenSSH server and
+   remote worktree. The loopback tests cover cancellation and late replies.
+   Inspect the destination when a rename might already have taken effect.
 2. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
    command already has contract tests and native help smoke coverage.
