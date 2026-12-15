@@ -1,6 +1,6 @@
 # Packetcode Maintainer Handoff
 
-Updated: 2026-12-12
+Updated: 2026-12-14
 
 ## December 2026 state
 
@@ -11,11 +11,13 @@ branch uses GitHub's managed Pages deployment. The [publication gate](testing.md
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
 
-[v0.7.0](https://github.com/packetloss404/packetcode/releases/tag/v0.7.0)
-was built from `ef8b91c` after native checks on macOS, Windows and Linux.
-The six published archives and build metadata matched the signed checksums.
-The [gallery captures](images/README.md) use that release. For the next
-release, run all three checks again on its own clean merge commit.
+[v0.8.0](https://github.com/packetloss404/packetcode/releases/tag/v0.8.0)
+adds optional [SubQ Savant support](providers.md#subq-savant). The native
+checks on macOS, Windows and Linux all passed on `dabb9cc`. All nine public
+files matched the local release, including the six archives covered by the
+signed checksums. The [gallery captures](images/README.md) use the published
+Linux x86-64 executable. Run all three native checks again on the next
+release commit.
 
 [v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)
 is the first locally signed release. Commit `8bd0223` passed native checks
