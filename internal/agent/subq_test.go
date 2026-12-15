@@ -98,6 +98,10 @@ data: [DONE]
 	cur := sm.Current()
 	assert.Equal(t, "Finished", cur.Messages[len(cur.Messages)-1].Content)
 	assert.Equal(t, 4_000_000, cur.TokenUsage.ContextTokens)
+	require.Equal(t, []session.ContextSample{
+		{InputTokens: 40, OutputTokens: 20, Reasoning: 12, Window: 4_000_000},
+		{InputTokens: 3_999_990, OutputTokens: 10, CacheRead: 3_000_000, Window: 4_000_000},
+	}, cur.ContextSamples)
 	assert.Equal(t, 4_000_030, cur.TokenUsage.TotalInput)
 	assert.Equal(t, 30, cur.TokenUsage.TotalOutput)
 	assert.Equal(t, 3_000_000, cur.TokenUsage.TotalCacheRead)

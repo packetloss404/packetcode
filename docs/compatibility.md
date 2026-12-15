@@ -148,6 +148,10 @@ Added the immutable model projection for oversized tool results
 derived from content already present, so nothing is invented and nothing is
 lost.
 
+The optional `context_samples` history and `token_usage.context_estimated`
+flag are additive. Older files load without a history. Older binaries may
+discard these fields on save. Billing totals are independent of both fields.
+
 ### session 1, job 1, computer registry 1, skill approvals 1, workflow 1 — initial
 
 The first versioned form of each. Records written before their format carried a

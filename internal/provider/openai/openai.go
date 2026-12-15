@@ -106,6 +106,17 @@ func (p *Provider) UsesResponsesAPI(modelID string) bool {
 	return requiresResponsesAPI(modelID)
 }
 
+func (p *Provider) SupportsInputTokenCount(modelID string) bool {
+	return p.UsesResponsesAPI(modelID)
+}
+
+func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
+	if !p.SupportsInputTokenCount(req.Model) {
+		return 0, provider.ErrTokenCountUnavailable
+	}
+	return p.responses.CountInputTokens(ctx, req)
+}
+
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
 	// Routed per request, not per provider: /model switches models mid-session
 	// and the endpoint has to follow the model rather than whatever was

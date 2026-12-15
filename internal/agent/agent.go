@@ -274,6 +274,32 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 	events <- AgentEvent{Type: EventError, Error: fmt.Errorf("exceeded %d tool iterations", maxToolIterations)}
 }
 
+// PreflightRequest previews a pending user message without saving it, running
+// hooks or starting tools. Never send text ahead of a prompt submission hook.
+func (a *Agent) PreflightRequest(prov provider.Provider, modelID, text string) (provider.ChatRequest, bool) {
+	if a.hooks.HasPromptSubmit() {
+		return provider.ChatRequest{}, false
+	}
+	messages := append(a.buildMessages(), provider.Message{Role: provider.RoleUser, Content: text})
+	return a.chatRequest(prov, modelID, messages), true
+}
+
+func (a *Agent) chatRequest(prov provider.Provider, modelID string, messages []provider.Message) provider.ChatRequest {
+	req := provider.ChatRequest{Model: modelID, Messages: messages, Stream: true}
+	if a.toolRegistry == nil {
+		return req
+	}
+	if prov.SupportsTools(modelID) {
+		req.Tools = provider.CanonicalToolDefinitions(a.toolRegistry.Definitions())
+	} else if len(a.toolRegistry.Definitions()) > 0 {
+		req.Messages = append([]provider.Message{{
+			Role:    provider.RoleSystem,
+			Content: unsupportedToolsMessage(prov.Name(), modelID),
+		}}, req.Messages...)
+	}
+	return req
+}
+
 // oneTurn streams one assistant response and processes any tool calls.
 // Returns (true, nil) if more turns are needed (i.e. tool calls were
 // executed and the LLM should respond to their results), (false, nil) if
@@ -284,19 +310,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		return false, errors.New("no active provider")
 	}
 
-	req := provider.ChatRequest{
-		Model:    modelID,
-		Messages: a.buildMessages(),
-		Stream:   true,
-	}
-	if prov.SupportsTools(modelID) {
-		req.Tools = provider.CanonicalToolDefinitions(a.toolRegistry.Definitions())
-	} else if a.toolRegistry != nil && len(a.toolRegistry.Definitions()) > 0 {
-		req.Messages = append([]provider.Message{{
-			Role:    provider.RoleSystem,
-			Content: unsupportedToolsMessage(prov.Name(), modelID),
-		}}, req.Messages...)
-	}
+	req := a.chatRequest(prov, modelID, a.buildMessages())
 	cur := a.session.Current()
 	if cur != nil {
 		req.SessionID = cur.ID
@@ -327,6 +341,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	asm := newCallAssembler()
 	var fullText, fullReasoning strings.Builder
 	var lastUsage *provider.Usage
+	var completed bool
 
 	for ev := range stream {
 		switch ev.Type {
@@ -353,13 +368,14 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			asm.end(ev.ToolCall.Index)
 
 		case provider.EventDone:
+			completed = true
 			if ev.Usage != nil {
 				lastUsage = ev.Usage
 			}
 
 		case provider.EventError:
 			if ev.Usage != nil {
-				a.recordTurnUsage(prov, modelID, ev.Usage, events)
+				a.recordTurnUsage(prov, modelID, ev.Usage, session.RequestContext{}, events)
 			}
 			shadow.providerFailure(ctx, ev.Error)
 			return false, ev.Error
@@ -373,6 +389,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		}
 	}
 
+	var assistantMsg provider.Message
 	if fullText.Len() != 0 || fullReasoning.Len() != 0 || len(calls) > 0 {
 		// Persist the assistant message (text + reasoning + completed tool
 		// calls). Reasoning is stored even on tool-calling turns, where the
@@ -382,7 +399,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		if len(calls) > 0 {
 			content = ""
 		}
-		assistantMsg := provider.Message{
+		assistantMsg = provider.Message{
 			Role:      provider.RoleAssistant,
 			Content:   content,
 			Reasoning: fullReasoning.String(),
@@ -393,8 +410,11 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		}
 	}
 
-	if lastUsage != nil {
-		a.recordTurnUsage(prov, modelID, lastUsage, events)
+	if completed && ctx.Err() == nil {
+		request := estimateMissingCounts(req, assistantMsg, lastUsage)
+		a.recordTurnUsage(prov, modelID, lastUsage, request, events)
+	} else if lastUsage != nil {
+		a.recordTurnUsage(prov, modelID, lastUsage, session.RequestContext{}, events)
 	}
 
 	if len(calls) == 0 {
@@ -416,7 +436,13 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	return true, nil
 }
 
-func (a *Agent) recordTurnUsage(prov provider.Provider, modelID string, lastUsage *provider.Usage, events chan<- AgentEvent) {
+func (a *Agent) recordTurnUsage(prov provider.Provider, modelID string, lastUsage *provider.Usage, request session.RequestContext, events chan<- AgentEvent) {
+	request.Window = prov.ContextWindow(modelID)
+	if lastUsage == nil || *lastUsage == (provider.Usage{}) {
+		// No provider counters to bill or publish to job budgets.
+		_ = a.session.RecordEstimatedContext(request)
+		return
+	}
 	inRate, outRate := prov.Pricing(modelID)
 	// Cache pricing is asked for here, where the provider is in hand. The
 	// session manager prices cached input at a fraction of fresh input and
@@ -424,7 +450,7 @@ func (a *Agent) recordTurnUsage(prov provider.Provider, modelID string, lastUsag
 	// state its cache-write premium instead of being averaged into them.
 	readMul, writeMul := provider.CacheMultipliersFor(prov, modelID)
 	a.session.SetCacheMultipliers(readMul, writeMul)
-	_ = a.session.UpdateUsage(*lastUsage, inRate, outRate)
+	_ = a.session.UpdateRequestUsage(*lastUsage, inRate, outRate, request)
 	if a.costTracker != nil {
 		cur := a.session.Current()
 		if cur != nil {

@@ -42,10 +42,8 @@ func NewContextManager(threshold int) *ContextManager {
 // EstimateTokens returns an approximate token count for a slice of
 // messages. Counts content + tool call arguments + tool result strings.
 //
-// We deliberately use a character-length heuristic rather than tiktoken
-// because tiktoken-go requires CGO on some platforms and the precision
-// isn't worth the dependency: the only consumer is "should we suggest
-// compaction?" — being off by 20% is fine.
+// This is a local fallback for compaction and requests without provider
+// counts. It never supplies billable usage.
 func (cm *ContextManager) EstimateTokens(messages []provider.Message) int {
 	return estimateChars(messageChars(messages))
 }
@@ -63,6 +61,20 @@ func (cm *ContextManager) EstimateRequest(systemPrompt string, messages []provid
 	}
 	schemas := estimateChars(toolChars)
 	return RequestTokens{SystemPrompt: system, Transcript: transcript, ToolSchemas: schemas, Total: system + transcript + schemas}
+}
+
+// Estimate only missing counts on a completed turn. The assembled request
+// already includes system messages, projected results and the active schemas.
+func estimateMissingCounts(req provider.ChatRequest, reply provider.Message, usage *provider.Usage) session.RequestContext {
+	var cm ContextManager
+	var counts session.RequestContext
+	if usage == nil || usage.InputTokens == 0 {
+		counts.EstimatedInput = cm.EstimateRequest("", req.Messages, req.Tools).Total
+	}
+	if (usage == nil || usage.OutputTokens == 0) && (reply.Content != "" || len(reply.ToolCalls) > 0) {
+		counts.EstimatedOutput = cm.EstimateTokens([]provider.Message{reply})
+	}
+	return counts
 }
 
 func messageChars(messages []provider.Message) int {

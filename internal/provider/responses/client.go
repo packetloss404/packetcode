@@ -297,6 +297,31 @@ func toFunctionTools(tools []provider.ToolDefinition) []functionTool {
 	return out
 }
 
+// CountInputTokens is for the public API only. The subscription backend
+// shares the generation protocol but has no such contract.
+func (c *Client) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
+	if c.Backend != BackendOpenAIAPI {
+		return 0, provider.ErrTokenCountUnavailable
+	}
+	access, _, err := c.Auth.Token(ctx)
+	if err != nil {
+		return 0, provider.ErrTokenCountUnavailable
+	}
+	wire := c.buildRequest(req)
+	body := struct {
+		Model             string          `json:"model"`
+		Instructions      string          `json:"instructions,omitempty"`
+		Input             []inputItem     `json:"input"`
+		Tools             []functionTool  `json:"tools,omitempty"`
+		ToolChoice        string          `json:"tool_choice,omitempty"`
+		ParallelToolCalls bool            `json:"parallel_tool_calls"`
+		Reasoning         *reasoningParam `json:"reasoning,omitempty"`
+	}{wire.Model, wire.Instructions, wire.Input, wire.Tools, wire.ToolChoice, wire.ParallelToolCalls, wire.Reasoning}
+	return provider.PostTokenCount(ctx, c.httpClient(), c.BaseURL+"/responses/input_tokens", body, "input_tokens", func(r *http.Request) {
+		applyHeaders(r, access, "", "", c.Backend)
+	})
+}
+
 // ChatCompletion opens a streaming Responses request and translates the event
 // stream into provider.StreamEvent values. Errors before the first byte are
 // returned synchronously; mid-stream errors surface as EventError.
