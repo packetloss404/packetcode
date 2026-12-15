@@ -125,8 +125,31 @@ second command and SFTP share the transport. Other cases cover startup
 cancellation, bounded pending opens, late directory handles, a committed
 rename with a lost reply, and the unsupported-extension fallback. The
 [file tests](../internal/computers/ssh_cancel_test.go) also pause reads and
-uploads before publication. External OpenSSH, real remote worktrees and
-detached process cleanup still need separate checks.
+uploads before publication.
+
+### OpenSSH and Git worktrees
+
+Run `python scripts/test_openssh.py` from the repository root with Python 3,
+Go and a local Docker engine configured for Linux containers. The first
+build needs access to the Go image, Debian packages and any missing Go
+modules. The [runner](../scripts/test_openssh.py) sends Docker a Dockerfile
+and a compiled Linux test binary. It mounts no checkout, publishes no ports
+and runs the test with external networking disabled. The container creates
+temporary Ed25519 keys, pins its own host key and runs OpenSSH as an
+unprivileged account. Docker removes the container on exit and can reuse
+the image for later runs.
+
+The [opt-in jobs test](../internal/jobs/openssh_integration_test.go) uses a
+scripted provider and a disposable repository. It checks that a write job
+creates a Git worktree from committed HEAD, a read-only verifier sees the
+candidate without editing it, and the primary checkout stays clean. It
+also checks refusal outside Git, file replacement with permissions preserved,
+and reuse of SSH and SFTP after command cancellation. Ordinary Go tests
+exclude this fixture.
+
+On 2026-12-14 all four scenarios passed three consecutive runs with OpenSSH
+9.2 and Git 2.39.5. Site-specific SSH policies, network failures between
+machines and cleanup of detached processes still need separate checks.
 
 ## Advertised feature map
 
