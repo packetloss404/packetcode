@@ -139,15 +139,16 @@ func NewClient(ctx context.Context, cfg ServerConfig, logDir string, info Client
 
 // newClientFromIO is a test seam: it wires an existing pair of pipes
 // (and an optional logFile/cmd) into a Client and runs the handshake.
-// Production callers go through NewClient. logFile may be nil.
-func newClientFromIO(ctx context.Context, name string, stdin io.WriteCloser, stdout io.ReadCloser, logFile *os.File, cmd *exec.Cmd, timeout time.Duration, info ClientInfo) (*Client, error) {
+// Production callers go through NewClient. Bind the separate setup and
+// call deadlines before the reader starts. logFile may be nil.
+func newClientFromIO(ctx context.Context, name string, stdin io.WriteCloser, stdout io.ReadCloser, logFile *os.File, cmd *exec.Cmd, initTimeout, callTimeout time.Duration, info ClientInfo) (*Client, error) {
 	c := &Client{
 		name:        name,
 		cmd:         cmd,
 		stdin:       stdin,
 		stdout:      stdout,
 		logFile:     logFile,
-		callTimeout: timeout,
+		callTimeout: callTimeout,
 		reaped:      make(chan struct{}),
 	}
 	go c.readerLoop()
@@ -160,7 +161,7 @@ func newClientFromIO(ctx context.Context, name string, stdin io.WriteCloser, std
 		// goroutine that was never started.
 		close(c.reaped)
 	}
-	if err := c.handshake(ctx, timeout, info); err != nil {
+	if err := c.handshake(ctx, initTimeout, info); err != nil {
 		c.markDead(err)
 		_ = c.stdin.Close()
 		return nil, err

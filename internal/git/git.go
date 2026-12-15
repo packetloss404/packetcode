@@ -16,6 +16,10 @@ import (
 func IsRepo(dir string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
+	return isRepo(ctx, dir)
+}
+
+func isRepo(ctx context.Context, dir string) bool {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree")
 	return cmd.Run() == nil
 }

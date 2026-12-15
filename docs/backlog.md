@@ -26,7 +26,7 @@ below retain implementation evidence, decisions and scope limits.
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
 | Security and reliability | P1 · implemented in source | Synthetic tests cover hook and status-line output, job artifacts and provider streams on success and failure. See [redaction coverage and limits](security.md#output-redaction). |
-| Bugs | P1 · reproducible under load | Stabilize job and workflow lifecycle tests under CPU contention and slow file syncs. Reproduce with disk-backed temporary storage, preserve deadlines and capture timing. |
+| Bugs | P1 · covered in source | [Lifecycle checks under load](testing.md#lifecycle-checks-under-load) cover slow disk syncs, CPU contention, cancellation, retries and separate MCP and Git deadlines. |
 | Remote workspaces | P1 · partial | Verify cancellation and late replies against a controlled SSH host, including disconnect during rename. Bound stalled SSH session setup without closing unrelated sessions. This needs a transport isolation test before changing connection ownership. |
 | [SubQ Savant](#providers-and-local-models) | P1 · released in v0.8.0 | PacketCode integration and handoff are complete. Confirm service behavior separately before reporting live benchmark results. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
@@ -39,24 +39,6 @@ below retain implementation evidence, decisions and scope limits.
 
 ## v1 Release Readiness
 
-- **P1 · reproducible under load.** Separate MCP stub setup from the
-  deadline under test. During 0.7.0 verification, a 50 ms initialization
-  deadline expired before the tool call on both Linux and Windows.
-  Windows also missed the one-second Git probe in `TestIsRepo_FreshInit`.
-  The full checks passed with fewer concurrent package builds. Reproduce
-  under CPU and disk contention, verify real Git success and forced timeout
-  separately, and preserve the tool-call timeout and cancellation assertions.
-  Confirm repeated runs with the default build concurrency before closing.
-- Make `internal/jobs` survive CPU pressure. The package runs in ~3.4s idle
-  and took 88s with `TestManager_ReadOnlyJobWithoutVerifyRootCannotSeeWorktree`
-  failing outright when three `golangci-lint` passes ran alongside it. It
-  passes in isolation every time; the tests are tuned for an idle machine, and
-  a busy build host is not one. The known flakes are fixed (the transcript deadline,
-  the PowerShell hook cold start, and the resubmit terminal-versus-flush race,
-  whose test now waits for the record on disk), so this is the most likely
-  source of the next unexplained red run. Rerun the package alone before
-  treating a failure as a regression, and look at timeouts and worktree/process
-  setup cost rather than at the assertions.
 - Move the release toolchain to Go 1.27 once golangci-lint ships a build against
   it. Attempted 2026-09-05 and reverted the same day: golangci-lint v2.9.0
   (pinned in `scripts/release.py`) is itself built with Go 1.26 and

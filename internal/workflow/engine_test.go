@@ -192,17 +192,14 @@ func newTestManager(t *testing.T, prov provider.Provider, opts ...func(*jobs.Con
 
 func waitRun(t *testing.T, e *Engine, id string, want RunState, timeout time.Duration) RunSnapshot {
 	t.Helper()
-	timeout = testwait.Timeout(timeout)
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if snap, ok := e.Get(id); ok && snap.State == want {
-			return snap
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	snap, _ := e.Get(id)
-	t.Fatalf("run %s did not reach %s within %s (state=%s err=%s)", id, want, timeout, snap.State, snap.Err)
-	return RunSnapshot{}
+	var snap RunSnapshot
+	testwait.For(t, timeout, fmt.Sprintf("run %s reaches %s", id, want), func() bool {
+		var ok bool
+		snap, ok = e.Get(id)
+		return ok && (snap.State == want || snap.State.IsTerminal())
+	})
+	require.Equal(t, want, snap.State, "run %s: %s", id, snap.Err)
+	return snap
 }
 
 func TestEngine_StartWithOptionsRoutesAttemptsRetriesAndVerifier(t *testing.T) {
@@ -415,15 +412,20 @@ func TestEngine_ParentCancellationCancelsAllSpawnedChildren(t *testing.T) {
 	mgr := newTestManager(t, prov)
 	e := NewEngine(mgr)
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	wf := Workflow{Name: "cancel-race", Phases: []Phase{{Name: "p", Steps: []Step{{
 		Name: "fan", Mode: StepParallel, FanOut: []string{"a", "b", "c", "d"}, Agent: AgentSpec{Prompt: "{{.item}}"},
 	}}}}}
 	run, err := e.Start(ctx, wf)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return atomic.LoadInt32(&prov.spawns) > 0 }, 3*time.Second, time.Millisecond)
+	testwait.For(t, 3*time.Second, "first provider call before parent cancellation", func() bool {
+		return atomic.LoadInt32(&prov.spawns) > 0
+	})
 	cancel()
 	snap := waitRun(t, e, run.ID, RunCancelled, 5*time.Second)
+	require.NotEmpty(t, snap.Phases[0].Steps[0].Agents)
 	for _, agent := range snap.Phases[0].Steps[0].Agents {
+		require.True(t, agent.HasJob)
 		require.True(t, agent.Job.State.IsTerminal(), "spawned child %s survived cancellation", agent.JobID)
 	}
 }
@@ -493,13 +495,18 @@ func TestEngine_Cancel(t *testing.T) {
 	require.NoError(t, err)
 
 	// Wait until agents are spawned, then cancel.
-	require.Eventually(t, func() bool {
+	testwait.For(t, 3*time.Second, "both child jobs registered before cancellation", func() bool {
 		snap, ok := e.Get(run.ID)
 		return ok && len(snap.Phases[0].Steps[0].Agents) == 2
-	}, 3*time.Second, 5*time.Millisecond)
+	})
 
 	require.True(t, e.Cancel(run.ID))
-	waitRun(t, e, run.ID, RunCancelled, 5*time.Second)
+	snap := waitRun(t, e, run.ID, RunCancelled, 5*time.Second)
+	require.Len(t, snap.Phases[0].Steps[0].Agents, 2)
+	for _, child := range snap.Phases[0].Steps[0].Agents {
+		require.True(t, child.HasJob)
+		require.True(t, child.Job.State.IsTerminal(), "child %s survived cancellation", child.JobID)
+	}
 }
 
 // Test: the WorkflowMaxAgents guard trips with a clear error.
@@ -646,8 +653,17 @@ func TestEngine_RetryCapIsHard(t *testing.T) {
 	run, err := e.Start(context.Background(), wf)
 	require.NoError(t, err)
 
+	// Each attempt persists two jobs. Bound each transition separately so
+	// disk time spent finishing one pair cannot exhaust the next pair's wait.
+	for attempt := 1; attempt <= 3; attempt++ {
+		testwait.For(t, 5*time.Second, fmt.Sprintf("run %s starts attempt %d", run.ID, attempt), func() bool {
+			s, ok := e.Get(run.ID)
+			return ok && (s.State.IsTerminal() || s.Phases[0].Steps[0].Attempts >= attempt)
+		})
+	}
 	snap := waitRun(t, e, run.ID, RunFailed, 5*time.Second)
 	require.Equal(t, 3, snap.Phases[0].Steps[0].Attempts)
+	require.Len(t, snap.Phases[0].Steps[0].Agents, 6)
 	require.Contains(t, snap.Err, "after 3 attempt(s)")
 	require.EqualValues(t, 6, atomic.LoadInt32(&prov.spawns))
 }

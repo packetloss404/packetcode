@@ -75,6 +75,41 @@ installation controls, download links, navigation, documentation, and mobile
 layout. The installation-tab test checks the browser's platform default,
 then exercises both choices. See [website maintenance](website.md).
 
+## Lifecycle checks under load
+
+Use a Linux host with disk-backed temporary storage. Check `df -T /var/tmp`
+first and choose another directory if it reports `tmpfs`. Run from the
+repository root. The second command starts two CPU workers for the duration
+of the test, so use an isolated machine or container.
+
+```bash
+go test -race -count=10 -timeout=420s -run 'Test(WaitForJob_|Manager_ReadOnlyJobWithoutVerifyRoot|Engine_(ParentCancellation|Cancel|RetryCap|JoinTimeout)|McpTool_Execute_(CtxCancellation|ToolTimeout)|Client_CallTool_Timeout|IsRepo_FreshInit)' ./internal/jobs ./internal/workflow ./internal/mcp ./internal/git
+TMPDIR=/var/tmp bash scripts/test-lifecycle-load.sh --cpu-load
+```
+
+Omit `--cpu-load` to isolate storage delay. The [script](../scripts/test-lifecycle-load.sh)
+uses a temporary Go build overlay to add 850 ms before each temporary
+file sync in `internal/atomicfile`. Real syncs, renames and cleanup still
+run. The source checkout and production deadlines stay unchanged. Use the
+verbose test output to compare phase times and terminal states.
+
+On 2026-12-14, a three-CPU Linux container with two CPU workers and
+disk-backed `/var/tmp` reproduced three failures on `4d23efa`. The same
+seven job and workflow tests passed with the revised waits.
+
+| Test | Before | After |
+| --- | --- | --- |
+| Job completion and result consumption | Failed after 7.79 s | Passed in 8.66 s |
+| Parent cancellation during fan-out | Failed after 16.48 s | Passed in 17.37 s |
+| Retry cap with three work and verifier pairs | Failed after 52.60 s | Passed in 51.94 s |
+| Read-only job without a verifier root | Passed in 20.87 s | Passed in 20.86 s |
+
+These are whole-test times including setup and shutdown. The short job
+wait and MCP call still exercise 50 ms deadlines. The workflow join still
+uses 20 ms. The Git test checks real success and an expired context
+separately. The eleven focused cases also passed ten times each on Windows
+and Linux with default Go concurrency and no injected storage delay.
+
 ## Advertised feature map
 
 - **CLI and headless automation:** `cmd/packetcode` tests cover public command
