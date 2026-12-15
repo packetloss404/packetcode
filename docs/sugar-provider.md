@@ -102,6 +102,12 @@ seconds fetching it before deciding whether to send tool definitions. On a
 temporary failure the agent uses legacy defaults and waits a minute before
 retrying discovery on another turn. This check never requests a completion.
 
+A resumed terminal session checks whether to compact before this first turn.
+An unfamiliar model can use its estimated context window once. Open `/model`
+before continuing a large session to load the deployment's current limits.
+Savant 1.4 also has a built-in 4,000,000-token fallback. Sugar's HTTP request
+size limit applies separately.
+
 ## Process-scoped coding tasks
 
 When Sugar starts Packetcode for a coding task, it can set `SUGAR_TASK_API_ROOT`
