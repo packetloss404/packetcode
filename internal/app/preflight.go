@@ -1,0 +1,117 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/packetcode/packetcode/internal/provider"
+)
+
+const preflightTimeout = 3 * time.Second
+
+// A pending turn is owned by Update until the count drains. In particular it
+// has not granted a skill, modified the session or started a generation.
+type pendingPreflight struct {
+	opt                    turnOptions
+	text                   string
+	attached               []string
+	sessionID, slug, model string
+	updated                time.Time
+	ctx                    context.Context
+}
+
+type preflightDoneMsg struct {
+	turn   *pendingPreflight
+	tokens int // zero asks for the normal local check
+}
+
+func (a *App) startPreflight(opt turnOptions, text string, attached []string) tea.Cmd {
+	if a.deps.Config == nil || !a.deps.Config.Behavior.NativeTokenCount || a.agent == nil ||
+		opt.loopID != "" || opt.sourceLoopID != "" || a.deps.Hooks.HasPromptSubmit() {
+		return nil
+	}
+	prov, model := a.deps.Registry.Active()
+	counter, ok := prov.(provider.InputTokenCounter)
+	if !ok || !counter.SupportsInputTokenCount(model) || prov.ContextWindow(model) <= 0 {
+		return nil
+	}
+	cur := a.deps.Sessions.Current()
+	if cur == nil || !a.contextMgr.CanCompact(cur.Messages, defaultCompactKeep) {
+		return nil
+	}
+	req, ok := a.agent.PreflightRequest(prov, model, text)
+	if !ok {
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	turn := &pendingPreflight{
+		opt: opt, text: text, attached: attached,
+		sessionID: cur.ID, updated: cur.UpdatedAt,
+		slug: prov.Slug(), model: model, ctx: ctx,
+	}
+	a.preflight = turn
+	a.cancelTurn = cancel
+	a.streaming = true
+	a.turnFailed = false
+	a.setOperation("counting tokens")
+	return tea.Batch(a.spinner.Start("Counting tokens…"), countBeforeTurn(turn, counter, req, preflightTimeout))
+}
+
+func countBeforeTurn(turn *pendingPreflight, counter provider.InputTokenCounter, req provider.ChatRequest, timeout time.Duration) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(turn.ctx, timeout)
+		defer cancel()
+		n, err := counter.CountInputTokens(ctx, req)
+		if err != nil || ctx.Err() != nil || n <= 0 {
+			n = 0
+		}
+		return preflightDoneMsg{turn: turn, tokens: n}
+	}
+}
+
+func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
+	turn := msg.turn
+	if turn == nil || a.preflight != turn {
+		return a, nil
+	}
+	a.preflight = nil
+	canceled := turn.ctx.Err() != nil || a.turnFailed
+	if a.cancelTurn != nil {
+		a.cancelTurn()
+		a.cancelTurn = nil
+	}
+	a.streaming = false
+	a.spinner.Stop()
+	a.clearOperation()
+	if canceled {
+		a.conversation.AppendSystem("Token count cancelled. Prompt discarded.")
+		a.pauseQueuedInputs()
+		return a, nil
+	}
+	cur := a.deps.Sessions.Current()
+	prov, model := a.deps.Registry.Active()
+	if cur == nil || cur.ID != turn.sessionID || !cur.UpdatedAt.Equal(turn.updated) || prov == nil || prov.Slug() != turn.slug || model != turn.model {
+		a.conversation.AppendSystem("Session or model changed during token counting. Submit the prompt again.")
+		a.pauseQueuedInputs()
+		return a, nil
+	}
+
+	window := prov.ContextWindow(model)
+	local := a.localInputTokens(turn.text, cur.TokenUsage.ContextTokens, cur.Messages, prov, model)
+	threshold := int64(a.contextMgr.Threshold()) * int64(window)
+	compact := window > 0 && int64(local)*100 >= threshold
+	if msg.tokens <= 0 {
+		a.conversation.AppendSystem("Provider token count unavailable. Using the local estimate.")
+	} else if window > 0 {
+		native := int64(msg.tokens)*100 >= threshold
+		if native != compact {
+			a.conversation.AppendSystem(fmt.Sprintf("Using the provider count of %d input tokens for compaction. Local estimate was %d.", msg.tokens, local))
+		}
+		compact = native
+	}
+	return a.continueTurn(turn.opt, turn.text, turn.attached, compact)
+}

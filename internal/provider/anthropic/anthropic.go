@@ -134,6 +134,26 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	return prioritizeDefaultModel(out), nil
 }
 
+func (p *Provider) SupportsInputTokenCount(modelID string) bool {
+	return modelID != ""
+}
+
+func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
+	wire, err := toWireRequest(req)
+	if err != nil {
+		return 0, provider.ErrTokenCountUnavailable
+	}
+	body := struct {
+		Model    string            `json:"model"`
+		Messages []wireMessage     `json:"messages"`
+		System   []wireSystemBlock `json:"system,omitempty"`
+		Tools    []wireTool        `json:"tools,omitempty"`
+	}{wire.Model, wire.Messages, wire.System, wire.Tools}
+	return provider.PostTokenCount(ctx, p.httpClient, p.baseURL+"/messages/count_tokens", body, "input_tokens", func(r *http.Request) {
+		p.setHeaders(r, p.apiKey)
+	})
+}
+
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
 	wire, err := toWireRequest(req)
 	if err != nil {

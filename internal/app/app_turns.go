@@ -60,7 +60,7 @@ func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
 // and a skill expansion (up to MaxBodyBytes) is sent without being echoed
 // into the conversation pane.
 func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
-	display, text, emitUser := opt.display, opt.text, opt.emitUser
+	text := opt.text
 	// Resolve model-facing additions before checking the threshold. Large file
 	// mentions and the plan-mode instruction must count toward the upcoming
 	// request even though the visible user message keeps the original text.
@@ -77,20 +77,32 @@ func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 		turnText = planModeInstruction + turnText
 	}
 
-	if !a.skipAutoCompactOnce && a.shouldAutoCompact(turnText) {
+	if opt.emitUser {
+		a.input.Reset()
+	}
+	if !a.skipAutoCompactOnce {
+		if cmd := a.startPreflight(opt, turnText, attached); cmd != nil {
+			return a, cmd
+		}
+	}
+	return a.continueTurn(opt, turnText, attached, !a.skipAutoCompactOnce && a.shouldAutoCompact(turnText))
+}
+
+func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, compact bool) (tea.Model, tea.Cmd) {
+	if compact {
 		// Requeued whole. The compaction path re-runs this turn later, and
 		// dropping any of these would make the same command behave one way
 		// normally and another way after a compact -- including re-scanning an
 		// already-resolved skill body for @-mentions.
-		a.queueTurn(opt)
+		// A later prompt may have arrived during the asynchronous count.
+		a.enqueueTurn(opt, true)
 		a.skipAutoCompactOnce = true
 		a.conversation.AppendSystem("automatic context compaction triggered")
 		return a.handleCompactCommand(nil)
 	}
 	a.skipAutoCompactOnce = false
-	a.input.Reset()
-	if emitUser {
-		a.conversation.AppendUser(display)
+	if opt.emitUser {
+		a.conversation.AppendUser(opt.display)
 	}
 
 	// @-file mentions: the displayed user message keeps the literal @path, but
@@ -142,19 +154,21 @@ func (a *App) shouldAutoCompact(text string) bool {
 	if maxTokens <= 0 {
 		return false
 	}
-	used := cur.TokenUsage.ContextTokens
+	used := a.localInputTokens(text, cur.TokenUsage.ContextTokens, cur.Messages, prov, modelID)
+	return int64(used)*100 >= int64(a.contextMgr.Threshold())*int64(maxTokens)
+}
+
+func (a *App) localInputTokens(text string, used int, history []provider.Message, prov provider.Provider, modelID string) int {
 	if used > 0 {
-		used += a.contextMgr.EstimateTokens([]provider.Message{{Role: provider.RoleUser, Content: text}})
-	} else {
-		messages := append([]provider.Message(nil), cur.Messages...)
-		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: text})
-		var definitions []provider.ToolDefinition
-		if a.deps.Tools != nil && prov.SupportsTools(modelID) {
-			definitions = a.deps.Tools.Definitions()
-		}
-		used = a.contextMgr.EstimateRequest(a.deps.SystemPrompt, messages, definitions).Total
+		return used + a.contextMgr.EstimateTokens([]provider.Message{{Role: provider.RoleUser, Content: text}})
 	}
-	return used*100 >= a.contextMgr.Threshold()*maxTokens
+	messages := append([]provider.Message(nil), history...)
+	messages = append(messages, provider.Message{Role: provider.RoleUser, Content: text})
+	var definitions []provider.ToolDefinition
+	if a.deps.Tools != nil && prov.SupportsTools(modelID) {
+		definitions = a.deps.Tools.Definitions()
+	}
+	return a.contextMgr.EstimateRequest(a.deps.SystemPrompt, messages, definitions).Total
 }
 
 func (a *App) queueInput(text string) {
@@ -164,11 +178,14 @@ func (a *App) queueInput(text string) {
 // queueTurn defers a turn, keeping every fact the turn would have used so the
 // deferred run is identical to the immediate one.
 func (a *App) queueTurn(opt turnOptions) {
+	a.input.Reset()
+	a.enqueueTurn(opt, false)
+}
+
+func (a *App) enqueueTurn(opt turnOptions, front bool) {
 	if strings.TrimSpace(opt.text) == "" {
-		a.input.Reset()
 		return
 	}
-	a.input.Reset()
 	q := queuedInput{
 		Text:         opt.text,
 		Display:      opt.display,
@@ -179,8 +196,14 @@ func (a *App) queueTurn(opt turnOptions) {
 		SkillGrant:   opt.skillGrant,
 		At:           time.Now(),
 	}
-	a.queuedInputs = append(a.queuedInputs, q)
-	a.conversation.AppendQueuedUser(q.Label())
+	if front {
+		a.queuedInputs = append([]queuedInput{q}, a.queuedInputs...)
+	} else {
+		a.queuedInputs = append(a.queuedInputs, q)
+	}
+	if !front || opt.emitUser {
+		a.conversation.AppendQueuedUser(q.Label())
+	}
 	if a.queuePaused {
 		a.conversation.AppendSystem("added to the paused queue; /queue resume to continue, /queue clear to start fresh")
 	}

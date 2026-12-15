@@ -834,6 +834,7 @@ default_model = "qwen2.5-coder:14b"
 [behavior]
 trust_mode = false
 auto_compact_threshold = 80
+native_token_count = false
 max_input_rows = 10
 provider_max_retries = 3
 provider_stall_timeout = 60
@@ -855,6 +856,7 @@ command_prefix = ["rm", "-rf"]
 reason = "refuse broad recursive deletes"</code></pre>
         <ul>
           <li>Zero token budgets disable budget-based stopping.</li>
+          <li><code>native_token_count</code> optionally sends the pending input to Anthropic Messages, Gemini or API-key OpenAI Responses before interactive auto-compaction. The default is off. A failed count or a three-second timeout uses the local estimate. Ctrl+C cancels the turn.</li>
           <li><code>provider_max_retries</code> is total attempts, including the first.</li>
           <li><code>provider_stall_timeout</code> aborts a provider stream after that many silent seconds.</li>
           <li>Empty background provider/model values inherit the foreground pair.</li>

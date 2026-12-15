@@ -151,6 +151,47 @@ On 2026-12-14 all four scenarios passed three consecutive runs with OpenSSH
 9.2 and Git 2.39.5. Site-specific SSH policies, network failures between
 machines and cleanup of detached processes still need separate checks.
 
+## Context token accounting
+
+Run the accounting checks offline from the repository root.
+
+```bash
+go test -count=1 -run '^(TestRequestContext|TestContext|TestSubQToolRoundTrip)' ./internal/session ./internal/agent
+```
+
+The [provider fixtures](../internal/agent/context_usage_test.go) exercise
+Anthropic Messages, Gemini, OpenAI Chat Completions and Responses, and
+Ollama through local HTTP servers. Each fixture expects one request.
+The [SubQ tool round trip](../internal/agent/subq_test.go) checks two
+separate samples and a final occupancy of 4,000,000 tokens. Cache reads
+and writes are included in input. Reported reasoning is part of output.
+Neither subset adds tokens to occupancy.
+
+To inspect the latest sample, read `context_samples[-1]` in the local
+session JSON. Add `input_tokens` and `output_tokens` for the request size.
+The optional `window` is the active model's limit when known. An
+`input_estimated` or `output_estimated` flag identifies a local estimate.
+The input fallback counts the assembled messages, projected tool results
+and tool definitions. Interrupted streams without usage add no estimate.
+
+The live gauge uses `token_usage.context_tokens` and the optional
+`context_estimated` flag. After compaction the gauge describes the
+shortened transcript, while a reported summarization request remains in
+the sample history. The [session tests](../internal/session/context_test.go)
+cover the 32-sample limit, reload, independent snapshots and billing totals.
+The fixtures check accounting against supplied counts. They do not measure
+live tokenizer accuracy.
+
+Use `go test -run '^(TestNativeCount|TestPreflight)' ./internal/provider ./internal/app`
+for [native preflight](providers.md#native-input-token-counts). The
+[provider tests](../internal/provider/token_count_test.go) compare count
+and generation payloads on loopback servers, including tool calls and
+results. They exercise authentication, malformed and oversized replies,
+redirect refusal, rate limits and stalled response bodies. The
+[terminal tests](../internal/app/preflight_test.go) cover both directions
+of disagreement with the local estimate, prompt hooks, queue order,
+timeouts, Ctrl+C and stale replies after switching models or sessions.
+
 ## Advertised feature map
 
 - **CLI and headless automation:** `cmd/packetcode` tests cover public command

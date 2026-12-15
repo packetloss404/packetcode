@@ -83,6 +83,7 @@ string; `command_prefix` matches the shell command from the beginning.
 [behavior]
 trust_mode = false
 auto_compact_threshold = 80
+native_token_count = false
 background_max_concurrent = 4
 background_max_depth = 2
 background_max_total = 32
@@ -91,6 +92,11 @@ workflow_token_budget = 0
 provider_max_retries = 3
 provider_stall_timeout = 60
 ```
+
+`native_token_count` enables an extra request containing the pending input
+before interactive auto-compaction on Anthropic Messages, Gemini or OpenAI
+Responses with an API key. It defaults to false. Failure or a three-second
+timeout uses the local estimate.
 
 The background settings govern `/spawn` and the `spawn_agent` tool together:
 concurrency, nesting depth, and total jobs per run.

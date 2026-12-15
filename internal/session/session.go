@@ -47,6 +47,7 @@ type Session struct {
 	// model transcript or Sugar Conduit telemetry.
 	SpecialistCapsule *handoff.SpecialistCapsule `json:"specialist_capsule,omitempty"`
 	TokenUsage        TokenUsage                 `json:"token_usage"`
+	ContextSamples    []ContextSample            `json:"context_samples,omitempty"`
 	Cost              CostInfo                   `json:"cost"`
 }
 
@@ -72,8 +73,9 @@ type TokenUsage struct {
 	// of the most recent request's prompt plus its completion, i.e. roughly
 	// what the next request will re-send. Unlike TotalInput it does not
 	// accumulate across turns, so the gauge reflects the live conversation
-	// size and drops after a /compact. Zero until the first usage report.
-	ContextTokens int `json:"context_tokens"`
+	// size and drops after a /compact. Zero until the first count or estimate.
+	ContextTokens    int  `json:"context_tokens"`
+	ContextEstimated bool `json:"context_estimated,omitempty"`
 
 	// TotalCacheCreation and TotalCacheRead are the cumulative cached-input
 	// subsets of TotalInput, not additions to it: providers that bill cache
@@ -260,6 +262,9 @@ func (m *Manager) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("load session %s: %w", id,
 			compat.TooNew("session", s.FormatVersion, currentFormatVersion))
 	}
+	if len(s.ContextSamples) > contextSampleLimit {
+		s.ContextSamples = s.ContextSamples[len(s.ContextSamples)-contextSampleLimit:]
+	}
 	if migrateSession(&s, m.modelToolResultLimit) {
 		// Persist the additive projection/version upgrade without making an old
 		// conversation appear newly active in the session list.
@@ -306,6 +311,12 @@ func (m *Manager) AddMessage(msg provider.Message) error {
 // session and recomputes the running USD cost using the supplied per-1M
 // rates. Auto-saves.
 func (m *Manager) UpdateUsage(usage provider.Usage, inputPer1M, outputPer1M float64) error {
+	return m.UpdateRequestUsage(usage, inputPer1M, outputPer1M, RequestContext{})
+}
+
+// UpdateRequestUsage saves the request sample alongside the existing usage
+// update. Only counters reported by the provider contribute to billing.
+func (m *Manager) UpdateRequestUsage(usage provider.Usage, inputPer1M, outputPer1M float64, request RequestContext) error {
 	m.mu.Lock()
 	if m.current == nil {
 		m.mu.Unlock()
@@ -318,19 +329,7 @@ func (m *Manager) UpdateUsage(usage provider.Usage, inputPer1M, outputPer1M floa
 	// input — adding them here would bill every cached prompt twice.
 	m.current.TokenUsage.TotalCacheCreation += usage.CacheCreationInputTokens
 	m.current.TokenUsage.TotalCacheRead += usage.CacheReadInputTokens
-	// Current context occupancy = this request's prompt + completion. Each
-	// request reports its full prompt size (not a delta), so overwriting —
-	// rather than accumulating — tracks the live conversation size. Only
-	// update when the provider actually reported input tokens, so a usage
-	// report that omits them doesn't zero the gauge mid-session.
-	if usage.InputTokens > 0 {
-		m.current.TokenUsage.ContextTokens = usage.InputTokens + usage.OutputTokens
-		// The cache split belongs to the same request as ContextTokens, so it
-		// is overwritten in the same branch: carrying a stale split forward
-		// would describe a prompt that is no longer in the window.
-		m.current.TokenUsage.ContextCacheCreation = usage.CacheCreationInputTokens
-		m.current.TokenUsage.ContextCacheRead = usage.CacheReadInputTokens
-	}
+	m.current.recordContext(usage, request)
 	// Cached input is billed at a fraction of fresh input, and this line used
 	// to ignore that: it multiplied TotalInput -- which the comment above says
 	// is cache-inclusive -- by the full rate, so a session running at 93% cache
@@ -391,6 +390,7 @@ func (m *Manager) SetContextTokens(tokens int) error {
 		return fmt.Errorf("set context tokens: no current session")
 	}
 	m.current.TokenUsage.ContextTokens = tokens
+	m.current.TokenUsage.ContextEstimated = tokens > 0
 	// The caller is supplying a locally estimated occupancy for a prompt no
 	// provider has priced yet, so the cache split from the previous request
 	// no longer describes it — and left in place it could exceed the new
@@ -651,6 +651,7 @@ func cloneSession(s *Session) *Session {
 	}
 	out := *s
 	out.Messages = cloneMessages(s.Messages)
+	out.ContextSamples = append([]ContextSample(nil), s.ContextSamples...)
 	if s.SpecialistCapsule != nil {
 		capsule := *s.SpecialistCapsule
 		capsule.Constraints = append([]string(nil), s.SpecialistCapsule.Constraints...)

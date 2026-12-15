@@ -18,6 +18,7 @@ func TestLoadFrom_MissingFileReturnsDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "", cfg.Default.Provider)
 	assert.Equal(t, 80, cfg.Behavior.AutoCompactThreshold)
+	assert.False(t, cfg.Behavior.NativeTokenCount)
 	assert.Equal(t, 10, cfg.Behavior.MaxInputRows)
 	assert.False(t, cfg.Behavior.TrustMode)
 	assert.NotNil(t, cfg.Providers)
@@ -46,6 +47,7 @@ default_model = "qwen2.5-coder:14b"
 [behavior]
 trust_mode = true
 auto_compact_threshold = 75
+native_token_count = true
 max_input_rows = 8
 background_token_budget = 12000
 workflow_token_budget = 40000
@@ -88,6 +90,7 @@ command = "echo guard"
 	assert.Equal(t, "http://localhost:11434", cfg.Providers["ollama"].Host)
 	assert.True(t, cfg.Behavior.TrustMode)
 	assert.Equal(t, 75, cfg.Behavior.AutoCompactThreshold)
+	assert.True(t, cfg.Behavior.NativeTokenCount)
 	assert.Equal(t, 12000, cfg.Behavior.BackgroundTokenBudget)
 	assert.Equal(t, 40000, cfg.Behavior.WorkflowTokenBudget)
 	assert.Equal(t, 8, cfg.Behavior.MaxInputRows)

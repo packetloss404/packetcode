@@ -18,6 +18,27 @@ packetcode supports these provider slugs:
 | `ollama` | No | Uses a reachable Ollama server. |
 | custom slug | Optional | Uses a user-configured OpenAI-compatible `/v1` endpoint. |
 
+## Native input token counts
+
+Set `native_token_count = true` under `[behavior]` in your user config to
+let the interactive terminal check the next request before automatic
+compaction. The default is `false`. Enabling it sends an additional copy
+of the pending input to the active provider, including system instructions,
+model-facing history, expanded file mentions and tool definitions.
+
+| Active route | Count request | Result |
+| --- | --- | --- |
+| [Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/token-counting) | `POST /v1/messages/count_tokens` | `input_tokens` |
+| [Gemini](https://aistudio.google.com/api-reference/tokens/count-tokens) | `POST /v1beta/models/{model}:countTokens` with `generateContentRequest` | `totalTokens` |
+| [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens/methods/count) with an API key | `POST /v1/responses/input_tokens` | `input_tokens` |
+
+OpenAI Chat Completions, Codex subscriptions, custom endpoints and other
+providers keep the local estimate. Switching models also switches the check.
+The count is advisory and may differ from generation usage. PacketCode
+does not record it as a completion, charge it to a job budget or update the
+cost tally. See [context accounting](testing.md#context-token-accounting)
+for the offline checks.
+
 ## SubQ Savant
 
 In PacketCode v0.8.0 or later, set `PACKETCODE_SUBQ_API_KEY` in the
