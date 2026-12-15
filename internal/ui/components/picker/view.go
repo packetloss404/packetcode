@@ -33,6 +33,9 @@ func (m Model) chromeHeight() int {
 		return 5 // title, search, footer, and borders
 	}
 	h := 7 // title, search, two dividers, footer, and borders
+	if len(m.sections) > 0 {
+		h++ // focused row summary
+	}
 	if m.subtitle != "" {
 		h++
 	}
@@ -59,7 +62,7 @@ func (m Model) View() string {
 		return ""
 	}
 	w := max(1, m.modalWidth()-4)
-	count := fmt.Sprintf("%d available", len(m.items))
+	count := fmt.Sprintf("%d available", len(m.filtered))
 	if strings.TrimSpace(m.filter) != "" {
 		count = fmt.Sprintf("%d / %d matches", len(m.filtered), len(m.items))
 	}
@@ -72,9 +75,25 @@ func (m Model) View() string {
 	} else if m.refreshErr != nil {
 		count = "refresh failed · cached"
 	}
-	lines := []string{columns(theme.StylePrimary.Bold(true).Render(singleLine(m.title)), theme.StyleSecondary.Render(count), w, lipgloss.NewStyle())}
+	title := m.title
+	if len(m.sections) > 0 && (m.compact() || w < 54) {
+		title = m.sections[m.section].Label + " · Tab"
+	}
+	lines := []string{columns(theme.StylePrimary.Bold(true).Render(singleLine(title)), theme.StyleSecondary.Render(count), w, lipgloss.NewStyle())}
 	if m.subtitle != "" && !m.compact() {
-		lines = append(lines, theme.StyleSecondary.Render(truncate(singleLine(m.subtitle), w)))
+		if len(m.sections) > 0 && w >= 54 {
+			tabs := make([]string, len(m.sections))
+			for i, section := range m.sections {
+				style := theme.StyleSecondary
+				if i == m.section {
+					style = theme.StyleAccent.Bold(true).Underline(true)
+				}
+				tabs[i] = style.Render(singleLine(section.Label))
+			}
+			lines = append(lines, truncate(strings.Join(tabs, "   "), w))
+		} else {
+			lines = append(lines, theme.StyleSecondary.Render(truncate(singleLine(m.subtitle), w)))
+		}
 	}
 	lines = append(lines, m.renderSearch(w))
 	if !m.compact() {
@@ -87,6 +106,9 @@ func (m Model) View() string {
 		lines = append(lines, m.renderState(w, "Could not load choices", "error: "+singleLine(m.loadErr.Error()), theme.StyleError))
 	case len(m.filtered) == 0:
 		label, hint := "No choices available", "Try again later"
+		if len(m.sections) > 0 {
+			label, hint = "No models in this section", "Tab to browse other sections"
+		}
 		if strings.TrimSpace(m.filter) != "" {
 			label, hint = "no matches", "Try another search or Ctrl+U to clear"
 		}
@@ -100,6 +122,13 @@ func (m Model) View() string {
 			rangeLabel = fmt.Sprintf(" %d–%d of %d ", m.scrollOffset+1, min(m.scrollOffset+m.listHeight(), len(m.filtered)), len(m.filtered))
 		}
 		lines = append(lines, m.divider(w, rangeLabel))
+		if len(m.sections) > 0 {
+			summary := ""
+			if !m.loading && m.loadErr == nil && len(m.filtered) > 0 {
+				summary = m.items[m.filtered[m.cursor]].Summary
+			}
+			lines = append(lines, theme.StylePrimary.Render(truncate(singleLine(summary), w)))
+		}
 	}
 	lines = append(lines, theme.StyleSecondary.Render(m.footer(w)))
 	return lipgloss.NewStyle().
@@ -144,6 +173,9 @@ func (m Model) footer(w int) string {
 	help := m.help
 	if m.refreshErr != nil {
 		help = "Ctrl+R retry"
+	}
+	if len(m.sections) > 0 {
+		help = "Tab section · " + help
 	}
 	if help != "" {
 		hint += " · " + help
@@ -210,6 +242,11 @@ func (m Model) renderRow(it Item, focused bool, w int) string {
 	if it.Marker == "●" {
 		status = "current"
 		statusStyle = base.Foreground(theme.AccentPrimary)
+	}
+	if m.compact() && it.CompactStatus != "" {
+		// Keep the billing mode visible. The marker still shows the active
+		// row, while the section title identifies the selected category.
+		status = singleLine(it.CompactStatus)
 	}
 	label := labelStyle.Render(singleLine(it.Label))
 	line := prefix + columns(label, statusStyle.Render(status), max(1, w-4), base)

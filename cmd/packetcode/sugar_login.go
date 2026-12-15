@@ -102,7 +102,7 @@ func runSugarLogin(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 		baseURL = promptSugarService(stdin, stdout)
 	}
 	baseURL = sugar.NormalizeBaseURL(baseURL)
-	if err := validateSugarLoginURL(baseURL); err != nil {
+	if err := sugar.ValidateBaseURL(baseURL); err != nil {
 		fmt.Fprintf(stderr, "packetcode: %v\n", err)
 		return 2
 	}
@@ -250,6 +250,14 @@ func runSugarLogin(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 		cfg.Providers = map[string]config.ProviderConfig{}
 	}
 	pc := cfg.Providers[sugar.Slug]
+	// A pin belongs to its deployment. Even if discovery fails after the
+	// new key is saved, never carry the previous service's model across.
+	if !sameSugarDeployment(pc.BaseURL, baseURL) {
+		pc.DefaultModel = ""
+		if cfg.Default.Provider == sugar.Slug {
+			cfg.Default.Model = ""
+		}
+	}
 	pc.APIKey = tokenResponse.Token
 	pc.BaseURL = baseURL
 	cfg.Providers[sugar.Slug] = pc
@@ -274,9 +282,14 @@ func runSugarLogin(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 	}
 	defaultModel := models[0].ID
 	for _, model := range models {
-		if model.ID == sugar.DefaultModel {
+		// Reauthorizing a member should preserve their explicit selection
+		// while that ID is still in this service's authenticated catalog.
+		if model.ID == pc.DefaultModel {
 			defaultModel = model.ID
 			break
+		}
+		if model.ID == sugar.DefaultModel {
+			defaultModel = model.ID
 		}
 	}
 	pc = cfg.Providers[sugar.Slug]
@@ -399,6 +412,27 @@ func openSugarBrowser(rawURL string) error {
 		command = exec.Command("xdg-open", rawURL)
 	}
 	return command.Start()
+}
+
+func sameSugarDeployment(saved, next string) bool {
+	if strings.TrimSpace(saved) == "" || strings.TrimSpace(next) == "" {
+		return false
+	}
+	a, errA := url.Parse(sugar.NormalizeBaseURL(saved))
+	b, errB := url.Parse(sugar.NormalizeBaseURL(next))
+	if errA != nil || errB != nil || a.Host == "" || a.User != nil || b.User != nil || a.RawQuery != "" || b.RawQuery != "" || a.Fragment != "" || b.Fragment != "" {
+		return false
+	}
+	port := func(u *url.URL) string {
+		if u.Port() != "" {
+			return u.Port()
+		}
+		if u.Scheme == "https" {
+			return "443"
+		}
+		return "80"
+	}
+	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b) && a.EscapedPath() == b.EscapedPath()
 }
 
 func validateSugarLoginURL(raw string) error {

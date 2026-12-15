@@ -304,7 +304,12 @@ error.
 
 Packetcode opens Sugar's approval page and prints the same short code in the terminal. Sign in as yourself, confirm the code and device name, then approve. Packetcode polls at Sugar's required interval, saves the member-owned revocable key with user-only file permissions, and pulls the live catalog. Add `--no-browser` when you want to open the printed URL manually.
 
-Sugar defaults to `sugar/conduit`; `/model` can pin any model Sugar currently supplies.
+Open `/model` or press **Alt+M** to browse the [Sugar catalog](docs/sugar-provider.md).
+Use **Tab** and **Shift+Tab** to cycle through All models, Featured, Conduit Auto and
+Preview. Type to filter by model, capability, use case or billing. Press **Enter** to
+pin the highlighted ID or **Ctrl+R** to refresh. First sign-in defaults to
+`sugar/conduit` when available. Signing in again to the same deployment preserves
+an available pinned ID.
 
 ## Providers
 

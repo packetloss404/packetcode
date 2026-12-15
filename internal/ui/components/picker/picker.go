@@ -14,13 +14,22 @@ import (
 // the round-trip through SelectMsg so handlers can stash a typed
 // payload (e.g. a provider.Model) without reflecting on ID.
 type Item struct {
-	ID     string
-	Label  string
-	Detail string
-	Marker string         // single-rune visual marker (e.g. "●" for active)
-	Color  lipgloss.Color // optional tint for the marker
-	Status string         // optional short status, e.g. "key needed"
-	Extra  any
+	ID            string
+	Label         string
+	Detail        string
+	Summary       string         // additional searchable context for the focused row
+	Marker        string         // single-rune visual marker (e.g. "●" for active)
+	Color         lipgloss.Color // optional tint for the marker
+	Status        string         // optional short status, e.g. "key needed"
+	CompactStatus string         // essential detail when only one line fits
+	Extra         any
+}
+
+// Section filters a view without creating alternate IDs or copying rows.
+// With a nil predicate the section contains all available items.
+type Section struct {
+	Label   string
+	Include func(Item) bool
 }
 
 // Loader produces a fresh item list. Preloaded items remain available while
@@ -69,6 +78,8 @@ type Model struct {
 	activeID     string
 	filter       string
 	items        []Item
+	sections     []Section
+	section      int
 	filtered     []int
 	cursor       int
 	scrollOffset int
@@ -195,6 +206,15 @@ func (m *Model) SetSubtitle(subtitle string) { m.subtitle = subtitle }
 // SetHelp adds a caller-specific shortcut to the standard navigation hints.
 func (m *Model) SetHelp(help string) { m.help = help }
 
+// SetSections enables Tab and Shift+Tab for this picker only. Starting in
+// All models keeps the current selection in view even on legacy catalogs.
+func (m *Model) SetSections(sections ...Section) {
+	m.sections = sections
+	m.section, m.cursor, m.scrollOffset = 0, 0, 0
+	m.rebuildFiltered()
+	m.focusID(m.activeID)
+}
+
 // Hide dismisses the picker. Safe to call when already hidden.
 func (m *Model) Hide() {
 	m.visible = false
@@ -300,6 +320,19 @@ func (m Model) handleKey(km tea.KeyMsg) (Model, tea.Cmd) {
 	}
 
 	switch key {
+	case "tab", "shift+tab":
+		if len(m.sections) < 2 {
+			return m, nil
+		}
+		step := 1
+		if key == "shift+tab" {
+			step = -1
+		}
+		m.section = (m.section + step + len(m.sections)) % len(m.sections)
+		m.cursor, m.scrollOffset = 0, 0
+		m.rebuildFiltered()
+		m.focusID(m.activeID)
+		return m, nil
 	case "ctrl+r":
 		cmd := m.beginLoad()
 		return m, cmd
@@ -465,6 +498,11 @@ func (m *Model) ensureCursorVisible() {
 func (m *Model) rebuildFiltered() {
 	m.filtered = m.filtered[:0]
 	for i, it := range m.items {
+		if len(m.sections) > 0 {
+			if include := m.sections[m.section].Include; include != nil && !include(it) {
+				continue
+			}
+		}
 		if matches(it, m.filter) {
 			m.filtered = append(m.filtered, i)
 		}

@@ -215,6 +215,8 @@ func setupProviderRequiresKey(cfg *config.Config, slug string) bool {
 }
 
 func promptModel(r *bufio.Reader, out io.Writer, models []provider.Model) (string, error) {
+	// Enter accepts the service default. Ranking the paid catalog here
+	// could silently change that choice when a new model is featured.
 	shown := models
 	for {
 		renderSetupModels(out, shown, len(models))
@@ -268,6 +270,11 @@ func renderSetupModels(out io.Writer, models []provider.Model, total int) {
 	fmt.Fprintln(out, "):")
 	for i := 0; i < limit; i++ {
 		m := models[i]
+		if m.Catalog.Kind != "" {
+			row := sugarModelItem(m)
+			fmt.Fprintf(out, "    %d) %s  %s\n       %s\n", i+1, row.Label, row.Status, row.Detail)
+			continue
+		}
 		fmt.Fprintf(out, "    %d) %s", i+1, m.ID)
 		if m.ContextWindow > 0 {
 			fmt.Fprintf(out, "  (%d ctx)", m.ContextWindow)
@@ -286,6 +293,13 @@ func filterSetupModels(models []provider.Model, query string) []provider.Model {
 	}
 	out := make([]provider.Model, 0)
 	for _, m := range models {
+		if m.Catalog.Kind != "" {
+			row := sugarModelItem(m)
+			if strings.Contains(strings.ToLower(strings.Join([]string{row.Label, row.Detail, row.Summary, row.Status}, " ")), query) {
+				out = append(out, m)
+			}
+			continue
+		}
 		if strings.Contains(strings.ToLower(m.ID), query) ||
 			strings.Contains(strings.ToLower(m.DisplayName), query) {
 			out = append(out, m)

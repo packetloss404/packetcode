@@ -6,9 +6,9 @@ Packetcode's built-in `sugar` provider connects the existing local Go agent to t
 
 - Authentication: a private `sgr_...` bearer key.
 - Base URL: the Sugar deployment's `/api/v1` path.
-- Model discovery: authenticated `GET /models` on every provider initialization.
-- Default model: `sugar/conduit`.
-- Direct models: every additional `sugar/*` ID returned by the live catalog.
+- Model discovery uses authenticated `GET /models` during login, setup and model selection.
+- First sign-in chooses `sugar/conduit` when available and otherwise the first chat model.
+- Direct selection accepts named chat IDs from the live catalog.
 - Completion transport: OpenAI-compatible `POST /chat/completions` with SSE.
 - Local tools, permissions, sessions, worktrees, background agents, and MCP remain owned by Packetcode.
 - Compute routing and upstream usage metering remain owned by Sugar and Runpod.
@@ -52,7 +52,7 @@ characters; Packetcode checks the length before sending and reports a rejected
 client (bad name, or a `client_id` the service does not register) as
 `invalid_client` with the fix.
 
-The command requests a short-lived device code, opens Sugar's approval page, and shows the same code in the terminal. A signed-in member reviews the named device and approves it; Packetcode polls at Sugar's required interval until it receives a one-time, member-owned API key. It then validates the live model list, persists the provider with user-only config permissions, and activates `sugar/conduit`. Use `--no-browser` to open the printed URL manually.
+The command requests a short-lived device code, opens Sugar's approval page and shows the same code in the terminal. A signed-in member reviews the named device and approves it. Packetcode polls at Sugar's required interval until it receives a one-time, member-owned API key. It saves the provider with user-only config permissions and checks the live model list. Reauthorizing the same deployment keeps an existing Sugar model selection when the new catalog still includes its ID. Switching hosts, ports or deployment paths clears the previous pin. Use `--no-browser` to open the printed URL manually.
 
 The short user code and opaque device code expire after ten minutes. Sugar stores only purpose-separated HMACs, creates the `sgr_live` key in the same transaction that consumes an approved request, and never sends the key to the browser.
 
@@ -60,7 +60,47 @@ Remote Sugar URLs must use HTTPS. Plain HTTP is accepted only for localhost deve
 
 ## Live model selection
 
-Use `/model` in Packetcode. The picker is populated from Sugar at runtime, so the service can add, remove, or advance models without a new CLI build. Choosing `sugar/conduit` restores task-aware routing; choosing another returned ID pins that Sugar lane.
+Open `/model` or **Alt+M**. **Tab** and **Shift+Tab** switch sections and keep your
+search text. **Ctrl+U** clears the search and **Ctrl+R** refreshes discovery. Press
+**Enter** to select the exact ID or **Esc** to leave the current selection unchanged.
+
+| Section | What it shows |
+| --- | --- |
+| All models | All chat choices for your key, with the current selection marked |
+| Featured | Sugar's curated named choices, in the service's preferred order |
+| Conduit Auto | The optional `sugar/conduit` automatic router when available |
+| Preview | Named preview models, separate from Conduit |
+
+Search by ID, name, billing, capabilities or use case. The focused row shows the
+use case and any reported Sugar output cap and ZDR option on larger terminals.
+ZDR availability describes an option. Your request and workspace privacy rules
+still apply. A plan-first route may incur metered charges. Sugar handles billing,
+so Packetcode records zero local API cost and shows the service's billing category.
+Compact terminals keep billing visible alongside the ID. A local model is labeled
+Self-hosted. Setup preserves the default choice even when Featured ranks another
+model first in the picker.
+
+The picker refreshes on open and once a minute while visible. A failed refresh
+can leave the last list visible with a warning. Discovery never changes the
+active ID. Metadata lives in memory on that provider instance. Older services
+that return bare IDs still work. Missing windows use local estimates, including
+4,000,000 tokens for `sugar/subq/subq-savant-1.4`. The context window includes
+the output. Sugar's independent request byte limit and proxy limits can reject
+a prompt well below that token count.
+
+### Catalog contract for developers
+
+The built-in provider reads `context_window`, `capabilities`, `status` and optional
+`sugar` metadata from OpenAI-style model rows. A supplied `model_type` must be
+`chat`. The effective `max_output_tokens` reports an account or key limit.
+Only the exact `sugar/conduit` ID selects Auto. The generic OpenAI-compatible
+client and custom providers using the `sugar` slug keep their ordinary behavior.
+Each successful refresh replaces the provider's context and tool metadata.
+Key validation uses a separate read and cannot install another member's catalog.
+If the catalog is cold, the first active Sugar agent turn spends up to three
+seconds fetching it before deciding whether to send tool definitions. On a
+temporary failure the agent uses legacy defaults and waits a minute before
+retrying discovery on another turn. This check never requests a completion.
 
 ## Process-scoped coding tasks
 
