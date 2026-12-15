@@ -110,6 +110,24 @@ uses 20 ms. The Git test checks real success and an expired context
 separately. The eleven focused cases also passed ten times each on Windows
 and Linux with default Go concurrency and no injected storage delay.
 
+## SSH cancellation and late replies
+
+Run `go test -race -count=20 -timeout=200s -run '^TestSSH' ./internal/computers`
+on a race-enabled toolchain. Omit `-race` for a native Windows check without
+a C compiler. The [loopback tests](../internal/computers/ssh_transport_test.go)
+start an SSH server on an ephemeral IPv4 loopback port, pin its host key,
+use a temporary test identity and serve an in-memory SFTP filesystem.
+They require no registered computer or external SSH service and execute
+no shell commands.
+
+The server withholds channel opens and command acknowledgments while a
+second command and SFTP share the transport. Other cases cover startup
+cancellation, bounded pending opens, late directory handles, a committed
+rename with a lost reply, and the unsupported-extension fallback. The
+[file tests](../internal/computers/ssh_cancel_test.go) also pause reads and
+uploads before publication. External OpenSSH, real remote worktrees and
+detached process cleanup still need separate checks.
+
 ## Advertised feature map
 
 - **CLI and headless automation:** `cmd/packetcode` tests cover public command

@@ -81,7 +81,7 @@ func pausedBackend(t *testing.T) (*SSHBackend, *pausedSFTP, func()) {
 	}()
 	client, err := sftp.NewClientPipe(local, local)
 	require.NoError(t, err)
-	b := &SSHBackend{root: "/", sftp: client, closed: make(chan struct{}), sftpSlot: make(chan struct{}, 1)}
+	b := &SSHBackend{root: "/", sftp: client, closed: make(chan struct{}), sftpSlot: make(chan struct{}, 1), setupSlots: make(chan struct{}, sshMaxPendingSetups)}
 	release := sync.OnceFunc(func() { close(resume) })
 	t.Cleanup(func() {
 		release()
@@ -203,7 +203,8 @@ func (*cancelOnOpen) Close() error { return nil }
 
 type unusedChannel struct {
 	ssh.Channel
-	requested, closed bool
+	requested bool
+	closed    chan struct{}
 }
 
 func (c *unusedChannel) SendRequest(string, bool, []byte) (bool, error) {
@@ -212,7 +213,7 @@ func (c *unusedChannel) SendRequest(string, bool, []byte) (bool, error) {
 }
 
 func (c *unusedChannel) Close() error {
-	c.closed = true
+	close(c.closed)
 	return nil
 }
 
@@ -220,7 +221,7 @@ func TestSSHBackendCancelDuringSessionOpen(t *testing.T) {
 	b, _, _ := pausedBackend(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	conn := &cancelOnOpen{cancel: cancel}
+	conn := &cancelOnOpen{cancel: cancel, ch: unusedChannel{closed: make(chan struct{})}}
 	channels, requests := make(chan ssh.NewChannel), make(chan *ssh.Request)
 	close(channels)
 	close(requests)
@@ -228,6 +229,10 @@ func TestSSHBackendCancelDuringSessionOpen(t *testing.T) {
 	result, err := b.Execute(ctx, "unused", ".", io.Discard)
 	require.NoError(t, err)
 	require.Equal(t, -1, result.ExitCode)
-	require.False(t, conn.ch.requested, "an exec request reached a canceled session")
-	require.True(t, conn.ch.closed, "unused session was not closed")
+	select {
+	case <-conn.ch.closed:
+		require.False(t, conn.ch.requested, "a request reached a canceled session")
+	case <-time.After(testwait.Timeout(time.Second)):
+		t.Fatal("unused session was not closed")
+	}
 }
