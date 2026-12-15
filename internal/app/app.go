@@ -409,7 +409,7 @@ func New(deps Deps) (*App, error) {
 
 	var statusRunner *statusline.Runner
 	if deps.Config != nil && !deps.RemoteWorkspace {
-		statusRunner = statusline.New(deps.Config.StatusLine, deps.WorkingDir)
+		statusRunner = statusline.NewWithFilter(deps.Config.StatusLine, deps.WorkingDir, deps.Config.OutputFilter())
 	}
 
 	slashCommands := LoadSlashRegistry(deps.WorkingDir, deps.Skills)

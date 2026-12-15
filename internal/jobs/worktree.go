@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/packetcode/packetcode/internal/computers"
+	"github.com/packetcode/packetcode/internal/redact"
 )
 
 type worktreeInfo struct {
@@ -57,6 +58,7 @@ func (m *Manager) worktreesDir() string {
 }
 
 func (m *Manager) setWorktree(j *Job, info worktreeInfo) {
+	info.Note = m.cfg.OutputFilter.Text(info.Note)
 	m.mu.Lock()
 	if j.State.IsTerminal() {
 		m.mu.Unlock()
@@ -316,10 +318,10 @@ func nonEmptyString(v, fallback string) string {
 }
 
 func appendWorktreeArtifacts(ctx context.Context, artifacts []Artifact, j *Job) []Artifact {
-	return appendWorktreeArtifactsForBackend(ctx, artifacts, j, nil)
+	return appendWorktreeArtifactsForBackend(ctx, artifacts, j, nil, nil)
 }
 
-func appendWorktreeArtifactsForBackend(ctx context.Context, artifacts []Artifact, j *Job, backend computers.RuntimeBackend) []Artifact {
+func appendWorktreeArtifactsForBackend(ctx context.Context, artifacts []Artifact, j *Job, backend computers.RuntimeBackend, filter *redact.Filter) []Artifact {
 	if j == nil || j.WorktreePath == "" || len(artifacts) >= maxArtifactsPerJob {
 		return artifacts
 	}
@@ -343,6 +345,7 @@ func appendWorktreeArtifactsForBackend(ctx context.Context, artifacts []Artifact
 	if err != nil || strings.TrimSpace(status) == "" {
 		return artifacts
 	}
+	status = filter.Text(status)
 	files := parsePorcelainFiles(status)
 	summary := fmt.Sprintf("%d changed %s in worktree", len(files), plural("file", len(files)))
 	preview, truncated := cappedPreview(status, maxArtifactPreview)

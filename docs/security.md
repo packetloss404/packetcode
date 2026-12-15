@@ -86,8 +86,6 @@ For unsuccessful HTTP responses, the shared provider error reader limits
 input to 64 KiB, discards incomplete diagnostics and removes terminal controls.
 It masks known bearer tokens, API keys and Codex refresh tokens in common
 error formats.
-Arbitrary encodings, stream events, hook output and generated text can still
-contain private information. Inspect logs locally before sharing them.
 
 ```bash
 packetcode doctor --check permissions
@@ -95,3 +93,25 @@ packetcode doctor --json
 ```
 
 Never paste secrets into bug reports or commit generated PTY captures without inspection; terminal welcome/status output may contain local paths or account information.
+
+## Output redaction
+
+In source builds after v0.8.0, hooks, custom status lines and background jobs
+use a snapshot of configured provider keys, credential headers and common
+credential variables such as `*_API_KEY` and `*_TOKEN`. Restart PacketCode
+after rotating credentials to refresh that snapshot. Hook diagnostics omit
+the command text. Job activity, summaries, tool previews and metadata are
+filtered before display limits can split a known key.
+
+Provider streams use credentials from the actual HTTP request. Text and
+reasoning can arrive in fragments. PacketCode holds a possible credential
+prefix until it can tell whether to mask it. A match in tool arguments stops
+the call because replacing part of an argument could change the operation.
+Keys shorter than four bytes are excluded from streamed content matching
+to avoid corrupting ordinary text when a local server uses a placeholder.
+
+The filter recognizes literal values, percent escapes, JSON escapes and
+common Base64 forms. A script can still output an unknown secret, a partial
+value or a different transformation. Hooks retain access to their input and
+inherited environment. Full prompts, tool output, session files and existing
+records can contain sensitive data. Review them locally before sharing.

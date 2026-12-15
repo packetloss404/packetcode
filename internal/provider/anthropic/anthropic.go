@@ -174,7 +174,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
-	go parseSSE(ctx, sctx, guard, resp.Body, ch)
+	go parseSSE(ctx, sctx, guard, resp.Body, ch, provider.RequestCredentials(resp.Request)...)
 	return ch, nil
 }
 
@@ -444,12 +444,12 @@ type activeToolBlock struct {
 	name string
 }
 
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent) {
+func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, credentials ...string) {
 	// Every event goes through the sink, which observes cancellation. Bare
 	// sends could block forever on a full buffer if the consumer ever stopped
 	// draining, stranding this goroutine with the response body and the stall
 	// guard still held.
-	sink := provider.NewStreamSink(ctx, ch)
+	sink := provider.NewStreamSink(ctx, ch, credentials...)
 	defer close(ch)
 	defer body.Close()
 	defer guard.Stop()

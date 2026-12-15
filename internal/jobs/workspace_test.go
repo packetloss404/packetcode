@@ -267,7 +267,7 @@ func TestAppendRemoteWorktreeArtifacts(t *testing.T) {
 		}
 		return computers.ExecResult{ExitCode: 0}, nil
 	}
-	artifacts := appendWorktreeArtifactsForBackend(context.Background(), nil, &Job{WorktreePath: "/worktrees/job"}, backend)
+	artifacts := appendWorktreeArtifactsForBackend(context.Background(), nil, &Job{WorktreePath: "/worktrees/job"}, backend, nil)
 	require.Len(t, artifacts, 1)
 	assert.Equal(t, "worktree_diff", artifacts[0].Kind)
 	assert.Equal(t, 2, artifacts[0].Metadata["file_count"])

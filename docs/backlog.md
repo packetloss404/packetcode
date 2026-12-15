@@ -25,7 +25,7 @@ below retain implementation evidence, decisions and scope limits.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Security and reliability | P1 · partial | Test sensitive output from hooks, status lines, job artifacts and provider streams with synthetic credentials. Cover alternate encodings on success and error paths. Exact matches alone cannot cover arbitrary transformations. |
+| Security and reliability | P1 · implemented in source | Synthetic tests cover hook and status-line output, job artifacts and provider streams on success and failure. See [redaction coverage and limits](security.md#output-redaction). |
 | Bugs | P1 · reproducible under load | Stabilize job and workflow lifecycle tests under CPU contention and slow file syncs. Reproduce with disk-backed temporary storage, preserve deadlines and capture timing. |
 | Remote workspaces | P1 · partial | Verify cancellation and late replies against a controlled SSH host, including disconnect during rename. Bound stalled SSH session setup without closing unrelated sessions. This needs a transport isolation test before changing connection ownership. |
 | [SubQ Savant](#providers-and-local-models) | P1 · released in v0.8.0 | PacketCode integration and handoff are complete. Confirm service behavior separately before reporting live benchmark results. |
@@ -471,9 +471,10 @@ review-gate, and Flight surfaces to show them in. See
 ## Security and Trust
 
 - Define shared policy axes for filesystem, shell, network, MCP, browser, desktop, secrets, and remote computers.
-- Extend redaction tests to provider stream events, hooks, statuslines, job
-  artifacts and future control evidence. Ordinary HTTP error responses now
-  have fixture tests. MCP logs and remote output have PCH5 coverage.
+- Add redaction tests to future control evidence when its format is defined.
+  Existing synthetic fixtures cover HTTP errors, split provider deltas,
+  command output and stored job artifacts. Include new encodings when a
+  service introduces them. Arbitrary transformations can escape detection.
 - Add audit events for live permission-mode changes and remembered approvals.
 - Keep Bypass Permissions explicit, visible, outside the normal Shift+Tab cycle, and subordinate to deny rules.
 - Treat remote/browser/desktop content as untrusted evidence rather than instructions.

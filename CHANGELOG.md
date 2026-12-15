@@ -5,6 +5,13 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Security
+
+- Mask known credentials in hook and status-line output, background job
+  summaries and artifacts, and provider streams. Refuse a tool call that
+  contains the provider's request credential. Hook errors identify the
+  hook by number and diagnostics omit its shell command.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

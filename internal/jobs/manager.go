@@ -17,6 +17,7 @@ import (
 	"github.com/packetcode/packetcode/internal/hooks"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/redact"
 	"github.com/packetcode/packetcode/internal/session"
 	"github.com/packetcode/packetcode/internal/tools"
 )
@@ -28,6 +29,9 @@ const spawnModelValidationTimeout = 5 * time.Second
 // background jobs see the same provider/tool surface and feed cost
 // totals into the same Tracker.
 type Config struct {
+	// OutputFilter is an immutable snapshot. It never changes a live tool's inputs.
+	OutputFilter *redact.Filter
+
 	// Registry is the main provider registry. Each job gets a
 	// derived single-provider registry built from the resolved
 	// (provider, model) pair so hot-switching the main session does
@@ -1313,6 +1317,9 @@ func (m *Manager) markTerminal(j *Job, newState State, summary, errMsg, reason s
 // written under the same lock as the state so a reader can never observe
 // StateAbandoned without the reason it is abandoned.
 func (m *Manager) markTerminalCause(j *Job, newState State, cause AbandonCause, summary, errMsg, reason string, finalUsageInput, finalUsageOutput int, finalCost float64, transcript []provider.Message, artifacts []Artifact) {
+	summary = m.cfg.OutputFilter.Text(summary)
+	errMsg = m.cfg.OutputFilter.Text(errMsg)
+	reason = m.cfg.OutputFilter.Text(reason)
 	m.mu.Lock()
 	if j.State.IsTerminal() {
 		m.mu.Unlock()
@@ -1400,6 +1407,14 @@ func (m *Manager) markRunning(j *Job) {
 }
 
 func (m *Manager) updateActivity(j *Job, activity, message string, needsInput, needsApproval bool) {
+	// Only the first 160 runes are visible. Bound the scan as the response
+	// grows, and never publish a partial key to a subscriber or job record.
+	message = strings.TrimSpace(message)
+	if len(message) > 160*4 {
+		message = message[:160*4]
+	}
+	safe, _, _ := m.cfg.OutputFilter.Split(message)
+	message = redact.Common(safe)
 	m.mu.Lock()
 	if j.State.IsTerminal() {
 		m.mu.Unlock()

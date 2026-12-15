@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/redact"
 	"github.com/packetcode/packetcode/internal/tools"
 )
 
@@ -56,7 +57,7 @@ func cloneMetadata(in map[string]any) map[string]any {
 	return out
 }
 
-func compactArtifactMetadata(in map[string]any) map[string]any {
+func compactArtifactMetadata(in map[string]any, filter *redact.Filter) map[string]any {
 	if len(in) == 0 {
 		return nil
 	}
@@ -66,8 +67,12 @@ func compactArtifactMetadata(in map[string]any) map[string]any {
 		case "artifacts", "preview", "content", "output", "stdout", "stderr", "diff":
 			continue
 		}
-		if compact, ok := compactMetadataValue(v); ok {
-			out[k] = compact
+		if redact.SensitiveField(k) {
+			out[filter.Text(k)] = "[REDACTED]"
+			continue
+		}
+		if compact, ok := compactMetadataValue(v, filter); ok {
+			out[filter.Text(k)] = compact
 		}
 	}
 	if len(out) == 0 {
@@ -76,20 +81,24 @@ func compactArtifactMetadata(in map[string]any) map[string]any {
 	return out
 }
 
-func compactMetadataValue(v any) (any, bool) {
+func compactMetadataValue(v any, filter *redact.Filter) (any, bool) {
 	switch x := v.(type) {
 	case nil:
 		return nil, false
 	case bool, int, int64, float64, json.Number:
 		return x, true
 	case string:
-		return truncateRunes(x, 512), true
+		return truncateRunes(filter.Text(x), 512), true
 	case []string:
-		return capStringSlice(x, 50), true
+		values := make([]string, min(len(x), 50))
+		for i := range values {
+			values[i] = truncateRunes(filter.Text(x[i]), 512)
+		}
+		return values, true
 	case []any:
 		out := make([]any, 0, min(len(x), 50))
 		for _, item := range x {
-			if compact, ok := compactMetadataValue(item); ok {
+			if compact, ok := compactMetadataValue(item, filter); ok {
 				out = append(out, compact)
 			}
 			if len(out) >= 50 {
@@ -100,7 +109,7 @@ func compactMetadataValue(v any) (any, bool) {
 	case map[string]any:
 		return nil, false
 	default:
-		return fmt.Sprintf("%v", x), true
+		return truncateRunes(filter.Text(fmt.Sprintf("%v", x)), 512), true
 	}
 }
 
@@ -118,11 +127,11 @@ func capStringSlice(in []string, max int) []string {
 	return out
 }
 
-func appendToolArtifact(artifacts []Artifact, call provider.ToolCall, res tools.ToolResult, at time.Time) []Artifact {
+func appendToolArtifact(filter *redact.Filter, artifacts []Artifact, call provider.ToolCall, res tools.ToolResult, at time.Time) []Artifact {
 	if len(artifacts) >= maxArtifactsPerJob {
 		return artifacts
 	}
-	a, ok := artifactFromTool(len(artifacts)+1, call, res, at)
+	a, ok := artifactFromTool(filter, len(artifacts)+1, call, res, at)
 	if !ok {
 		return artifacts
 	}
@@ -148,10 +157,16 @@ func appendTextArtifact(artifacts []Artifact, kind, title, summary, sourceTool s
 	return append(artifacts, a)
 }
 
-func artifactFromTool(seq int, call provider.ToolCall, res tools.ToolResult, at time.Time) (Artifact, bool) {
+func artifactFromTool(filter *redact.Filter, seq int, call provider.ToolCall, res tools.ToolResult, at time.Time) (Artifact, bool) {
 	args := decodeArgs(call.Arguments)
-	meta := compactArtifactMetadata(res.Metadata)
-	toolName := call.Name
+	// Work only on the artifact copy and mask before applying display caps.
+	for k, v := range args {
+		if field, ok := v.(string); ok {
+			args[k] = filter.Text(field)
+		}
+	}
+	meta := compactArtifactMetadata(res.Metadata, filter)
+	toolName := filter.Text(call.Name)
 	a := Artifact{
 		ID:         artifactID(seq),
 		Kind:       "tool",
@@ -199,7 +214,7 @@ func artifactFromTool(seq int, call provider.ToolCall, res tools.ToolResult, at 
 			patchCount = 1
 		}
 		a.Summary = fmt.Sprintf("applied %d patch(es) to %s", patchCount, nonEmptyString(path, "file"))
-		a.Preview, a.Truncated = cappedPreview(extractDiff(res.Content), maxArtifactPreview)
+		a.Preview, a.Truncated = cappedPreview(filter.Text(extractDiff(res.Content)), maxArtifactPreview)
 	case "execute_command":
 		command := stringValue(args, "command")
 		exitCode := intValue(meta, "exit_code")
@@ -296,11 +311,11 @@ func artifactFromTool(seq int, call provider.ToolCall, res tools.ToolResult, at 
 		}
 		a.Kind = "error"
 		a.Title = toolName + " error"
-		a.Summary, a.Truncated = cappedPreview(res.Content, maxArtifactPreview)
+		a.Summary, a.Truncated = cappedPreview(filter.Text(res.Content), maxArtifactPreview)
 	}
 
 	if a.Summary == "" {
-		a.Summary, a.Truncated = cappedPreview(res.Content, maxArtifactPreview)
+		a.Summary, a.Truncated = cappedPreview(filter.Text(res.Content), maxArtifactPreview)
 	}
 	a.Title = truncateRunes(strings.TrimSpace(a.Title), maxArtifactLineWidth)
 	a.Summary = truncateRunes(strings.TrimSpace(a.Summary), maxArtifactPreview)

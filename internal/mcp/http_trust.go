@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"encoding/base64"
 	"fmt"
 	"net"
 	"net/netip"
@@ -11,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/packetcode/packetcode/internal/redact"
 	"github.com/packetcode/packetcode/internal/tools"
 )
 
@@ -105,13 +104,6 @@ var (
 	safeServerNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	safeEnvNameRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	safeBearerRE     = regexp.MustCompile(`^[-A-Za-z0-9._~+/]+=*$`)
-
-	bearerSecretRE = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`)
-	credentialKVRE = regexp.MustCompile(`(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|token|secret|password)(["']?\s*[:=]\s*["']?)[^"',&\s}]+`)
-	authHeaderRE   = regexp.MustCompile(`(?i)\b(authorization|proxy-authorization|x-api-key)(["']?\s*:\s*["']?)(?:basic\s+|bearer\s+)?[^"',;\s}]+`)
-	cookieHeaderRE = regexp.MustCompile(`(?i)\b(set-cookie|cookie)(["']?\s*:\s*["']?)[^\r\n}]+`)
-	urlUserInfoRE  = regexp.MustCompile(`(?i)(https?://)[^/@\s]+@`)
-	urlQueryKeyRE  = regexp.MustCompile(`(?i)([?&](?:api(?:[_-]|%5f|%2d)?key|access(?:[_-]|%5f|%2d)?token|refresh(?:[_-]|%5f|%2d)?token|id(?:[_-]|%5f|%2d)?token|client(?:[_-]|%5f|%2d)?secret|token|secret|password)=)[^&#\s]+`)
 )
 
 // RemoteHTTPTrustContract is the reviewed, transport-independent security
@@ -734,12 +726,7 @@ func cloneURL(u *url.URL) *url.URL {
 // and from user-visible MCP logs. It intentionally runs before content is
 // persisted or sent to a model by a future network adapter.
 func RedactSensitiveText(text string) string {
-	text = bearerSecretRE.ReplaceAllString(text, "Bearer [REDACTED]")
-	text = authHeaderRE.ReplaceAllString(text, `${1}${2}[REDACTED]`)
-	text = cookieHeaderRE.ReplaceAllString(text, `${1}${2}[REDACTED]`)
-	text = urlUserInfoRE.ReplaceAllString(text, `${1}[REDACTED]@`)
-	text = urlQueryKeyRE.ReplaceAllString(text, `${1}[REDACTED]`)
-	return credentialKVRE.ReplaceAllString(text, `${1}${2}[REDACTED]`)
+	return redact.Common(text)
 }
 
 func remoteOutputLabel(value string) string {
@@ -754,232 +741,13 @@ func remoteOutputOrigin(origin string) string {
 	return RedactSensitiveText(origin)
 }
 
-// compiledSecretMatcher uses KMP so hostile near-matches stay linear in the
-// bounded input plus credential length.
-type compiledSecretMatcher struct {
-	needle  []byte
-	failure []int
-}
-
-// buildSecretMatchers precompiles exact-value and base64 candidates. The
-// scanners decode mixed percent and JSON escapes while feeding each matcher.
-func buildSecretMatchers(secretValues ...string) ([]compiledSecretMatcher, int) {
-	candidates := make(map[string]struct{})
-	for _, secret := range secretValues {
-		if secret == "" {
-			continue
-		}
-		rawCandidates := []string{
-			secret,
-			base64.StdEncoding.EncodeToString([]byte(secret)),
-			base64.RawStdEncoding.EncodeToString([]byte(secret)),
-			base64.URLEncoding.EncodeToString([]byte(secret)),
-			base64.RawURLEncoding.EncodeToString([]byte(secret)),
-		}
-		for _, candidate := range rawCandidates {
-			if candidate != "" {
-				candidates[candidate] = struct{}{}
-			}
-		}
-	}
-	ordered := make([]string, 0, len(candidates))
-	for candidate := range candidates {
-		ordered = append(ordered, candidate)
-	}
-	sort.Slice(ordered, func(i, j int) bool { return len(ordered[i]) > len(ordered[j]) })
-	matchers := make([]compiledSecretMatcher, 0, len(ordered))
-	maxEncodedBytes := 0
-	for _, candidate := range ordered {
-		matchers = append(matchers, compileSecretMatcher(candidate))
-		if encodedBytes := len(candidate) * 6; encodedBytes > maxEncodedBytes {
-			maxEncodedBytes = encodedBytes
-		}
-	}
-	return matchers, maxEncodedBytes
-}
-
-func compileSecretMatcher(secret string) compiledSecretMatcher {
-	needle := []byte(secret)
-	failure := make([]int, len(needle))
-	for i, matched := 1, 0; i < len(needle); i++ {
-		for matched > 0 && needle[i] != needle[matched] {
-			matched = failure[matched-1]
-		}
-		if needle[i] == needle[matched] {
-			matched++
-		}
-		failure[i] = matched
-	}
-	return compiledSecretMatcher{needle: needle, failure: failure}
-}
-
-type remoteTextSpan struct {
-	start int
-	end   int
-}
-
-type decodedScanner func(string, func(byte, int, int))
-
-func redactSensitiveTextWithMatchers(text string, matchers []compiledSecretMatcher) string {
-	for _, matcher := range matchers {
-		text = redactDecodedSecret(text, matcher, scanPercentDecoded)
-		text = redactDecodedSecret(text, matcher, scanJSONDecoded)
-	}
-	return RedactSensitiveText(text)
-}
-
-func redactDecodedSecret(text string, matcher compiledSecretMatcher, scan decodedScanner) string {
-	if len(matcher.needle) == 0 || text == "" {
-		return text
-	}
-	ringStarts := make([]int, len(matcher.needle))
-	spans := make([]remoteTextSpan, 0, 1)
-	matched := 0
-	decodedCount := 0
-	lastEnd := 0
-	scan(text, func(value byte, sourceStart, sourceEnd int) {
-		ringIndex := decodedCount % len(matcher.needle)
-		ringStarts[ringIndex] = sourceStart
-		decodedCount++
-
-		for matched > 0 && value != matcher.needle[matched] {
-			matched = matcher.failure[matched-1]
-		}
-		if value == matcher.needle[matched] {
-			matched++
-		}
-		if matched != len(matcher.needle) {
-			return
-		}
-		startIndex := (decodedCount - len(matcher.needle)) % len(matcher.needle)
-		span := remoteTextSpan{start: ringStarts[startIndex], end: sourceEnd}
-		if span.start >= lastEnd {
-			spans = append(spans, span)
-			lastEnd = span.end
-		}
-		matched = matcher.failure[matched-1]
-	})
-	if len(spans) == 0 {
-		return text
-	}
-	var out strings.Builder
-	last := 0
-	for _, span := range spans {
-		out.WriteString(text[last:span.start])
-		out.WriteString("[REDACTED]")
-		last = span.end
-	}
-	out.WriteString(text[last:])
-	return out.String()
-}
-
-func scanPercentDecoded(text string, emit func(byte, int, int)) {
-	for offset := 0; offset < len(text); {
-		if text[offset] == '%' && offset+2 < len(text) {
-			high, highOK := hexNibble(text[offset+1])
-			low, lowOK := hexNibble(text[offset+2])
-			if highOK && lowOK {
-				emit(high<<4|low, offset, offset+3)
-				offset += 3
-				continue
-			}
-		}
-		emit(text[offset], offset, offset+1)
-		offset++
-	}
-}
-
-func scanJSONDecoded(text string, emit func(byte, int, int)) {
-	for offset := 0; offset < len(text); {
-		if text[offset] == '\\' {
-			if value, consumed, ok := decodeJSONEscape(text[offset:]); ok {
-				var buffer [utf8.UTFMax]byte
-				encoded := utf8.AppendRune(buffer[:0], value)
-				for _, decoded := range encoded {
-					emit(decoded, offset, offset+consumed)
-				}
-				offset += consumed
-				continue
-			}
-		}
-		emit(text[offset], offset, offset+1)
-		offset++
-	}
-}
-
-func decodeJSONEscape(value string) (rune, int, bool) {
-	if len(value) < 2 || value[0] != '\\' {
-		return 0, 0, false
-	}
-	switch value[1] {
-	case '"', '\\', '/':
-		return rune(value[1]), 2, true
-	case 'b':
-		return '\b', 2, true
-	case 'f':
-		return '\f', 2, true
-	case 'n':
-		return '\n', 2, true
-	case 'r':
-		return '\r', 2, true
-	case 't':
-		return '\t', 2, true
-	case 'u', 'U':
-		first, ok := decodeJSONHexRune(value)
-		if !ok {
-			return 0, 0, false
-		}
-		if first < 0xD800 || first > 0xDFFF {
-			return first, 6, true
-		}
-		if first > 0xDBFF || len(value) < 12 || value[6] != '\\' || value[7] != 'u' && value[7] != 'U' {
-			return 0, 0, false
-		}
-		second, ok := decodeJSONHexRune(value[6:])
-		if !ok || second < 0xDC00 || second > 0xDFFF {
-			return 0, 0, false
-		}
-		return utf16.DecodeRune(first, second), 12, true
-	default:
-		return 0, 0, false
-	}
-}
-
-func decodeJSONHexRune(value string) (rune, bool) {
-	if len(value) < 6 || value[0] != '\\' || value[1] != 'u' && value[1] != 'U' {
-		return 0, false
-	}
-	var decoded rune
-	for i := 2; i < 6; i++ {
-		nibble, ok := hexNibble(value[i])
-		if !ok {
-			return 0, false
-		}
-		decoded = decoded<<4 | rune(nibble)
-	}
-	return decoded, true
-}
-
-func hexNibble(value byte) (byte, bool) {
-	switch {
-	case value >= '0' && value <= '9':
-		return value - '0', true
-	case value >= 'a' && value <= 'f':
-		return value - 'a' + 10, true
-	case value >= 'A' && value <= 'F':
-		return value - 'A' + 10, true
-	default:
-		return 0, false
-	}
-}
-
 // remoteOutputSanitizer is bound to one validated server and its resolved
 // credential value. It is the only output path a future HTTP adapter should
 // use, so exact secret redaction and output caps cannot be accidentally omitted.
 type remoteOutputSanitizer struct {
 	serverName         string
 	origin             string
-	matchers           []compiledSecretMatcher
+	filter             *redact.Filter
 	redactionLookahead int
 	maxBytes           int
 }
@@ -1012,12 +780,12 @@ func (v *ValidatedRemoteHTTPTrust) BindRuntime(credentialValue string) (*BoundRe
 	if credentialValue != "" {
 		secrets = []string{credentialValue}
 	}
-	matchers, lookahead := buildSecretMatchers(secrets...)
+	filter := redact.New(secrets...)
 	sanitizer := &remoteOutputSanitizer{
 		serverName:         v.serverName,
 		origin:             v.targetOrigin,
-		matchers:           matchers,
-		redactionLookahead: lookahead,
+		filter:             filter,
+		redactionLookahead: filter.Lookahead(),
 		maxBytes:           v.limits.MaxOutputBytes,
 	}
 	return &BoundRemoteHTTPTrust{validated: v, sanitizer: sanitizer}, nil
@@ -1057,7 +825,7 @@ func (s *remoteOutputSanitizer) Format(content string) string {
 	if preTruncated {
 		content = truncateValidUTF8(content, inputLimit)
 	}
-	content = redactSensitiveTextWithMatchers(content, s.matchers)
+	content = s.filter.Text(content)
 	available := s.maxBytes - len(prefix) - len(remoteOutputSuffix)
 	if available < 0 {
 		available = 0

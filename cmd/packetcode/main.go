@@ -391,6 +391,7 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 		}
 	}
 	jobsMgr, recovered, err := jobs.NewManager(jobs.Config{
+		OutputFilter: cfg.OutputFilter(),
 		Registry:     reg,
 		Tools:        toolReg,
 		MainSessions: sessions,

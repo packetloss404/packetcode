@@ -321,7 +321,7 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
-	go parseSSE(ctx, sctx, guard, resp.Body, ch, c.Backend)
+	go parseSSE(ctx, sctx, guard, resp.Body, ch, c.Backend, provider.RequestCredentials(resp.Request)...)
 	return ch, nil
 }
 
@@ -459,12 +459,12 @@ type callState struct {
 
 // parseSSE reads Responses-API server-sent events and translates them into the
 // provider.StreamEvent sequence. It closes ch and body before returning.
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interface{ Read([]byte) (int, error) }, ch chan<- provider.StreamEvent, backend Backend) {
+func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interface{ Read([]byte) (int, error) }, ch chan<- provider.StreamEvent, backend Backend, credentials ...string) {
 	// Every event goes through the sink, which observes cancellation.
 	// Bare sends here could block forever on a full buffer if the consumer
 	// ever stopped draining, stranding this goroutine with the response
 	// body and the stall guard still held.
-	sink := provider.NewStreamSink(ctx, ch)
+	sink := provider.NewStreamSink(ctx, ch, credentials...)
 
 	defer close(ch)
 	if closer, ok := body.(interface{ Close() error }); ok {
