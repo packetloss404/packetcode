@@ -28,7 +28,7 @@ func TestAppendToolArtifact_ExtractsKnownToolMetadata(t *testing.T) {
 		},
 	}
 
-	artifacts := appendToolArtifact(nil, call, res, nowForArtifactTest())
+	artifacts := appendToolArtifact(nil, nil, call, res, nowForArtifactTest())
 	require.Len(t, artifacts, 1)
 	assert.Equal(t, "A1", artifacts[0].ID)
 	assert.Equal(t, "test", artifacts[0].Kind)
@@ -47,7 +47,7 @@ func TestAppendToolArtifact_CapsPatchPreview(t *testing.T) {
 		},
 	}
 
-	artifacts := appendToolArtifact(nil, call, res, nowForArtifactTest())
+	artifacts := appendToolArtifact(nil, nil, call, res, nowForArtifactTest())
 	require.Len(t, artifacts, 1)
 	assert.Equal(t, "file_change", artifacts[0].Kind)
 	assert.Equal(t, "main.go", artifacts[0].Path)
@@ -67,7 +67,7 @@ func TestAppendToolArtifact_CompactsPersistedMetadata(t *testing.T) {
 		},
 	}
 
-	artifacts := appendToolArtifact(nil, call, res, nowForArtifactTest())
+	artifacts := appendToolArtifact(nil, nil, call, res, nowForArtifactTest())
 	require.Len(t, artifacts, 1)
 	assert.Equal(t, "spawned_job", artifacts[0].Kind)
 	assert.Equal(t, "child1", artifacts[0].Metadata["job_id"])
@@ -91,7 +91,7 @@ func TestAppendToolArtifact_CodeIntelSummaryIncludesScopeAndEngine(t *testing.T)
 		},
 	}
 
-	artifacts := appendToolArtifact(nil, call, res, nowForArtifactTest())
+	artifacts := appendToolArtifact(nil, nil, call, res, nowForArtifactTest())
 	require.Len(t, artifacts, 1)
 	assert.Equal(t, "code_intel", artifacts[0].Kind)
 	assert.True(t, artifacts[0].Truncated)

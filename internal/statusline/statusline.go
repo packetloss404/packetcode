@@ -14,6 +14,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/procrun"
+	"github.com/packetcode/packetcode/internal/redact"
 )
 
 const (
@@ -22,8 +23,9 @@ const (
 )
 
 type Runner struct {
-	cfg config.StatusLineConfig
-	cwd string
+	filter *redact.Filter
+	cfg    config.StatusLineConfig
+	cwd    string
 }
 
 type Snapshot struct {
@@ -153,10 +155,14 @@ type OperationInfo struct {
 }
 
 func New(cfg config.StatusLineConfig, cwd string) *Runner {
+	return NewWithFilter(cfg, cwd, (*config.Config)(nil).OutputFilter())
+}
+
+func NewWithFilter(cfg config.StatusLineConfig, cwd string, filter *redact.Filter) *Runner {
 	if !cfg.IsEnabled() {
 		return nil
 	}
-	return &Runner{cfg: cfg, cwd: cwd}
+	return &Runner{cfg: cfg, cwd: cwd, filter: filter}
 }
 
 func (r *Runner) Enabled() bool { return r != nil && r.cfg.IsEnabled() }
@@ -184,15 +190,18 @@ func (r *Runner) Render(ctx context.Context, snap Snapshot) (string, error) {
 	stderr := procrun.NewBoundedBuffer(maxStatusLineOutputBytes)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		msg := statuslineErrorMessage(runCtx, timeout, stdout.String(), stderr.String(), err)
-		if stderr.Truncated() {
+	err = cmd.Run()
+	out, outCut := stdout.Redacted(r.filter)
+	if err != nil {
+		diagnostic, errCut := stderr.Redacted(r.filter)
+		msg := statuslineErrorMessage(runCtx, timeout, out, diagnostic, err)
+		if errCut {
 			msg += "\n...[stderr truncated at 64KB]..."
 		}
-		return "", fmt.Errorf("statusline command failed: %s", msg)
+		return "", fmt.Errorf("statusline command failed: %s", r.filter.Text(msg))
 	}
-	out := strings.TrimRight(stdout.String(), "\r\n")
-	if stdout.Truncated() {
+	out = strings.TrimRight(out, "\r\n")
+	if outCut {
 		out += "\n...[stdout truncated at 64KB]..."
 	}
 	return out, nil

@@ -262,7 +262,7 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	registerNativeTools(rt.Tools, opts.Root, opts.Backend, rt.Backups, rt.Skills,
 		opts.Config.Behavior.PostEditDiagnosticsDisabled, rt.ToolOutput)
 	if !opts.DisableHooks && opts.Backend == nil {
-		rt.Hooks = hooks.New(opts.Config.Hooks, opts.Root)
+		rt.Hooks = hooks.NewWithFilter(opts.Config.Hooks, opts.Root, opts.Config.OutputFilter())
 	}
 
 	if opts.EnableCostTracker {

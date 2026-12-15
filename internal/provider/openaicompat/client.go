@@ -357,7 +357,7 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	if c.InterleavedThinking {
 		filter = &thinkFilter{}
 	}
-	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, c.StrictStream)
+	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, c.StrictStream, provider.RequestCredentials(resp.Request)...)
 	return ch, nil
 }
 
@@ -478,7 +478,7 @@ type chatPromptTokensDetails struct {
 // path surfaces the friendlier "turn cancelled" rendering.
 // filter is non-nil only for interleaved-thinking backends; it splits inline
 // <think> blocks out of the content stream.
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, strict bool) {
+func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, strict bool, credentials ...string) {
 	defer close(ch)
 	defer body.Close()
 	defer guard.Stop()
@@ -487,7 +487,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 	// sends could block forever on a full buffer if the consumer ever stopped
 	// draining, stranding this goroutine with the response body and the stall
 	// guard still held.
-	sink := provider.NewStreamSink(ctx, ch)
+	sink := provider.NewStreamSink(ctx, ch, credentials...)
 
 	// emitContent routes one content delta. Without a filter this preserves the
 	// original behaviour exactly, including suppressing text that shares a frame

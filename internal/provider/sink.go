@@ -1,6 +1,12 @@
 package provider
 
-import "context"
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/packetcode/packetcode/internal/redact"
+)
 
 // StreamSink is the send side of a provider's event channel, bound to the
 // turn's context.
@@ -20,33 +26,125 @@ import "context"
 // Not safe for concurrent use: each parser owns one and runs in one goroutine,
 // which is what lets Send stay this small.
 type StreamSink struct {
-	ctx context.Context
-	ch  chan<- StreamEvent
+	ctx             context.Context
+	ch              chan<- StreamEvent
+	credentials     []string
+	filter          *redact.Filter
+	text, reasoning string
+	args            map[int]string
 }
 
 // NewStreamSink binds a channel to a context for the life of one stream.
-func NewStreamSink(ctx context.Context, ch chan<- StreamEvent) *StreamSink {
-	return &StreamSink{ctx: ctx, ch: ch}
+func NewStreamSink(ctx context.Context, ch chan<- StreamEvent, credentials ...string) *StreamSink {
+	// Tiny placeholder keys are common on local servers. Only match these
+	// in diagnostics, where SanitizeDiagnostic enforces word boundaries.
+	var values []string
+	for _, key := range credentials {
+		if len(key) > 3 {
+			values = append(values, key)
+		}
+	}
+	return &StreamSink{ctx: ctx, ch: ch, credentials: credentials, filter: redact.New(values...)}
 }
 
-// Send delivers one event, reporting false when the turn was cancelled before
-// the consumer took it.
-//
-// A false return means stop parsing: the caller's remaining events have nobody
-// to receive them, and the response body is about to be closed underneath it.
-// Callers treat it as the end of the stream, not as an error to report — the
-// cancellation is already known to whoever cancelled.
-//
-// Checking that return is hygiene, not the safety mechanism. Once the context
-// is done Send refuses instantly and forever, so a parser that ignored the
-// result would spin through its remaining frames and exit at its own
-// cancellation check rather than hanging. What actually prevents the strand is
-// this function never blocking indefinitely — which is why the guarantee lives
-// here and not in sixty-nine call sites.
+// Send delivers one event. A false result stops parsing on cancellation
+// or after reporting a tool call containing a credential.
 func (s *StreamSink) Send(ev StreamEvent) bool {
 	if s == nil {
 		return false
 	}
+	if ev.Error != nil {
+		raw := ev.Error.Error()
+		clean := redact.Common(SanitizeDiagnostic(raw, s.credentials...))
+		if clean != raw {
+			ev.Error = streamError{clean, ev.Error}
+		}
+	}
+	if s.filter.Lookahead() == 0 {
+		return s.send(ev)
+	}
+	switch ev.Type {
+	case EventTextDelta, EventReasoningDelta:
+		pending := &s.text
+		if ev.Type == EventReasoningDelta {
+			pending = &s.reasoning
+		}
+		safe, tail, _ := s.filter.Split(*pending + ev.TextDelta)
+		*pending = strings.Clone(tail)
+		if safe == "" {
+			return true
+		}
+		ev.TextDelta = safe
+	case EventToolCallStart, EventToolCallDelta, EventToolCallEnd:
+		if ev.ToolCall != nil {
+			delta := *ev.ToolCall
+			if !s.filterCall(&delta, ev.Type) {
+				return false
+			}
+			ev.ToolCall = &delta
+		}
+	case EventDone:
+		// Failure and cancellation deliberately discard possible prefixes.
+		if len(s.args) > 0 {
+			return s.refuseCall()
+		}
+		for _, delta := range []StreamEvent{{Type: EventReasoningDelta, TextDelta: s.reasoning}, {Type: EventTextDelta, TextDelta: s.text}} {
+			if delta.TextDelta != "" && !s.send(delta) {
+				return false
+			}
+		}
+		s.text, s.reasoning = "", ""
+	}
+	return s.send(ev)
+}
+
+type streamError struct {
+	message string
+	cause   error
+}
+
+func (e streamError) Error() string { return e.message }
+func (e streamError) Unwrap() error { return e.cause }
+
+// A redacted tool argument could run a different command. Reject the turn
+// instead, and keep argument prefixes isolated for parallel tool calls.
+func (s *StreamSink) filterCall(tc *ToolCallDelta, kind EventType) bool {
+	for _, v := range []string{tc.ID, tc.Name} {
+		if s.filter.Replace(v, "") != v {
+			return s.refuseCall()
+		}
+	}
+	if kind == EventToolCallEnd {
+		if tail := s.args[tc.Index]; tail != "" {
+			delete(s.args, tc.Index)
+			return s.send(StreamEvent{Type: EventToolCallDelta, ToolCall: &ToolCallDelta{Index: tc.Index, ArgumentsDelta: tail}})
+		}
+		return true
+	}
+	if tc.ArgumentsDelta != "" {
+		safe, tail, match := s.filter.Split(s.args[tc.Index] + tc.ArgumentsDelta)
+		if match {
+			return s.refuseCall()
+		}
+		if tail != "" {
+			if s.args == nil {
+				s.args = make(map[int]string)
+			}
+			s.args[tc.Index] = strings.Clone(tail)
+		} else {
+			delete(s.args, tc.Index)
+		}
+		tc.ArgumentsDelta = safe
+	}
+	return true
+}
+
+func (s *StreamSink) refuseCall() bool {
+	s.send(StreamEvent{Type: EventError, Error: errors.New("refused unsafe or incomplete provider tool call")})
+	return false
+}
+
+func (s *StreamSink) send(ev StreamEvent) bool {
 	// The non-blocking attempt first. The buffer is almost always free, and
 	// this keeps the common path off the select's context read.
 	select {

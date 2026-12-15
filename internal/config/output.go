@@ -1,0 +1,36 @@
+package config
+
+import (
+	"os"
+	"strings"
+
+	"github.com/packetcode/packetcode/internal/redact"
+)
+
+// OutputFilter takes a snapshot before starting commands or workers. Include
+// shadowed keys as well: a child process can still echo an inherited value.
+// Never retain the entire environment or read an external auth store here.
+func (c *Config) OutputFilter() *redact.Filter {
+	var keys []string
+	for _, pair := range os.Environ() {
+		name, value, _ := strings.Cut(pair, "=")
+		if redact.SensitiveField(name) {
+			keys = append(keys, value)
+		}
+	}
+	if c != nil {
+		for _, name := range c.dotEnv.Names() {
+			if redact.SensitiveField(name) {
+				value, _, _ := c.dotEnv.Lookup(name)
+				keys = append(keys, value)
+			}
+		}
+		for slug, pc := range c.Providers {
+			keys = append(keys, pc.APIKey, c.GetProviderKey(slug))
+			for name, value := range pc.Headers {
+				keys = append(keys, redact.HeaderValue(name, value))
+			}
+		}
+	}
+	return redact.New(keys...)
+}

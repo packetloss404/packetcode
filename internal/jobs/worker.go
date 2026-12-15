@@ -242,6 +242,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 // decides — Cancelled only when a stop was actually requested, otherwise
 // Abandoned.
 func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent.AgentEvent, sess *session.Manager, runtimeBackend computers.RuntimeBackend) {
+	filter := m.cfg.OutputFilter
 	var lastAssistantText strings.Builder
 	var inflightAssistant strings.Builder
 	var inflightReasoning strings.Builder
@@ -253,7 +254,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 		switch ev.Type {
 		case agent.EventReasoningDelta:
 			inflightReasoning.WriteString(ev.Text)
-			m.updateActivity(j, "thinking", summarise(inflightReasoning.String()), false, false)
+			m.updateActivity(j, "thinking", inflightReasoning.String(), false, false)
 		case agent.EventTextDelta:
 			inflightReasoning.Reset()
 			inflightAssistant.WriteString(ev.Text)
@@ -274,7 +275,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			m.updateActivity(j, "tool approved", ev.ToolCall.Name, false, false)
 		case agent.EventToolCallRejected:
 			m.updateActivity(j, "tool rejected", ev.Text, false, false)
-			artifacts = appendTextArtifact(artifacts, "tool_rejection", ev.ToolCall.Name, ev.Text, ev.ToolCall.Name, true, time.Now().UTC())
+			artifacts = appendTextArtifact(artifacts, "tool_rejection", filter.Text(ev.ToolCall.Name), filter.Text(ev.Text), filter.Text(ev.ToolCall.Name), true, time.Now().UTC())
 		case agent.EventToolCallExecuted:
 			// A tool call ends the current "assistant turn"; reset the
 			// inflight buffer so we capture only the FINAL assistant
@@ -284,7 +285,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 				msg = ev.ToolCall.Name
 			}
 			m.updateActivity(j, "tool executed", msg, false, false)
-			artifacts = appendToolArtifact(artifacts, ev.ToolCall, ev.ToolResult, time.Now().UTC())
+			artifacts = appendToolArtifact(filter, artifacts, ev.ToolCall, ev.ToolResult, time.Now().UTC())
 			inflightAssistant.Reset()
 		case agent.EventUsageUpdate:
 			m.applyUsage(j, ev.Usage)
@@ -303,7 +304,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 	}
 
 	transcript := snapshotTranscript(sess)
-	artifacts = appendWorktreeArtifactsForBackend(ctx, artifacts, j, runtimeBackend)
+	artifacts = appendWorktreeArtifactsForBackend(ctx, artifacts, j, runtimeBackend, filter)
 	// A terminal snapshot is an ownership boundary: publish it only after the
 	// job-owned remote transport has been closed. This prevents callers from
 	// observing "completed" while its SSH/SFTP connection is still live.
@@ -311,6 +312,12 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 		_ = runtimeBackend.Close()
 	}
 
+	summary := summarise(filter.Text(lastAssistantText.String()))
+	errMsg := ""
+	if lastErr != nil {
+		errMsg = filter.Text(lastErr.Error())
+		artifacts = appendTextArtifact(artifacts, "error", "agent error", errMsg, "", true, time.Now().UTC())
+	}
 	// Order of precedence for terminal state:
 	//   1. ctx cancelled → Cancelled if a stop was actually requested,
 	//      otherwise Abandoned (the context died without anyone asking)
@@ -325,28 +332,22 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 	// the way down is preserved as evidence.
 	if ctx.Err() != nil {
 		state, cause := m.classifyCancelled(j)
-		errMsg := ""
-		if lastErr != nil {
-			errMsg = lastErr.Error()
-			artifacts = appendTextArtifact(artifacts, "error", "agent error", errMsg, "", true, time.Now().UTC())
-		}
-		m.markTerminalCause(j, state, cause, summarise(lastAssistantText.String()), errMsg, "",
+		m.markTerminalCause(j, state, cause, summary, errMsg, "",
 			j.InputTokens, j.OutputTokens, j.CostUSD, transcript, artifacts)
 		return
 	}
 	if lastErr != nil {
-		artifacts = appendTextArtifact(artifacts, "error", "agent error", lastErr.Error(), "", true, time.Now().UTC())
-		m.markTerminal(j, StateFailed, summarise(lastAssistantText.String()), lastErr.Error(), "",
+		m.markTerminal(j, StateFailed, summary, errMsg, "",
 			j.InputTokens, j.OutputTokens, j.CostUSD, transcript, artifacts)
 		return
 	}
 	if sawDone {
-		m.markTerminal(j, StateCompleted, summarise(lastAssistantText.String()), "", "",
+		m.markTerminal(j, StateCompleted, summary, "", "",
 			j.InputTokens, j.OutputTokens, j.CostUSD, transcript, artifacts)
 		return
 	}
 	artifacts = appendTextArtifact(artifacts, "error", "agent stream closed", "agent stream closed without Done event", "", true, time.Now().UTC())
-	m.markTerminal(j, StateFailed, summarise(lastAssistantText.String()),
+	m.markTerminal(j, StateFailed, summary,
 		"agent stream closed without Done event", "",
 		j.InputTokens, j.OutputTokens, j.CostUSD, transcript, artifacts)
 }

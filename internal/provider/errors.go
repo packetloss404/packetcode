@@ -4,10 +4,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
-	"regexp"
 	"strings"
 
+	"github.com/packetcode/packetcode/internal/redact"
 	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
@@ -42,11 +41,23 @@ func HTTPErrorMessage(resp *http.Response) string {
 	if int64(len(body)) > MaxErrorBodyBytes {
 		return strings.TrimSpace(ErrorBodyTruncatedMarker)
 	}
-	if req := resp.Request; req != nil {
-		_, token, _ := strings.Cut(req.Header.Get("Authorization"), " ")
-		return SanitizeDiagnostic(errorMessage(body), token, req.Header.Get("X-Api-Key"), req.Header.Get("X-Goog-Api-Key"))
+	return SanitizeDiagnostic(errorMessage(body), RequestCredentials(resp.Request)...)
+}
+
+// RequestCredentials binds output filtering to the key actually sent,
+// including the replacement access token after a reactive refresh.
+func RequestCredentials(req *http.Request) []string {
+	var keys []string
+	if req != nil {
+		for name, values := range req.Header {
+			for _, value := range values {
+				if key := redact.HeaderValue(name, value); key != "" {
+					keys = append(keys, key)
+				}
+			}
+		}
 	}
-	return SanitizeDiagnostic(errorMessage(body))
+	return keys
 }
 
 // SanitizeDiagnostic cleans a complete error message before displaying it.
@@ -56,34 +67,15 @@ func SanitizeDiagnostic(message string, credentials ...string) string {
 	if int64(len(message)) > MaxErrorBodyBytes {
 		return strings.TrimSpace(ErrorBodyTruncatedMarker)
 	}
-	for _, secret := range credentials {
-		secret = strings.Trim(secret, " \t")
-		if secret == "" {
-			continue
-		}
-		message = redactCredential(message, secret)
-		if int64(len(message)) > MaxErrorBodyBytes {
-			return strings.TrimSpace(ErrorBodyTruncatedMarker)
-		}
+	keys := make([]string, 0, len(credentials))
+	for _, key := range credentials {
+		keys = append(keys, strings.Trim(key, " \t"))
+	}
+	message = redact.New(keys...).Replace(message, "[redacted]")
+	if int64(len(message)) > MaxErrorBodyBytes {
+		return strings.TrimSpace(ErrorBodyTruncatedMarker)
 	}
 	return strings.TrimSpace(message)
-}
-
-var shortWord = regexp.MustCompile(`^\w{1,3}$`)
-
-func redactCredential(message, secret string) string {
-	// Match short placeholder keys as tokens so "t" leaves "not available" intact.
-	if shortWord.MatchString(secret) {
-		return regexp.MustCompile(`\b`+secret+`\b`).ReplaceAllString(message, "[redacted]")
-	}
-	// Match reflected URL and JSON spellings without reprocessing replacements.
-	quoted, _ := json.Marshal(secret)
-	return strings.NewReplacer(
-		url.QueryEscape(secret), "[redacted]",
-		url.PathEscape(secret), "[redacted]",
-		string(quoted[1:len(quoted)-1]), "[redacted]",
-		secret, "[redacted]",
-	).Replace(message)
 }
 
 func errorMessage(body []byte) string {

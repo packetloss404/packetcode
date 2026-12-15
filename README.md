@@ -837,6 +837,9 @@ See [MCP servers](docs/mcp.md), [Hooks and statusline](docs/hooks-and-statusline
 - PacketCode is pre-1.0. Inspect proposed commands and edits before approving.
   Hosted providers receive the context you send. Review [security](docs/security.md)
   before enabling hooks, MCP servers, or remote execution.
+- Source builds mask known credentials in selected output paths. Review the
+  [redaction limits](docs/security.md#output-redaction) before sharing job
+  records, transcripts or logs.
 - A background job cannot keep running after the CLI exits. Inspect abandoned
   work before resubmitting it. A cancelled remote write may already have reached
   the server. Check the destination before retrying.

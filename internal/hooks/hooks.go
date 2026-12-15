@@ -16,6 +16,7 @@ import (
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/diaglog"
 	"github.com/packetcode/packetcode/internal/procrun"
+	"github.com/packetcode/packetcode/internal/redact"
 )
 
 const (
@@ -24,8 +25,9 @@ const (
 )
 
 type Runner struct {
-	cfg config.HooksConfig
-	cwd string
+	filter *redact.Filter
+	cfg    config.HooksConfig
+	cwd    string
 }
 
 type PromptPayload struct {
@@ -61,17 +63,21 @@ type Result struct {
 }
 
 func New(cfg config.HooksConfig, cwd string) *Runner {
+	return NewWithFilter(cfg, cwd, (*config.Config)(nil).OutputFilter())
+}
+
+func NewWithFilter(cfg config.HooksConfig, cwd string, filter *redact.Filter) *Runner {
 	if len(cfg.UserPromptSubmit) == 0 && len(cfg.PreToolUse) == 0 && len(cfg.PostToolUse) == 0 {
 		return nil
 	}
-	return &Runner{cfg: cfg, cwd: cwd}
+	return &Runner{cfg: cfg, cwd: cwd, filter: filter}
 }
 
 func (r *Runner) WithCWD(cwd string) *Runner {
 	if r == nil {
 		return nil
 	}
-	return &Runner{cfg: r.cfg, cwd: cwd}
+	return &Runner{cfg: r.cfg, cwd: cwd, filter: r.filter}
 }
 
 func (r *Runner) RunUserPromptSubmit(ctx context.Context, payload PromptPayload) (string, error) {
@@ -109,7 +115,7 @@ func (r *Runner) RunPostToolUse(ctx context.Context, payload ToolPayload) (strin
 
 func (r *Runner) runCollect(ctx context.Context, cfgs []config.HookConfig, toolName string, payload any, failFast bool) (string, error) {
 	var outputs []string
-	for _, cfg := range cfgs {
+	for i, cfg := range cfgs {
 		if !cfg.IsEnabled() || !matchesTool(cfg.Matcher, toolName) {
 			continue
 		}
@@ -122,14 +128,14 @@ func (r *Runner) runCollect(ctx context.Context, cfgs []config.HookConfig, toolN
 			outputs = append(outputs, stdout)
 		}
 		if err != nil {
-			msg := hookErrorMessage(res, err)
+			msg := r.filter.Text(hookErrorMessage(res, err))
 			if res.StderrTruncated {
 				msg += "\n...[stderr truncated at 64KB]..."
 			}
 			if failFast {
-				return strings.Join(outputs, "\n\n"), fmt.Errorf("hook %q failed: %s", cfg.Command, msg)
+				return strings.Join(outputs, "\n\n"), fmt.Errorf("hook %d failed: %s", i+1, msg)
 			}
-			outputs = append(outputs, fmt.Sprintf("hook %q failed: %s", cfg.Command, msg))
+			outputs = append(outputs, fmt.Sprintf("hook %d failed: %s", i+1, msg))
 		}
 	}
 	return strings.Join(outputs, "\n\n"), nil
@@ -157,15 +163,17 @@ func (r *Runner) runOne(ctx context.Context, cfg config.HookConfig, payload any)
 	cmd.Stderr = stderr
 	started := time.Now()
 	err = cmd.Run()
+	out, outCut := stdout.Redacted(r.filter)
+	diagnostic, errCut := stderr.Redacted(r.filter)
 	res := Result{
-		Stdout:          stdout.String(),
-		Stderr:          stderr.String(),
-		StdoutTruncated: stdout.Truncated(),
-		StderrTruncated: stderr.Truncated(),
+		Stdout:          out,
+		Stderr:          diagnostic,
+		StdoutTruncated: outCut,
+		StderrTruncated: errCut,
 		TimedOut:        runCtx.Err() == context.DeadlineExceeded,
 		Canceled:        runCtx.Err() == context.Canceled,
 	}
-	logHook(cfg, payload, res, err, time.Since(started))
+	r.logHook(payload, res, err, time.Since(started))
 	if res.TimedOut {
 		return res, fmt.Errorf("timed out after %s; process tree cancellation requested", timeout)
 	}
@@ -175,10 +183,10 @@ func (r *Runner) runOne(ctx context.Context, cfg config.HookConfig, payload any)
 	return res, err
 }
 
-// logHook records one hook execution: the event, the configured command,
+// logHook records one hook execution: the event,
 // the exit outcome, and timing. Payloads and hook output are not logged; the
 // prompt and tool arguments they carry are exactly what must stay out.
-func logHook(cfg config.HookConfig, payload any, res Result, err error, elapsed time.Duration) {
+func (r *Runner) logHook(payload any, res Result, err error, elapsed time.Duration) {
 	if !diaglog.Enabled() {
 		return
 	}
@@ -189,10 +197,10 @@ func logHook(cfg config.HookConfig, payload any, res Result, err error, elapsed 
 	case ToolPayload:
 		event = p.Event + ":" + p.ToolName
 	}
-	attrs := []any{"event", event, "command", cfg.Command, "ms", elapsed.Milliseconds(),
+	attrs := []any{"event", r.filter.Text(event), "ms", elapsed.Milliseconds(),
 		"timed_out", res.TimedOut, "canceled", res.Canceled, "stdout_bytes", len(res.Stdout)}
 	if err != nil {
-		diaglog.L().Warn("hook.run", append(attrs, "error", err.Error())...)
+		diaglog.L().Warn("hook.run", append(attrs, "error", r.filter.Text(err.Error()))...)
 		return
 	}
 	diaglog.L().Info("hook.run", attrs...)
