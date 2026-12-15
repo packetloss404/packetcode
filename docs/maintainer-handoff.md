@@ -487,9 +487,10 @@ For documentation changes, check:
 The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
 steps are:
 
-1. Check interoperability with a separately managed OpenSSH server and
-   remote worktree. The loopback tests cover cancellation and late replies.
-   Inspect the destination when a rename might already have taken effect.
+1. Run the [OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees)
+   for remote workspace changes. The disposable server covers real SSH,
+   SFTP and Git. Separately validate site-specific policies and network
+   failures. Inspect the destination after an unacknowledged rename.
 2. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
    command already has contract tests and native help smoke coverage.
