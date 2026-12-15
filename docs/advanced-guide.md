@@ -480,7 +480,21 @@ The request estimate includes the system prompt, transcript, tool-call arguments
 /cost reset --yes           irreversibly reset the cost tally
 ```
 
-Automatic compaction runs before a turn when request occupancy crosses `auto_compact_threshold` and there is enough older history to summarize. Compaction:
+Automatic compaction runs before a turn when request occupancy reaches
+`auto_compact_threshold` and there is enough older history to summarize.
+With [native token counting](providers.md#native-input-token-counts)
+enabled, a supported provider's input count decides whether to compact.
+If the local estimate would have led to a different decision, the terminal
+shows both counts. An error or three-second timeout falls back to the local
+check. Ctrl+C discards the pending turn even if a reply is already buffered.
+
+The additional request is skipped for short histories, unknown window
+sizes, prompts with submission hooks, unattended loops and the prompt
+retried immediately after compaction. The setting applies to interactive
+turns only. Background jobs and headless requests keep their existing
+behavior.
+
+Compaction:
 
 - makes a real request to the active model and records its usage;
 - summarizes older conversation into one assistant message;

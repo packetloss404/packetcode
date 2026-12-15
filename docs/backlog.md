@@ -30,7 +30,7 @@ below retain implementation evidence, decisions and scope limits.
 | Remote workspaces | P1 · covered in source | [Controlled SSH tests](testing.md#ssh-cancellation-and-late-replies) cover stalled setup, channel isolation, late replies and disconnect after rename. [OpenSSH and Git checks](testing.md#openssh-and-git-worktrees) cover worktree isolation, SFTP replacement and connection reuse after cancellation. Remote process supervision remains open. |
 | [SubQ Savant](#providers-and-local-models) | P1 · released in v0.8.0 | PacketCode integration and handoff are complete. Confirm service behavior separately before reporting live benchmark results. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
-| Performance | P2 · planned | Measure occupied context without storing prompt text. Confirm token counts against supported provider fixtures. |
+| Performance | P2 · covered in source | [Context accounting](testing.md#context-token-accounting) keeps bounded numeric samples and compares opt-in [provider counts](providers.md#native-input-token-counts) with the local compaction estimate. |
 | Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
 | Features | P2 · planned | Cover queue edits, worktree cleanup and workflow pipelines with explicit confirmation and recovery tests. |
 | Testing and docs | P2 · planned | Exercise first-run through session resume and refresh the manual from those verified interactions. Use disposable accounts or offline fixtures. |
@@ -100,8 +100,8 @@ below retain implementation evidence, decisions and scope limits.
 
 ## Context and Cost Efficiency
 
-- Add provider-native token counting where a stable tokenizer/API exists; retain the conservative fallback estimator.
-- Persist request-level occupancy samples for diagnostics without conflating them with billable totals.
+- Native preflight is opt-in for Anthropic Messages, Gemini and API-key OpenAI Responses. Verify a matching structured count endpoint or tokenizer before extending coverage to other routes.
+- The session retains the latest 32 request samples for diagnostics. [Fixture checks](testing.md#context-token-accounting) cover cache subsets, reasoning, missing counts, compaction and billing separation.
 - Raise or remove `execute_command`'s own output cap (`maxExecOutputBytes`,
   100 KiB). It discards bytes before `internal/toolout` ever sees them, and
   `toolout` now spills oversized results to a per-session store with a

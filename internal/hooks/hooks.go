@@ -80,6 +80,12 @@ func (r *Runner) WithCWD(cwd string) *Runner {
 	return &Runner{cfg: r.cfg, cwd: cwd, filter: r.filter}
 }
 
+// HasPromptSubmit reports whether a prompt can be changed or rejected before
+// submission. Such prompts must stay local until the hook has run.
+func (r *Runner) HasPromptSubmit() bool {
+	return r != nil && len(r.cfg.UserPromptSubmit) != 0
+}
+
 func (r *Runner) RunUserPromptSubmit(ctx context.Context, payload PromptPayload) (string, error) {
 	if r == nil {
 		return "", nil

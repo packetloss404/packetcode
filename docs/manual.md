@@ -417,7 +417,9 @@ The Codex provider uses subscription authentication and therefore reports tracke
 
 ## 5. Sessions, Context, Cost, and Recovery
 
-packetcode creates and saves a session automatically. The statusline context gauge shows the current request's context occupancy, not cumulative billed tokens.
+PacketCode creates and saves a session automatically. The statusline context gauge shows how many tokens the latest request and reply occupied. Cached input counts once. If a completed request lacks a token count, PacketCode estimates the missing part locally. Estimates affect the gauge and compaction decisions. Only provider-reported usage contributes to costs and job token budgets.
+
+For [context diagnostics](testing.md#context-token-accounting), the session file keeps up to 32 recent samples of counts and flags. These samples contain no prompt or reply text. The conversation itself remains in the session transcript.
 
 ### Manage sessions
 
@@ -444,6 +446,8 @@ packetcode --resume <session-id>
 ```
 
 Compaction summarizes older history while keeping complete recent exchanges. The default is to preserve 10 recent messages. Automatic compaction runs near the configured context threshold when enough history exists.
+
+To use [provider-native input counts](providers.md#native-input-token-counts), set `native_token_count = true` in `[behavior]`. This is off by default because each eligible interactive turn sends the pending input to the active provider in an extra request. PacketCode waits up to three seconds, then uses its local estimate if the count is unavailable. Ctrl+C cancels the pending turn.
 
 Complete session history remains persisted even when older oversized tool results are reduced in the model-facing copy.
 
@@ -760,6 +764,7 @@ default_model = "qwen2.5-coder:14b"
 [behavior]
 trust_mode = false
 auto_compact_threshold = 80
+native_token_count = false
 max_input_rows = 10
 provider_max_retries = 3
 provider_stall_timeout = 60

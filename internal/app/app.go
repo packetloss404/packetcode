@@ -292,6 +292,7 @@ type App struct {
 	queuedInputs        []queuedInput
 	queuePaused         bool // failures retain pending prompts until /queue resume
 	skipAutoCompactOnce bool
+	preflight           *pendingPreflight
 
 	// /loop state. loops holds active loops by id; activeLoopID names the loop
 	// that owns the currently-running self-paced turn (so agentDoneMsg can
@@ -691,6 +692,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, loopTick(ls.id, ls.interval)
 		}
 		return a, tea.Batch(a.runLoopBody(ls), loopTick(ls.id, ls.interval))
+
+	case preflightDoneMsg:
+		return a.handlePreflightDone(msg)
 
 	case compactDoneMsg:
 		return a.handleCompactDone(msg)

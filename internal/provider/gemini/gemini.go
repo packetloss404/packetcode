@@ -390,6 +390,29 @@ func isBlockedFinish(reason string) bool {
 	}
 }
 
+func (p *Provider) SupportsInputTokenCount(modelID string) bool {
+	return modelID != ""
+}
+
+func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
+	wire, err := toWireRequest(req)
+	if err != nil {
+		return 0, provider.ErrTokenCountUnavailable
+	}
+	// The contents-only variant omits system instructions and tools.
+	type generateRequest struct {
+		Model string `json:"model"`
+		wireRequest
+	}
+	body := struct {
+		Request generateRequest `json:"generateContentRequest"`
+	}{generateRequest{"models/" + req.Model, wire}}
+	endpoint := p.baseURL + "/models/" + url.PathEscape(req.Model) + ":countTokens"
+	return provider.PostTokenCount(ctx, p.httpClient, endpoint, body, "totalTokens", func(r *http.Request) {
+		setAPIKeyHeader(r, p.apiKey)
+	})
+}
+
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
 	body, err := toWireRequest(req)
 	if err != nil {

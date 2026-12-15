@@ -320,7 +320,10 @@ func isReservedHostedProvider(slug string) bool {
 type BehaviorConfig struct {
 	TrustMode            bool `toml:"trust_mode"`
 	AutoCompactThreshold int  `toml:"auto_compact_threshold"`
-	MaxInputRows         int  `toml:"max_input_rows"`
+	// NativeTokenCount opts in to a separate provider request before the
+	// interactive auto-compaction decision. Local estimation is the default.
+	NativeTokenCount bool `toml:"native_token_count"`
+	MaxInputRows     int  `toml:"max_input_rows"`
 
 	// Provider request resilience. Total attempts (incl. the first) for a
 	// streaming request on transient errors; 0 means use the default of 3.
