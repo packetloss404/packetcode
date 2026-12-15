@@ -1,6 +1,6 @@
 # PacketCode
 
-[![Release v0.7.0](https://img.shields.io/badge/release-v0.7.0-007b73)](https://github.com/packetloss404/packetcode/releases/tag/v0.7.0)
+[![Latest release](https://img.shields.io/github/v/release/packetloss404/packetcode?color=007b73)](https://github.com/packetloss404/packetcode/releases/latest)
 [![Local build instructions](https://img.shields.io/badge/build-Go_1.26-176ba0)](#build-from-source)
 [![MIT license](https://img.shields.io/badge/license-MIT-52606d)](LICENSE)
 
@@ -13,10 +13,11 @@ Codex subscription, another hosted provider, or a local model through Ollama.
 [Releases](https://github.com/packetloss404/packetcode/releases) ·
 [User manual](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md)
 
-**[Download v0.7.0](https://github.com/packetloss404/packetcode/releases/tag/v0.7.0)**
-for macOS, Windows, or Linux. This release adds searchable transcripts,
-improves cancellation on SSH workspaces and checks the actual files in
-manual downloads. See the [changelog](CHANGELOG.md).
+**[Download the latest release](https://github.com/packetloss404/packetcode/releases/latest)**
+for macOS, Windows, or Linux. Version 0.8.0 adds optional
+[SubQ Savant](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md#subq-savant) support with a 4M-token context
+window, streaming tool calls and adjustable reasoning. Your existing provider
+selection stays the same. See the [changelog](CHANGELOG.md).
 
 ## Quick start
 
@@ -66,7 +67,7 @@ guard remain independent per job.
 ## Interface
 
 <p align="center">
-  <a href="assets/screenshots/packetcode-chat.jpg"><img src="assets/screenshots/packetcode-chat.jpg" alt="Actual PacketCode v0.7.0 conversation with a local demo response, prompt composer, and native status line" width="100%"></a>
+  <a href="assets/screenshots/packetcode-chat.jpg"><img src="assets/screenshots/packetcode-chat.jpg" alt="Actual PacketCode v0.8.0 conversation with a local demo response, prompt composer, and native status line" width="100%"></a>
 </p>
 
 Permission-aware tool execution and the full background Agent workspace:
@@ -76,9 +77,9 @@ Permission-aware tool execution and the full background Agent workspace:
   <a href="assets/screenshots/packetcode-agents.jpg"><img src="assets/screenshots/packetcode-agents.jpg" alt="Actual PacketCode Agent View with two completed background reviews" width="49%"></a>
 </p>
 
-These screenshots were captured from the released v0.7.0 executable using a
+These screenshots were captured from the released v0.8.0 executable using a
 local demo provider in an isolated example project. The website gallery also shows
-the refreshed [v0.7.0 model picker](assets/screenshots/packetcode-models.jpg). See the
+the refreshed [v0.8.0 model picker](assets/screenshots/packetcode-models.jpg). See the
 [capture notes](https://github.com/packetloss404/packetcode/blob/main/docs/images/README.md) for provenance and regeneration tools.
 Reviewed text-and-style regression snapshots live in
 `testdata/tui/golden/packetcode/` and are checked locally before release.
@@ -128,16 +129,18 @@ The Windows installer defaults to
 `%LOCALAPPDATA%\Programs\PacketCode\bin` and does not silently modify `PATH`.
 PacketADE also checks that documented location.
 
-To pin v0.7.0 on macOS or Linux, run
+To pin a version, check that its tag appears on the
+[releases page](https://github.com/packetloss404/packetcode/releases) first.
+For example, to install v0.8.0 on macOS or Linux, run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.7.0 bash
+curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.8.0 bash
 ```
 
 On Windows, run
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.7.0
+& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.8.0
 ```
 
 Set a version for scripts that need a fixed release. Omit it to install the
@@ -314,6 +317,7 @@ Sugar defaults to `sugar/conduit`; `/model` can pin any model Sugar currently su
 | `gemini` | API key | Google Gemini API; independent of Gemini CLI login. |
 | `minimax` | API key | MiniMax OpenAI-compatible API; MiniMax M3 default. |
 | `deepseek` | API key | DeepSeek OpenAI-compatible API. |
+| `subq` | API key | [SubQ Savant](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md#subq-savant) with a 4M-token context window, tool calling and adjustable reasoning. |
 | `grok` | xAI API key | xAI API; packetcode does not reuse the consumer Grok subscription login. |
 | `mistral` | API key | Mistral API, including Devstral and Codestral models. |
 | `openrouter` | API key | OpenRouter model catalog and routing. |
@@ -321,6 +325,12 @@ Sugar defaults to `sugar/conduit`; `/model` can pin any model Sugar currently su
 | Custom | Optional | Any configured OpenAI-compatible endpoint. |
 
 The `codex` provider is the zero-key path for an OpenAI Codex ChatGPT subscription. Run `codex login`, choose **Sign in with ChatGPT**, then start packetcode with `--provider codex` or select Codex in the provider picker.
+
+To use SubQ in v0.8.0 or later, set `PACKETCODE_SUBQ_API_KEY` and run
+`packetcode --provider subq`. Savant defaults to `subq-savant-1.4` and
+high reasoning effort. Use `/effort low`, `/effort high` or `/effort max`.
+If you already use a custom OpenAI-compatible provider named `subq`, its
+configured endpoint takes precedence.
 
 See [Providers and models](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md) for authentication, model discovery, local Ollama, and custom endpoints.
 
