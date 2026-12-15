@@ -1,0 +1,23 @@
+{
+  "models": ["subq-savant-1.4", "subq-savant-latest"],
+  "basis": "Synthetic, standard USD per million fresh/cached/output 0.10/0.01/0.50. Opaque prompt_cache_key checked separately. Subsets optional. No cap.",
+  "request": {
+    "model": "subq-savant-1.4",
+    "stream": true,
+    "stream_options": {"include_usage": true},
+    "reasoning_effort": "high",
+    "messages": [{"role": "user", "content": "hello"}]
+  },
+  "cases": [
+    {
+      "usage": {"prompt_tokens": 40, "prompt_tokens_details": {"cached_tokens": 10}, "completion_tokens": 20, "completion_tokens_details": {"reasoning_tokens": 12}},
+      "tokens": 60,
+      "usd": 0.00001310
+    },
+    {
+      "usage": {"prompt_tokens": 3999980, "prompt_tokens_details": {"cached_tokens": 3000000}, "completion_tokens": 20, "completion_tokens_details": {"reasoning_tokens": 15}},
+      "tokens": 4000000,
+      "usd": 0.130008
+    }
+  ]
+}

@@ -87,6 +87,7 @@ data: [DONE]
 	require.Len(t, messages, 3)
 	assistant := messages[1].(map[string]any)
 	assert.Equal(t, "assistant", assistant["role"])
+	assert.Equal(t, "Checking", assistant["content"])
 	tc := assistant["tool_calls"].([]any)[0].(map[string]any)
 	assert.Equal(t, "call_a", tc["id"])
 	assert.Equal(t, "lookup", tc["function"].(map[string]any)["name"])

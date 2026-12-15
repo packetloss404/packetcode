@@ -64,6 +64,7 @@ type CacheState struct {
 }
 
 type TokenUsage struct {
+	UnconfirmedRequests int `json:"unconfirmed_requests,omitempty"`
 	// TotalInput and TotalOutput are cumulative across every request in the
 	// session — they drive cost, not the context gauge.
 	TotalInput  int `json:"total_input"`
@@ -226,6 +227,20 @@ func (m *Manager) Current() *Session {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return cloneSession(m.current)
+}
+
+// UsageTarget lets a late receipt follow its original session without
+// replacing the user's current chat. Only use this for accounting.
+func (m *Manager) UsageTarget(id string) (*Manager, error) {
+	m.mu.RLock()
+	current := m.current != nil && m.current.ID == id
+	m.mu.RUnlock()
+	if current {
+		return m, nil
+	}
+	target := NewManager(m.dir)
+	_, err := target.Load(id)
+	return target, err
 }
 
 // Load reads a session by ID and sets it as current.

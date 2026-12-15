@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -248,7 +249,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 	var inflightReasoning strings.Builder
 	var artifacts []Artifact
 	var lastErr error
-	var sawDone bool
+	var sawDone, unconfirmed bool
 
 	for ev := range events {
 		switch ev.Type {
@@ -288,7 +289,11 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			artifacts = appendToolArtifact(filter, artifacts, ev.ToolCall, ev.ToolResult, time.Now().UTC())
 			inflightAssistant.Reset()
 		case agent.EventUsageUpdate:
-			m.applyUsage(j, ev.Usage)
+			if err := m.applyUsage(j, ev.Usage); err != nil {
+				lastErr = errors.Join(lastErr, fmt.Errorf("persist job usage: %w", err))
+			}
+		case agent.EventUsageUnconfirmed:
+			unconfirmed = true
 		case agent.EventDone:
 			sawDone = true
 			// Flush the assistant text accumulated since the last tool
@@ -299,7 +304,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 				inflightAssistant.Reset()
 			}
 		case agent.EventError:
-			lastErr = ev.Error
+			lastErr = errors.Join(lastErr, ev.Error)
 		}
 	}
 
@@ -313,6 +318,9 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 	}
 
 	summary := summarise(filter.Text(lastAssistantText.String()))
+	if unconfirmed {
+		summary = agent.UnconfirmedUsage + " " + summary
+	}
 	errMsg := ""
 	if lastErr != nil {
 		errMsg = filter.Text(lastErr.Error())
@@ -398,11 +406,11 @@ func (m *Manager) classifyCancelledWithCause(j *Job, fallback AbandonCause) (Sta
 // usage in this codebase is typically a per-stream total — see
 // agent.run's lastUsage behaviour. We mirror what session.Manager does
 // internally.
-func (m *Manager) applyUsage(j *Job, usage provider.Usage) {
+func (m *Manager) applyUsage(j *Job, usage provider.Usage) error {
 	m.mu.Lock()
 	if j.State.IsTerminal() {
 		m.mu.Unlock()
-		return
+		return nil
 	}
 	j.InputTokens += usage.InputTokens
 	j.OutputTokens += usage.OutputTokens
@@ -430,8 +438,9 @@ func (m *Manager) applyUsage(j *Job, usage provider.Usage) {
 	persisted := toPersisted(j)
 	m.mu.Unlock()
 
-	_ = m.savePersistedSnapshot(persisted)
+	err := m.savePersistedSnapshot(persisted)
 	m.fanOut(snap, subs)
+	return err
 }
 
 // openSubSession creates the per-job session.Manager rooted at

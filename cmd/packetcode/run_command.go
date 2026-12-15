@@ -43,6 +43,7 @@ type runCommandOptions struct {
 }
 
 type runUsage struct {
+	UnconfirmedRequests      int `json:"unconfirmed_requests,omitempty"`
 	InputTokens              int `json:"input_tokens"`
 	OutputTokens             int `json:"output_tokens"`
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
@@ -107,6 +108,9 @@ func runRunCommand(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	started := time.Now()
 	result, err := executeRunCommand(ctx, opts, stderr)
+	if result.Usage.UnconfirmedRequests > 0 {
+		fmt.Fprintln(stderr, agent.UnconfirmedUsage)
+	}
 	result.SchemaVersion = 1
 	result.ElapsedMS = time.Since(started).Milliseconds()
 	result.OK = err == nil
@@ -292,9 +296,15 @@ func writeRunMCPReports(w io.Writer, reports []mcp.StartupReport) {
 func collectRunEvents(ctx context.Context, events <-chan agent.AgentEvent) (string, runUsage, error) {
 	var output strings.Builder
 	var usage runUsage
+	done := ctx.Done()
+	var deadline <-chan time.Time
 	for {
 		select {
-		case <-ctx.Done():
+		case <-done:
+			// Give the agent time to publish any terminal usage on cancellation.
+			done = nil
+			deadline = time.After(time.Second)
+		case <-deadline:
 			return output.String(), usage, ctx.Err()
 		case event, ok := <-events:
 			if !ok {
@@ -307,6 +317,8 @@ func collectRunEvents(ctx context.Context, events <-chan agent.AgentEvent) (stri
 				// Text on a tool-calling provider turn is intermediate. The next
 				// assistant text is the final candidate for stdout.
 				output.Reset()
+			case agent.EventUsageUnconfirmed:
+				usage.UnconfirmedRequests++
 			case agent.EventUsageUpdate:
 				usage.InputTokens += event.Usage.InputTokens
 				usage.OutputTokens += event.Usage.OutputTokens

@@ -1071,6 +1071,12 @@ func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
 		// section, so the field is never reassigned once the worker starts.
 		todos: tools.NewTodoStore(),
 	}
+	if m.cfg.Registry != nil {
+		p, _ := m.cfg.Registry.Get(job.Provider)
+		if snapshot, ok := p.(interface{ ForJob() provider.Provider }); ok {
+			job.boundProvider = snapshot.ForJob()
+		}
+	}
 	m.stampSnapshotLocked(job, now, "queued", req.Prompt, false, false)
 	// Do not start work that cannot be recovered. Keep the job private until
 	// its initial record is durable, while the manager lock excludes shutdown.
@@ -1137,6 +1143,9 @@ func (m *Manager) buildJobProviderRegistry(j *Job) (*provider.Registry, error) {
 		return nil, fmt.Errorf("no provider registry configured")
 	}
 	prov, ok := m.cfg.Registry.Get(j.Provider)
+	if j.boundProvider != nil {
+		prov, ok = j.boundProvider, true
+	}
 	if !ok {
 		return nil, fmt.Errorf("provider %q not registered", j.Provider)
 	}

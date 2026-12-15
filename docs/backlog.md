@@ -342,6 +342,9 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   preserves custom `subq` endpoints and keeps the application default unchanged.
   The [research and PacketBench handoff](research/subq-provider.md) covers the
   verified model IDs, 4M context, effort, usage, caching and offline fixtures.
+  - **Local remediation, 2026-12-15.** SQ-01, SQ-02, SQ-06, SQ-07, SQ-08,
+    SQ-11 and SQ-12 have [offline regressions](testing.md#subq-savant-remediation).
+    These changes are separate from the published v0.8.0 binaries.
   - **Remaining, opt-in only.** With a separately authorized test account and
     synthetic inputs, confirm streamed usage, tool replay, cache hits, actual
     pricing and latency near the context ceiling. Keep Snap out of generation

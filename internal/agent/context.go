@@ -2,10 +2,13 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/openaicompat"
+	"github.com/packetcode/packetcode/internal/provider/subq"
 	"github.com/packetcode/packetcode/internal/session"
 )
 
@@ -147,6 +150,8 @@ func (cm *ContextManager) Compact(
 	return out, err
 }
 
+var ErrUnconfirmedUsage = errors.New(UnconfirmedUsage)
+
 // CompactWithUsage is Compact plus the provider-reported usage of the
 // summarization request. App-level callers use it to keep cumulative token and
 // cost accounting honest while still resetting live occupancy to the compacted
@@ -158,6 +163,11 @@ func (cm *ContextManager) CompactWithUsage(
 	messages []provider.Message,
 	keepRecent int,
 ) ([]provider.Message, *provider.Usage, error) {
+	return cm.CompactSession(ctx, prov, modelID, "", messages, keepRecent)
+}
+
+// CompactSession supplies cache affinity when the caller owns a session.
+func (cm *ContextManager) CompactSession(ctx context.Context, prov provider.Provider, modelID, sessionID string, messages []provider.Message, keepRecent int) ([]provider.Message, *provider.Usage, error) {
 	// Summarization is another model request. Use the same persisted immutable
 	// projection as normal turns; never re-expand full local/UI tool output.
 	modelMessages := session.ModelMessages(messages)
@@ -195,26 +205,50 @@ func (cm *ContextManager) CompactWithUsage(
 			{Role: provider.RoleUser, Content: prompt},
 		},
 	}
+	_, native := prov.(*subq.Provider)
+	if native {
+		req.SessionID = sessionID
+	}
 	stream, err := prov.ChatCompletion(ctx, req)
 	if err != nil {
+		if native && errors.Is(err, openaicompat.ErrSavantUncertain) {
+			err = errors.Join(ErrUnconfirmedUsage, err)
+		}
 		return nil, nil, fmt.Errorf("compact: request: %w", err)
 	}
 	var summary strings.Builder
+	var done bool
 	var usage *provider.Usage
 	for ev := range stream {
 		switch ev.Type {
 		case provider.EventTextDelta:
 			summary.WriteString(ev.TextDelta)
 		case provider.EventDone:
+			done = true
 			if ev.Usage != nil {
 				copy := *ev.Usage
 				usage = &copy
 			}
 		case provider.EventError:
+			if ev.Usage != nil {
+				usage = ev.Usage
+			}
+			if native && usage == nil {
+				ev.Error = errors.Join(ErrUnconfirmedUsage, ev.Error)
+			}
 			return nil, usage, fmt.Errorf("compact: stream: %w", ev.Error)
 		}
 	}
 
+	if native && usage == nil && (!done || ctx.Err() != nil) {
+		return nil, nil, errors.Join(ErrUnconfirmedUsage, ctx.Err())
+	}
+	if ctx.Err() != nil {
+		return nil, usage, ctx.Err()
+	}
+	if !done {
+		return nil, usage, fmt.Errorf("compact: interrupted stream")
+	}
 	summaryMsg := provider.Message{
 		Role:    provider.RoleAssistant,
 		Content: "[Conversation summary so far]\n" + strings.TrimSpace(summary.String()),

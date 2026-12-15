@@ -176,6 +176,15 @@ func (t *Tracker) RecordUsageWithCache(sessionID, providerSlug, modelID string, 
 	return t.recordUsageLocked(sessionID, providerSlug, modelID, input, output, cacheCreation, cacheRead)
 }
 
+// RecordReceipt adds only this request. A resumed session can have older
+// receipts missing from this ledger. Never price those at the new model's rate.
+func (t *Tracker) RecordReceipt(sessionID, slug, model string, input, output, creation, read int) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cur := t.tally.Sessions[sessionID]
+	return t.recordUsageLocked(sessionID, slug, model, cur.Input+input, cur.Output+output, cur.CacheCreation+creation, cur.CacheRead+read)
+}
+
 func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, input, output, cacheCreation, cacheRead int) error {
 	cur := t.tally.Sessions[sessionID]
 	if len(cur.UsageByModel) == 0 && (cur.Input > 0 || cur.Output > 0 || cur.CacheCreation > 0 || cur.CacheRead > 0) {

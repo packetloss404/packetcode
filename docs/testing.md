@@ -151,6 +151,48 @@ On 2026-12-14 all four scenarios passed three consecutive runs with OpenSSH
 9.2 and Git 2.39.5. Site-specific SSH policies, network failures between
 machines and cleanup of detached processes still need separate checks.
 
+## SubQ Savant remediation
+
+Run sequentially from the repository root with cached modules, a fresh
+home and no ambient keys or live flags. Restrict networking to loopback.
+Use `GOPROXY=off`, `GOTOOLCHAIN=local` and `GOTELEMETRY=off`.
+
+```bash
+go test -count=1 -skip Live ./internal/provider/subq ./internal/provider/openaicompat ./internal/cost ./internal/session
+go test -count=1 -skip Live -run SubQ ./internal/agent ./internal/app ./internal/jobs ./cmd/packetcode
+go test -count=1 -skip Live ./internal/provider ./internal/agent ./internal/app ./internal/config ./internal/jobs ./cmd/packetcode
+go test -count=1 -skip Live -v -run '^TestSubQLargeRoundTrip$/^control$' ./internal/agent
+go test -count=1 -skip Live -v -run '^TestSubQLargeRoundTrip$/^large$' ./internal/agent
+```
+
+The [versioned fixtures](../internal/provider/subq/testdata) use synthetic
+data and standard estimated rates. The two expected totals are 60 tokens
+at $0.00001310 and 4,000,000 at $0.130008. The
+[agent tests](../internal/agent/subq_remediation_test.go) check zero
+actions on invalid batches, usage on failure and exact transcript replay.
+The [TUI sequence](../internal/app/subq_remediation_test.go) switches
+effort and providers while a job is running, then checks continuation,
+compaction and reload. The [job tests](../internal/jobs/subq_test.go)
+exercise a one-token budget with and without compatibility fallback.
+
+On 2026-12-15, fresh Linux amd64 Go 1.26.12 test processes recorded
+the following single samples. Elapsed time includes local session creation,
+save, reload, serialization, a direct loopback POST and payload comparison.
+Disk growth is the session JSON size delta. Peak RSS is process-wide
+Linux `VmHWM`, including the test harness.
+
+| Input bytes | Request bytes | JSON growth (bytes) | Elapsed | Peak RSS (KiB) |
+|---:|---:|---:|---:|---:|
+| 134 | 257 | 222 | 81 ms | 11,392 |
+| 12,000,006 | 12,000,129 | 12,000,094 | 1.210 s | 129,908 |
+
+Both samples preserved every byte through `THEEND`. The large input used
+3,000,000 copies of `abc ` followed by that sentinel. This transport test
+deliberately exercises the shared wire codec without admission.
+`TestSubQSharedWindowRefusal` separately verifies that the native estimate
+refuses the same prompt before dispatch. Neither test measures live token
+capacity. See the [local policy and open questions](research/subq-provider.md).
+
 ## Context token accounting
 
 Run the accounting checks offline from the repository root.

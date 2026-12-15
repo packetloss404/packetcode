@@ -10,6 +10,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/subq"
 	"github.com/packetcode/packetcode/internal/skills"
 	"github.com/packetcode/packetcode/internal/tools"
 )
@@ -155,10 +156,32 @@ func (a *App) shouldAutoCompact(text string) bool {
 		return false
 	}
 	used := a.localInputTokens(text, cur.TokenUsage.ContextTokens, cur.Messages, prov, modelID)
+	if p, ok := prov.(*subq.Provider); ok && used > maxTokens {
+		// A summary cannot shrink the new prompt or the tool definitions.
+		// Let normal admission save the user's intent and explain the refusal.
+		minimal := provider.ChatRequest{Model: modelID, Tools: a.activeToolDefinitions(), Messages: []provider.Message{{Role: provider.RoleUser, Content: text}}}
+		if n, err := p.EstimateInput(minimal); err == nil && n > maxTokens {
+			return false
+		}
+	}
 	return int64(used)*100 >= int64(a.contextMgr.Threshold())*int64(maxTokens)
 }
 
 func (a *App) localInputTokens(text string, used int, history []provider.Message, prov provider.Provider, modelID string) int {
+	if p, ok := prov.(*subq.Provider); ok {
+		// Previous occupancy includes reasoning which Savant never replays.
+		used = 0
+		if a.agent != nil {
+			if req, ok := a.agent.PreflightRequest(prov, modelID, text); ok {
+				if cur := a.deps.Sessions.Current(); cur != nil {
+					req.SessionID = cur.ID
+				}
+				if n, err := p.EstimateInput(req); err == nil {
+					return n
+				}
+			}
+		}
+	}
 	if used > 0 {
 		return used + a.contextMgr.EstimateTokens([]provider.Message{{Role: provider.RoleUser, Content: text}})
 	}
@@ -325,6 +348,8 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		a.conversation.CompleteToolCall(ev.ToolCall.Name, tools.ToolResult{Content: reason, IsError: true})
 		a.conversation.AppendSystem(fmt.Sprintf("✗ rejected %s", ev.ToolCall.Name))
 
+	case agent.EventUsageUnconfirmed:
+		a.conversation.AppendSystem(ev.Text)
 	case agent.EventUsageUpdate:
 		a.refreshTopBar()
 

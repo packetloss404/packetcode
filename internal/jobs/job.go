@@ -182,6 +182,8 @@ func normalizeResultStatus(s ResultStatus) ResultStatus {
 // Manager owns the canonical Job; UI/test code should consume Snapshots
 // to avoid sharing mutable state.
 type Job struct {
+	boundProvider provider.Provider // runtime only, never persisted
+
 	ID            string   // 8-char short id, also the subsession suffix
 	SessionID     string   // full id of the job's underlying session.Session
 	ParentJobID   string   // "" when spawned from the main session

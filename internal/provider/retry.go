@@ -128,8 +128,8 @@ func DoWithRetry(ctx context.Context, client *http.Client, cfg RetryConfig, newR
 		logAttempt(req, resp, err, attempt, cfg.MaxAttempts, time.Since(started))
 		if err != nil {
 			lastErr = err
-			// A transport error occurs before any stream byte, so it is safe
-			// to retry — unless the context itself is done.
+			// Legacy retry policy. Native Savant separately proves non-delivery
+			// before retrying a generation.
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
@@ -213,6 +213,20 @@ func waitBackoff(ctx context.Context, cfg RetryConfig, attempt int, retryAfter t
 	case <-t.C:
 		return nil
 	}
+}
+
+// WaitBounded applies the normal jitter and caps an untrusted retry hint.
+func (cfg RetryConfig) WaitBounded(ctx context.Context, attempt int, hint string) error {
+	cfg = cfg.normalized()
+	cfg.MaxDelay = min(cfg.MaxDelay, 8*time.Second)
+	hint = strings.TrimSpace(hint)
+	var delay time.Duration
+	if secs, err := strconv.ParseUint(hint, 10, 64); err == nil {
+		delay = time.Duration(min(secs, uint64(8))) * time.Second
+	} else if at, err := http.ParseTime(hint); err == nil {
+		delay = time.Until(at)
+	}
+	return waitBackoff(ctx, cfg, attempt, min(delay, cfg.MaxDelay))
 }
 
 // parseRetryAfter parses an HTTP Retry-After header value in delta-seconds

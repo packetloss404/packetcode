@@ -22,7 +22,7 @@ const (
 	DefaultBaseURL = "https://api.subq.ai/v1"
 	DefaultModel   = "subq-savant-1.4"
 	LatestModel    = "subq-savant-latest"
-	contextWindow  = 4_000_000
+	contextWindow  = openaicompat.SavantWindow
 	// Published standard USD per million tokens. See docs/research/subq-provider.md.
 	inputRate  = 0.10
 	cacheRate  = 0.01
@@ -41,8 +41,27 @@ func NewWithBaseURL(baseURL, key string) *Provider {
 	client := openaicompat.NewClient(baseURL, strings.TrimSpace(key))
 	p := &Provider{client: client, effort: "high"}
 	client.StrictStream = true
+	client.HTTPClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	// A generation must never be transparently replayed by the transport
+	// (including on HTTP/2 stream resets). Use fresh HTTP/1 connections.
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	if defaults, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = defaults.Clone()
+	}
+	transport.DisableKeepAlives = true
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	client.HTTPClient.Transport = transport
 	client.ExtraChatFields = p.chatFields
 	return p
+}
+
+// ForJob freezes effort at spawn. The HTTP client is immutable and safe to share.
+func (p *Provider) ForJob() provider.Provider {
+	bound := NewWithBaseURL(p.client.BaseURL, p.client.APIKey)
+	bound.client.HTTPClient = p.client.HTTPClient
+	bound.effort = p.ReasoningEffort(DefaultModel)
+	return bound
 }
 
 func (*Provider) Name() string               { return "SubQ" }
@@ -104,7 +123,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		return nil, ctx.Err()
 	}
 	var status *openaicompat.ModelListError
-	if errors.As(err, &status) && (status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden) {
+	if errors.As(err, &status) && (status.Status/100 == 3 || status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden) {
 		return nil, err
 	}
 	if err != nil || len(raw) == 0 {
@@ -165,11 +184,18 @@ func (p *Provider) SetReasoningEffort(id, effort string) error {
 
 func (p *Provider) chatFields(req provider.ChatRequest) (map[string]any, error) {
 	fields := map[string]any{"reasoning_effort": p.ReasoningEffort(req.Model)}
+	if req.MaxTokens > 0 {
+		fields["max_tokens"] = req.MaxTokens
+	}
 	if req.SessionID != "" {
 		// Never expose a raw session identifier, workspace or prompt as a key.
 		fields["prompt_cache_key"] = fmt.Sprintf("%x", sha256.Sum256([]byte("packetcode:subq:"+req.SessionID)))
 	}
 	return fields, nil
+}
+
+func (p *Provider) EstimateInput(req provider.ChatRequest) (int, error) {
+	return p.client.SavantEstimate(req)
 }
 
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
@@ -181,6 +207,9 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 	}
 	if err := p.ValidateModel(req.Model); err != nil {
 		return nil, err
+	}
+	if req.MaxTokens < 0 || req.MaxTokens > contextWindow {
+		return nil, fmt.Errorf("SubQ output reservation is outside the shared context window")
 	}
 	return p.client.ChatCompletion(ctx, req)
 }

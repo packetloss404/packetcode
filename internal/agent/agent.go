@@ -21,6 +21,8 @@ import (
 	"github.com/packetcode/packetcode/internal/hooks"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/openaicompat"
+	"github.com/packetcode/packetcode/internal/provider/subq"
 	"github.com/packetcode/packetcode/internal/provider/sugar"
 	"github.com/packetcode/packetcode/internal/session"
 	"github.com/packetcode/packetcode/internal/tools"
@@ -48,8 +50,9 @@ const (
 	EventToolOutputChunk            // incremental, live stdout/stderr from a running tool
 	EventToolCallExecuted           // tool finished, result available
 	EventUsageUpdate                // usage tokens recorded
-	EventDone                       // turn complete (no more tool calls)
-	EventError                      // unrecoverable error; channel about to close
+	EventUsageUnconfirmed
+	EventDone  // turn complete (no more tool calls)
+	EventError // unrecoverable error; channel about to close
 )
 
 // AgentEvent is the unified message the agent emits to the TUI.
@@ -339,11 +342,18 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			Privacy:              a.sugarCache.Privacy,
 		}
 	}
+	_, savant := prov.(*subq.Provider)
+	if a.tokenBudget > 0 && cur != nil && cur.TokenUsage.UnconfirmedRequests > 0 {
+		return false, errors.New(UnconfirmedUsage)
+	}
 	shadow.start(ctx, prov, req)
 
 	stream, err := prov.ChatCompletion(ctx, req)
 	if err != nil {
 		shadow.providerFailure(ctx, err)
+		if savant && errors.Is(err, openaicompat.ErrSavantUncertain) {
+			err = errors.Join(err, a.recordTurnUsage(prov, modelID, req.SessionID, nil, session.RequestContext{Unconfirmed: true}, events))
+		}
 		return false, fmt.Errorf("chat completion: %w", err)
 	}
 
@@ -383,49 +393,59 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			}
 
 		case provider.EventError:
-			if ev.Usage != nil {
-				a.recordTurnUsage(prov, modelID, ev.Usage, session.RequestContext{}, events)
-			}
 			shadow.providerFailure(ctx, ev.Error)
-			return false, ev.Error
+			if ev.Usage != nil {
+				lastUsage = ev.Usage
+			}
+			if savant || lastUsage != nil {
+				err = a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, session.RequestContext{Unconfirmed: savant && lastUsage == nil}, events)
+			}
+			return false, errors.Join(ev.Error, err)
 		}
 	}
 
 	calls := asm.finalize()
+	// Savant replays visible preambles, never reasoning. Other providers
+	// retain the existing interleaved-thinking transcript convention.
+	content := fullText.String()
+	if len(calls) > 0 && !savant {
+		content = ""
+	}
+	assistantMsg := provider.Message{Role: provider.RoleAssistant, Content: content, Reasoning: fullReasoning.String(), ToolCalls: calls}
+	if completed || lastUsage != nil || savant {
+		request := session.RequestContext{}
+		if completed && ctx.Err() == nil && (!savant || lastUsage == nil) {
+			request = estimateMissingCounts(req, assistantMsg, lastUsage)
+		}
+		request.Unconfirmed = savant && lastUsage == nil
+		if err := a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, request, events); err != nil {
+			return false, err
+		}
+	}
+	if savant {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if !completed {
+			return false, errors.New("interrupted SubQ stream")
+		}
+		if active := a.session.Current(); active == nil || active.ID != req.SessionID {
+			return false, errors.New("session changed during SubQ request")
+		}
+		if lastUsage == nil && a.tokenBudget > 0 {
+			return false, errors.New(UnconfirmedUsage)
+		}
+	}
 	for _, call := range calls {
 		if err := validateToolCall(call); err != nil {
 			return false, err
 		}
 	}
-
-	var assistantMsg provider.Message
 	if fullText.Len() != 0 || fullReasoning.Len() != 0 || len(calls) > 0 {
-		// Persist the assistant message (text + reasoning + completed tool
-		// calls). Reasoning is stored even on tool-calling turns, where the
-		// visible content is deliberately dropped: for interleaved-thinking
-		// models the chain is exactly what the next request has to replay.
-		content := fullText.String()
-		if len(calls) > 0 {
-			content = ""
-		}
-		assistantMsg = provider.Message{
-			Role:      provider.RoleAssistant,
-			Content:   content,
-			Reasoning: fullReasoning.String(),
-			ToolCalls: calls,
-		}
 		if err := a.session.AddMessage(assistantMsg); err != nil {
 			return false, fmt.Errorf("save assistant message: %w", err)
 		}
 	}
-
-	if completed && ctx.Err() == nil {
-		request := estimateMissingCounts(req, assistantMsg, lastUsage)
-		a.recordTurnUsage(prov, modelID, lastUsage, request, events)
-	} else if lastUsage != nil {
-		a.recordTurnUsage(prov, modelID, lastUsage, session.RequestContext{}, events)
-	}
-
 	if len(calls) == 0 {
 		return false, nil
 	}
@@ -445,34 +465,47 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	return true, nil
 }
 
-func (a *Agent) recordTurnUsage(prov provider.Provider, modelID string, lastUsage *provider.Usage, request session.RequestContext, events chan<- AgentEvent) {
+const UnconfirmedUsage = "SubQ usage unconfirmed. Check provider activity before retrying."
+
+func (a *Agent) recordTurnUsage(prov provider.Provider, modelID, sessionID string, u *provider.Usage, request session.RequestContext, events chan<- AgentEvent) error {
 	request.Window = prov.ContextWindow(modelID)
-	if lastUsage == nil || *lastUsage == (provider.Usage{}) {
-		// No provider counters to bill or publish to job budgets.
-		_ = a.session.RecordEstimatedContext(request)
-		return
-	}
-	inRate, outRate := prov.Pricing(modelID)
-	// Cache pricing is asked for here, where the provider is in hand. The
-	// session manager prices cached input at a fraction of fresh input and
-	// defaults are right for most providers; this is what lets Anthropic
-	// state its cache-write premium instead of being averaged into them.
-	readMul, writeMul := provider.CacheMultipliersFor(prov, modelID)
-	a.session.SetCacheMultipliers(readMul, writeMul)
-	_ = a.session.UpdateRequestUsage(*lastUsage, inRate, outRate, request)
-	if a.costTracker != nil {
-		cur := a.session.Current()
-		if cur != nil {
-			// Cache counts come from the session's running totals, which
-			// UpdateUsage has already accumulated from this turn's usage
-			// report. Passing them explicitly is what closes the last cut
-			// in the chain: the tally used to receive input/output only.
-			_ = a.costTracker.RecordUsageWithCache(cur.ID, prov.Slug(), modelID,
-				cur.TokenUsage.TotalInput, cur.TokenUsage.TotalOutput,
-				cur.TokenUsage.TotalCacheCreation, cur.TokenUsage.TotalCacheRead)
+	_, native := prov.(*subq.Provider)
+	if u == nil || (!native && *u == (provider.Usage{})) {
+		if request.Unconfirmed {
+			events <- AgentEvent{Type: EventUsageUnconfirmed, Text: UnconfirmedUsage}
 		}
+		target, err := a.session.UsageTarget(sessionID)
+		if err == nil {
+			err = target.RecordEstimatedContext(request)
+		}
+		if err != nil {
+			return fmt.Errorf("persist usage state: %w", err)
+		}
+		return nil
 	}
-	events <- AgentEvent{Type: EventUsageUpdate, Usage: *lastUsage}
+	err := RecordReceipt(a.session, sessionID, a.costTracker, prov, modelID, *u, request)
+	events <- AgentEvent{Type: EventUsageUpdate, Usage: *u}
+	return err
+}
+
+// RecordReceipt records one validated terminal report, including failed turns.
+// Try both stores even when one fails. Never replay generation to repair a save.
+func RecordReceipt(sm *session.Manager, sessionID string, tracker *cost.Tracker, prov provider.Provider, model string, u provider.Usage, request session.RequestContext) error {
+	in, out := prov.Pricing(model)
+	request.Window = prov.ContextWindow(model)
+	_, request.Measured = prov.(*subq.Provider)
+	target, err := sm.UsageTarget(sessionID)
+	if err == nil {
+		target.SetCacheMultipliers(provider.CacheMultipliersFor(prov, model))
+		err = target.UpdateRequestUsage(u, in, out, request)
+	}
+	if tracker != nil {
+		err = errors.Join(err, tracker.RecordReceipt(sessionID, prov.Slug(), model, u.InputTokens, u.OutputTokens, u.CacheCreationInputTokens, u.CacheReadInputTokens))
+	}
+	if err != nil {
+		return fmt.Errorf("persist usage receipt (check session and cost ledger): %w", err)
+	}
+	return nil
 }
 
 func unsupportedToolsMessage(providerName, modelID string) string {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,17 +10,20 @@ import (
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/subq"
+	"github.com/packetcode/packetcode/internal/session"
 )
 
 type compactDoneMsg struct {
-	sessionID  string
-	beforeTok  int
-	keep       int
-	after      []provider.Message
-	usage      *provider.Usage
-	inputRate  float64
-	outputRate float64
-	err        error
+	sessionID   string
+	beforeTok   int
+	keep        int
+	after       []provider.Message
+	usage       *provider.Usage
+	prov        provider.Provider
+	modelID     string
+	unconfirmed bool
+	err         error
 }
 
 // handleCompactCommand summarises the middle of the conversation via a
@@ -56,9 +60,7 @@ func (a *App) handleCompactCommand(args []string) (tea.Model, tea.Cmd) {
 	a.cancelTurn = cancel
 	a.setOperation("compacting")
 
-	inputRate, outputRate := prov.Pricing(modelID)
-	a.deps.Sessions.SetCacheMultipliers(provider.CacheMultipliersFor(prov, modelID))
-	cmd := runCompact(ctx, a.contextMgr, prov, modelID, cur.ID, before, beforeTok, keep, inputRate, outputRate)
+	cmd := runCompact(ctx, a.contextMgr, prov, modelID, cur.ID, before, beforeTok, keep)
 	return a, tea.Batch(a.spinner.Start("Compacting…"), cmd)
 }
 
@@ -71,21 +73,21 @@ func runCompact(
 	before []provider.Message,
 	beforeTok int,
 	keep int,
-	inputRate float64,
-	outputRate float64,
 ) tea.Cmd {
 	before = append([]provider.Message(nil), before...)
 	return func() tea.Msg {
-		after, usage, err := contextMgr.CompactWithUsage(ctx, prov, modelID, before, keep)
+		after, usage, err := contextMgr.CompactSession(ctx, prov, modelID, sessionID, before, keep)
+		_, native := prov.(*subq.Provider)
 		return compactDoneMsg{
-			sessionID:  sessionID,
-			beforeTok:  beforeTok,
-			keep:       keep,
-			after:      after,
-			usage:      usage,
-			inputRate:  inputRate,
-			outputRate: outputRate,
-			err:        err,
+			sessionID:   sessionID,
+			beforeTok:   beforeTok,
+			keep:        keep,
+			after:       after,
+			usage:       usage,
+			prov:        prov,
+			modelID:     modelID,
+			unconfirmed: native && usage == nil && (errors.Is(err, agent.ErrUnconfirmedUsage) || err == nil && contextMgr.CanCompact(before, keep)),
+			err:         err,
 		}
 	}
 }
@@ -99,6 +101,18 @@ func (a *App) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		a.cancelTurn = nil
 	}
 
+	// A failed summary may still have consumed tokens. Charge its original
+	// model before replacing any history or handling a terminal error.
+	if msg.usage != nil {
+		msg.err = errors.Join(msg.err, agent.RecordReceipt(a.deps.Sessions, msg.sessionID, a.deps.CostTracker, msg.prov, msg.modelID, *msg.usage, session.RequestContext{}))
+	} else if msg.unconfirmed {
+		a.conversation.AppendSystem(agent.UnconfirmedUsage)
+		target, err := a.deps.Sessions.UsageTarget(msg.sessionID)
+		if err == nil {
+			err = target.RecordEstimatedContext(session.RequestContext{Unconfirmed: true})
+		}
+		msg.err = errors.Join(msg.err, err)
+	}
 	if msg.err != nil {
 		a.skipAutoCompactOnce = false
 		if isCancellation(msg.err) {
@@ -110,26 +124,18 @@ func (a *App) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	cur := a.deps.Sessions.Current()
-	if cur == nil || cur.ID != msg.sessionID {
+	if cur := a.deps.Sessions.Current(); cur == nil || cur.ID != msg.sessionID {
 		a.conversation.AppendSystem("compact: session changed before save; discarded result")
 		a.skipAutoCompactOnce = false
 		a.pauseQueuedInputs()
 		return a, nil
 	}
-
 	if saveErr := a.deps.Sessions.ReplaceMessagesAfterCompaction(msg.after); saveErr != nil {
 		a.conversation.AppendSystem("compact: save failed: " + saveErr.Error())
 		a.skipAutoCompactOnce = false
 		a.pauseQueuedInputs()
 		return a, nil
 	}
-	if msg.usage != nil {
-		if usageErr := a.deps.Sessions.UpdateUsage(*msg.usage, msg.inputRate, msg.outputRate); usageErr != nil {
-			a.conversation.AppendSystem("compact: usage update failed: " + usageErr.Error())
-		}
-	}
-
 	afterTok := a.contextMgr.EstimateRequest(a.deps.SystemPrompt, msg.after, a.activeToolDefinitions()).Total
 	if usageErr := a.deps.Sessions.SetContextTokens(afterTok); usageErr != nil {
 		a.conversation.AppendSystem("compact: context update failed: " + usageErr.Error())

@@ -106,6 +106,11 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 		}
 		slug := strings.TrimSpace(slug)
 		pc := pc
+		if slug == subq.Slug && validateProviderBaseURL(pc.BaseURL) != nil {
+			// A broken gateway must never fall back to the hosted endpoint.
+			delete(factories, slug)
+			continue
+		}
 		if slug == "" || (isBuiltInProvider(slug) && !usesCustomProvider(cfg, slug)) {
 			continue
 		}

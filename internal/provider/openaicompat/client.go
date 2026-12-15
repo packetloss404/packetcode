@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -299,10 +300,33 @@ func toWireTools(tools []provider.ToolDefinition) []wireTool {
 	return out
 }
 
-// ChatCompletion opens a streaming chat completion. The returned channel is
-// closed when the stream terminates. Errors before the first byte arrives
-// are returned synchronously; errors mid-stream surface as EventError.
-func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+// SavantEstimate uses the same serialized projection as the dispatch gate.
+func (c *Client) SavantEstimate(req provider.ChatRequest) (int, error) {
+	buf, _, _, err := c.prepareChat(req)
+	return savantTokens(buf), err
+}
+
+// Allow one token per three ASCII bytes and one per two non-ASCII
+// bytes including JSON framing. This is a local heuristic, not a tokenizer.
+func savantTokens(buf []byte) int {
+	var weight int64
+	for _, b := range buf {
+		weight += 2
+		if b >= 128 {
+			weight++
+		}
+	}
+	return int((weight + 5) / 6)
+}
+
+func checkSavantFit(input, reserved int) error {
+	if input < 0 || input > SavantWindow || reserved < 0 || reserved > SavantWindow-input {
+		return fmt.Errorf("SubQ request estimate %d input + %d reserved output exceeds the shared %d-token window. Reduce the prompt or use /compact before retrying", input, reserved, SavantWindow)
+	}
+	return nil
+}
+
+func (c *Client) prepareChat(req provider.ChatRequest) ([]byte, chatRequestBody, map[string]any, error) {
 	body := chatBody(req)
 	if c.SendReasoning {
 		body.Messages = toWireMessages(req.Messages, true)
@@ -312,12 +336,29 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	if c.ExtraChatFields != nil {
 		extraFields, err = c.ExtraChatFields(req)
 		if err != nil {
-			return nil, fmt.Errorf("chat request fields: %w", err)
+			return nil, body, nil, fmt.Errorf("chat request fields: %w", err)
 		}
 	}
 	buf, err := marshalChatRequest(body, extraFields)
 	if err != nil {
-		return nil, fmt.Errorf("marshal chat request: %w", err)
+		return nil, body, nil, fmt.Errorf("marshal chat request: %w", err)
+	}
+
+	return buf, body, extraFields, nil
+}
+
+// ChatCompletion opens a streaming chat completion. The returned channel is
+// closed when the stream terminates. Errors before the first byte arrives
+// are returned synchronously; errors mid-stream surface as EventError.
+func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	buf, body, extraFields, err := c.prepareChat(req)
+	if err != nil {
+		return nil, err
+	}
+	if c.StrictStream {
+		if err := checkSavantFit(savantTokens(buf), req.MaxTokens); err != nil {
+			return nil, err
+		}
 	}
 
 	// Build the stall guard BEFORE issuing the request and bind the streaming
@@ -327,8 +368,8 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	// Timeout is deliberately left at 0 so healthy long streams are never cut.
 	guard, sctx := provider.NewStallGuard(ctx, provider.ConfiguredStallTimeout())
 
-	newReq := func() (*http.Request, error) {
-		httpReq, err := http.NewRequestWithContext(sctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(buf))
+	newReq := func(payload []byte) (*http.Request, error) {
+		httpReq, err := http.NewRequestWithContext(sctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
 		}
@@ -336,10 +377,19 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 		httpReq.Header.Set("Accept", "text/event-stream")
 		return httpReq, nil
 	}
-	resp, err := provider.DoWithRetry(sctx, c.httpClient(), provider.ConfiguredRetry(), newReq)
+	var resp *http.Response
+	if c.StrictStream {
+		resp, err = c.sendSavant(sctx, buf, body, extraFields, newReq)
+	} else {
+		resp, err = provider.DoWithRetry(sctx, c.httpClient(), provider.ConfiguredRetry(), func() (*http.Request, error) { return newReq(buf) })
+	}
 	if err != nil {
 		if halt := provider.StreamHaltError(ctx, sctx); halt != nil {
-			err = halt
+			if c.StrictStream && errors.Is(err, ErrSavantUncertain) {
+				err = errors.Join(halt, err)
+			} else {
+				err = halt
+			}
 		}
 		guard.Stop()
 		return nil, fmt.Errorf("request: %w", err)
@@ -353,11 +403,15 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
+	if c.StrictStream {
+		go parseSavant(ctx, sctx, guard, resp.Body, ch, req.Tools, provider.RequestCredentials(resp.Request)...)
+		return ch, nil
+	}
 	var filter *thinkFilter
 	if c.InterleavedThinking {
 		filter = &thinkFilter{}
 	}
-	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, c.StrictStream, provider.RequestCredentials(resp.Request)...)
+	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, provider.RequestCredentials(resp.Request)...)
 	return ch, nil
 }
 
@@ -413,18 +467,6 @@ type chatStreamChunk struct {
 	Usage *chatUsage `json:"usage,omitempty"`
 }
 
-// A request always asks for a single choice. After the final choice only
-// the optional usage record and stream terminator may follow.
-func (c chatStreamChunk) valid(finished bool) bool {
-	if len(c.Error) > 0 && string(c.Error) != "null" {
-		return false
-	}
-	if len(c.Choices) == 0 {
-		return c.Usage != nil
-	}
-	return !finished && len(c.Choices) == 1 && c.Choices[0].Index == 0
-}
-
 type chatStreamDelta struct {
 	Role    string `json:"role,omitempty"`
 	Content string `json:"content,omitempty"`
@@ -478,7 +520,7 @@ type chatPromptTokensDetails struct {
 // path surfaces the friendlier "turn cancelled" rendering.
 // filter is non-nil only for interleaved-thinking backends; it splits inline
 // <think> blocks out of the content stream.
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, strict bool, credentials ...string) {
+func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, credentials ...string) {
 	defer close(ch)
 	defer body.Close()
 	defer guard.Stop()
@@ -503,7 +545,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			return true
 		}
 		if filter == nil {
-			if !hasToolCalls || strict {
+			if !hasToolCalls {
 				return sink.Text(text)
 			}
 			return true
@@ -529,11 +571,6 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 
 	// activeCalls tracks which indices we've already emitted Start for.
 	activeCalls := map[int]bool{}
-	var finalUsage *provider.Usage
-	var finishErr error
-	var hasOutput bool
-	var finished bool
-
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
@@ -554,16 +591,6 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		guard.Tick()
 		if data == "[DONE]" {
-			if strict && len(activeCalls) > 0 && finishErr == nil {
-				finishErr = fmt.Errorf("incomplete tool call stream")
-			}
-			if strict && !hasOutput && finishErr == nil {
-				finishErr = fmt.Errorf("provider stream completed without an answer or tool call")
-			}
-			if finishErr != nil {
-				sink.Send(provider.StreamEvent{Type: provider.EventError, Error: finishErr, Usage: finalUsage})
-				return
-			}
 			if !flushFilter() {
 				return
 			}
@@ -577,9 +604,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 					return
 				}
 			}
-			if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: finalUsage}) {
-				return
-			}
+			sink.Done()
 			return
 		}
 
@@ -591,20 +616,8 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			return
 		}
 
-		if strict && !chunk.valid(finished) {
-			// Never display arbitrary in-band errors, which can echo credentials.
-			sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid or failed chat stream chunk")})
-			return
-		}
 		for _, choice := range chunk.Choices {
 			hasToolCalls := len(choice.Delta.ToolCalls) > 0
-			hasOutput = hasOutput || hasToolCalls || choice.Delta.Content != ""
-			if strict && choice.Delta.ReasoningContent == "" && len(choice.Delta.Reasoning) > 0 {
-				if err := json.Unmarshal(choice.Delta.Reasoning, &choice.Delta.ReasoningContent); err != nil {
-					sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid reasoning delta")})
-					return
-				}
-			}
 			if choice.Delta.ReasoningContent != "" {
 				if !sink.Send(provider.StreamEvent{
 					Type:      provider.EventReasoningDelta,
@@ -617,10 +630,6 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 				return
 			}
 			for _, tc := range choice.Delta.ToolCalls {
-				if strict && (tc.Index < 0 || (!activeCalls[tc.Index] && (tc.ID == "" || tc.Function.Name == "")) || (tc.Type != "" && tc.Type != "function")) {
-					sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid tool call delta")})
-					return
-				}
 				if !activeCalls[tc.Index] {
 					if !sink.Send(provider.StreamEvent{
 						Type: provider.EventToolCallStart,
@@ -650,20 +659,6 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			}
 			if choice.FinishReason != nil {
 				reason := *choice.FinishReason
-				finished = true
-				if strict && reason == "tool_calls" && len(activeCalls) == 0 {
-					finishErr = fmt.Errorf("tool finish without a call")
-					continue
-				}
-				if strict && reason != "stop" && reason != "tool_calls" {
-					// A length stop can consume the whole budget in reasoning.
-					// Wait for its billed usage before failing the turn.
-					finishErr = fmt.Errorf("unexpected chat finish reason")
-					if reason == "length" || reason == "content_filter" {
-						finishErr = fmt.Errorf("chat stream stopped with finish_reason %q", reason)
-					}
-					continue
-				}
 				if reason == "length" || reason == "content_filter" {
 					if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("tool call stream stopped with finish_reason %q", reason)}) {
 						return
@@ -699,18 +694,6 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			if d := chunk.Usage.PromptTokensDetails; d != nil {
 				usage.CacheReadInputTokens = d.CachedTokens
 			}
-			if strict {
-				if d := chunk.Usage.CompletionTokensDetails; d != nil {
-					usage.ReasoningTokens = d.ReasoningTokens
-				}
-				if usage.CacheReadInputTokens < 0 || usage.CacheReadInputTokens > usage.InputTokens ||
-					usage.ReasoningTokens < 0 || usage.ReasoningTokens > usage.OutputTokens {
-					sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("invalid token usage in chat stream")})
-					return
-				}
-				finalUsage = &usage
-				continue
-			}
 			if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: &usage}) {
 				return
 			}
@@ -723,10 +706,6 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 	}
 	if err := scanner.Err(); err != nil {
 		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: err})
-		return
-	}
-	if strict {
-		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("chat stream ended before [DONE]")})
 		return
 	}
 	if len(activeCalls) > 0 {

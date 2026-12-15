@@ -5,6 +5,9 @@ Checked 2026-12-14 for PacketCode. The linked sources were consulted on that dat
 data over loopback HTTP. No SubQ account, production traffic, private prompts
 or billing records were used.
 
+The 2026-12-15 remediation below used the local contract and synthetic
+fixtures only. It did not refresh the vendor sources.
+
 ## Decision
 
 Use the direct, versioned Savant model through Chat Completions. PacketCode
@@ -38,7 +41,7 @@ and [coding agent guide](https://docs.subq.ai/cookbook/coding-agents/).
 | DeepSeek | Reuse the thin provider wrapper, key check, authenticated discovery and curated fallback. SubQ requires an explicit eligibility list because the catalog also contains Decisions models. |
 | MiniMax | Its inline thinking parser and reasoning replay serve its own wire format. Savant returns a separate reasoning field. Keep it out of answer text and subsequent assistant messages. |
 | Custom | Preserve the existing `type = "openai_compatible"` or `"openai-compatible"` configuration named `subq`, including base URL, key policy, headers, custom models and prices. Never redirect its key to SubQ. |
-| OpenAI-compatible | Share bearer headers, retries, tool serialization, stream cancellation, model parsing and cost plumbing. SubQ opts into explicit stream completion and per-session cache affinity. Other clients retain their existing termination rules. |
+| OpenAI-compatible | Share bearer headers, tool serialization, stream cancellation, model parsing and cost plumbing. Native Savant owns dispatch retries, fit checks and terminal validation. Custom clients retain their existing retry and termination rules. |
 
 The live list is filtered, deduplicated and ordered with 1.4 first. An
 offline, unavailable or empty catalog falls back to the pinned version.
@@ -61,16 +64,29 @@ Review the catalog before extending the allowlist.
   supported choice is none. A required call or forced function is unsupported.
   Strict schemas require additional constraints. The existing tools use the
   ordinary schema path. Validate arguments locally and enforce permissions.
-- Group `delta.tool_calls` by index, retain IDs and names, concatenate JSON
-  argument fragments, and execute only complete calls after successful
-  termination. Send assistant `tool_calls`, then a `tool` result with the
+- Group `delta.tool_calls` by explicit index from zero. Append name and
+  argument fragments independently. An ID may arrive late or repeat
+  unchanged. Require contiguous indices, unique nonblank IDs, an offered
+  function and an explicit JSON object for every call before exposing
+  any of them. Validate the whole batch, then process in index order
+  with normal approvals. Replay visible preambles and assistant
+  `tool_calls`, then a `tool` result with the
   corresponding `tool_call_id` and string content for each. Include the
-  definitions again. Preamble text can precede a tool call.
+  definitions again. Exclude reasoning even on reload.
+- Accept one choice (zero, implicit when omitted), one matching `stop`
+  or `tool_calls` finish, and a nonblank answer or complete calls. Permit
+  usage-only records after finish. Require `[DONE]`. Local limits are
+  one data line per SSE event, under 1 MiB per line, 1,024 calls and
+  4 MiB combined name, ID and argument fragments. Reject multiline data.
+  A key echoed in a call invalidates the batch. Never execute rewritten input.
 - PacketCode requests `stream_options.include_usage` using its existing
   compatibility layer. The vendor documents usage and SSE termination but
   its request table does not explicitly promise that option or a final usage
-  chunk. Preserve missing usage as unknown. Test this against a consenting
-  live account before making usage-dependent comparisons.
+  chunk. Only a structured pre-stream 400 with `error.code` equal to
+  `unsupported_parameter` and `error.param` equal to `stream_options` or
+  `stream_options.include_usage` allows one resend without the option.
+  Preserve every other field. Re-probe every independent request, with no
+  negative cache. Preserve missing usage as unknown.
 
 See [function calling](https://docs.subq.ai/using-the-api/function-calling/)
 and [Chat Completions](https://docs.subq.ai/endpoints/chat-completions-api/).
@@ -100,6 +116,28 @@ A length stop may be entirely reasoning and still bill output. Keep any
 reported usage while failing the turn. Automatic compaction uses PacketCode's
 usual configurable threshold (80% by default), independent of the 4M ceiling.
 
+Only a final receipt can update billed counters. P and O must be nonnegative
+integers, P + O at most 4,000,000, C at most P and R at most O. Check
+`total_tokens` when present. Repeated equal receipts count once. Conflicts,
+invalid counts and EOF before the marker leave usage unconfirmed. A measured
+zero is valid. The session keeps recent samples, cumulative totals and an
+unconfirmed request count. The tally assigns each delta to its original
+provider and model. Save errors surface even on a failed turn. Session and
+ledger writes are independent and may need reconciliation after disk failure.
+
+Before dispatch, count the serialized model-facing request at one token
+per three ASCII bytes and one per two non-ASCII bytes, rounding up once.
+Include system instructions, framing, schemas and results. Reserve explicit
+`max_tokens` only when provided. Omission leaves actual output headroom
+unknown. This heuristic may overestimate escaped data or underestimate dense
+tokens. Recompute after each tool result and for summaries. Never use prior
+reasoning occupancy to decide what the next prompt contains. The TUI tries
+one automatic summary per pending input and keeps tool groups together.
+Existing TUI file mentions mark truncation at 256 KiB per file. Long tool
+results retain their full local content and a stable head/tail projection
+(64 KiB default, configurable from 16 KiB to 1 MiB). The admission check
+does no further truncation. See the [large-input measurements](../testing.md#subq-savant-remediation).
+
 ## Operations, latency and privacy
 
 The [rate limit table](https://docs.subq.ai/using-the-api/rate-limits/) lists
@@ -108,9 +146,14 @@ minute, 5.5M combined tokens per minute, 5M input and 500K output per minute,
 10 concurrent requests and 5M concurrent input tokens. Admission uses estimates.
 The versioned model has its own pool. Aliases may use the shared pool.
 Check console overrides. Both quota pressure and backend load can return 429
-without retry headers. PacketCode retries 429 and transient 500, 502, 503 and
-504 responses with bounded exponential backoff and jitter before streaming.
-Surface 400, 401, 402, 403, 404 and 529 for diagnosis. Never replay a partial turn.
+without retry headers. Retry only unsent dial failures and explicit 429 or
+529 rejections without quota or billing exhaustion. Use cancellable jittered
+backoff and cap retry hints at the smaller of the configured maximum and
+eight seconds. The configured attempt limit, capped at three, includes
+compatibility resends. Native requests refuse redirects and use fresh HTTP/1
+connections without a replayable POST body. Treat a post-write disconnect,
+ambiguous timeout, generic 5xx or partial stream as unsafe to repeat.
+Cache affinity offers no protection against duplicate generation.
 
 The [December 2 launch report](https://subq.ai/introducing-subq-savant) puts
 first-token latency at 10.28 seconds for 1M tokens and 45 seconds for 4M.
@@ -133,8 +176,7 @@ Selecting a hosted model can send prompt text and tool results off machine.
 
 ## PacketBench handoff
 
-Reproduce the offline checks with `go test ./internal/provider/subq` and
-`go test -run SubQ ./internal/agent ./internal/app ./internal/jobs ./cmd/packetcode`.
+Reproduce the offline checks with the [focused commands](../testing.md#subq-savant-remediation).
 The optional `TestLiveSubQCatalog` requires both `SUBQ_LIVE=1` and
 `PACKETCODE_SUBQ_API_KEY`. It only requests the authenticated model list.
 It does not generate text or submit project files. It was left disabled here.
@@ -148,7 +190,9 @@ It does not generate text or submit project files. It was left disabled here.
    Use typed Serde request/response structures, `reqwest` streaming and an SSE
    decoder that handles split UTF-8, CRLF and fragmented records. Preserve
    optional fields. Use Tokio cancellation and a resettable idle timer.
-   Treat failures after the first frame as incomplete samples.
+   Disable automatic redirects and transparent POST retries. Follow the
+   bounded pre-stream policy above. Keep uncertain delivery distinct from a
+   confirmed rejection. Never automatically reissue an incomplete sample.
 3. Maintain a per-choice map keyed by tool index. Execute the complete
    batch under the harness policy, return results by ID and cap rounds.
    Record first byte, first reasoning event, first visible text, tool latency
@@ -158,8 +202,9 @@ It does not generate text or submit project files. It was left disabled here.
    a distinct cache key per trial and preserve it across that trial's turns.
    Record missing counters explicitly. Gate concurrency by estimated tokens
    as well as request count.
-5. Port the sanitized [SSE fixture](../../internal/provider/subq/testdata/savant.sse)
-   and [multi-turn cases](../../internal/agent/subq_test.go). Recheck malformed
+5. Port the sanitized [request and price vectors](../../internal/provider/subq/testdata/savant-v1.json),
+   [interleaved SSE](../../internal/provider/subq/testdata/savant-tools-v1.sse)
+   and [multi-turn cases](../../internal/agent/subq_remediation_test.go). Recheck malformed
    frames, 401/403, 429, cancellation, stalls, lost termination, cache isolation
    and occupancy near the limit. The 4M boundary test uses reported token counts,
    not a real four-million-token prompt.

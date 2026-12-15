@@ -230,7 +230,9 @@ data: [DONE]
 
 `)
 	})
-	events := collect(t, p, request())
+	req := request()
+	req.Tools = []provider.ToolDefinition{{Name: "first"}, {Name: "second"}}
+	events := collect(t, p, req)
 	ids, args := map[int]string{}, map[int]string{}
 	ends := 0
 	for _, e := range events {
@@ -263,7 +265,7 @@ func TestBrokenStreams(t *testing.T) {
 		{"error", `{"error":{"message":"` + testKey + `"}}`, "failed"},
 		{"bad usage", `{"choices":[],"usage":{"prompt_tokens":1,"prompt_tokens_details":{"cached_tokens":2}}}`, "invalid token"},
 		{"empty", "[DONE]", "without an answer"},
-		{"length", `{"choices":[{"delta":{"content":null},"finish_reason":"length"}],"usage":{"completion_tokens":12}}` + "\n\ndata: [DONE]", "length"},
+		{"length", `{"choices":[{"delta":{"content":null},"finish_reason":"length"}],"usage":{"prompt_tokens":40,"completion_tokens":12}}` + "\n\ndata: [DONE]", "length"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			p := mock(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -303,7 +305,7 @@ func TestHTTPFailuresAndRetries(t *testing.T) {
 			require.ErrorContains(t, err, fmt.Sprint(code))
 			assert.NotContains(t, err.Error(), testKey)
 			want := int32(1)
-			if code == 429 || code == 504 {
+			if code == 429 {
 				want = 2
 			}
 			assert.Equal(t, want, calls.Load())

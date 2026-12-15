@@ -56,10 +56,17 @@ switches and saves the selection. Use `/model` for the discovered catalog or
 `/model subq-savant-latest` for the moving alias. The default and offline
 fallback are `subq-savant-1.4`. Snap is a Decisions model and cannot run an
 agent. Use `/effort low`, `/effort high` or `/effort max`. Reset with
-`/effort default` to use high. Reasoning is always enabled.
+`/effort default` to use high. Reasoning is always enabled. A change applies
+to the next foreground request. Background jobs keep the provider, model
+and effort they had when queued, including on tool follow-ups.
 
 The four-million-token window includes input, reasoning and answer.
-Automatic compaction still honors the configured threshold. Long prompts can
+PacketCode estimates the next serialized request locally, including schemas
+and projected tool results. It leaves the output cap unset. The TUI can
+summarize older messages at the configured threshold (80% by default).
+The same fit check applies to summaries and every tool continuation. If
+the estimate exceeds the window, reduce the input or compact older history.
+Inspect completed tool results before repeating a task. Long prompts can
 take longer than 60 seconds to start. If the service is healthy but quiet,
 adjust `[behavior].provider_stall_timeout` in seconds. That setting applies
 to every provider. Use `packetcode doctor` to check local configuration
@@ -68,6 +75,11 @@ and credential origin. A cached model list does not prove API access.
 PacketCode sends the conversation and tool results to this hosted service
 and derives an opaque cache key per session. Costs use standard rates
 with discounted cached input. Promotions and account terms may differ.
+An interrupted request may still incur costs. When delivery or usage is
+uncertain, check provider activity before retrying. PacketCode flags
+unconfirmed requests in the session, CLI and job summary. A token budget
+blocks further generation with unresolved usage. Valid receipts count
+even when a summary reaches its length limit or a tool batch fails validation.
 Review [SubQ retention](https://docs.subq.ai/using-the-api/data-retention/)
 before sending sensitive data. See the [integration notes](research/subq-provider.md)
 for sources, limitations and offline test coverage.

@@ -103,10 +103,12 @@ type ToolCall struct {
 // true for the MVP; the field exists for future non-streaming use cases
 // (validation pings, summarization).
 type ChatRequest struct {
-	Model    string
-	Messages []Message
-	Tools    []ToolDefinition
-	Stream   bool
+	// MaxTokens is an explicit Savant output reservation. Zero leaves it unset.
+	MaxTokens int `json:"-"`
+	Model     string
+	Messages  []Message
+	Tools     []ToolDefinition
+	Stream    bool
 	// SessionID is local affinity information. Only a provider that supports
 	// prompt caching should derive a provider-specific key from it.
 	SessionID string `json:"-"`

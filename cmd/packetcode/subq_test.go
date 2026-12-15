@@ -2,9 +2,15 @@ package main
 
 import (
 	"fmt"
+	"github.com/packetcode/packetcode/internal/agent"
+	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/tools"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,6 +64,7 @@ func TestSubQConfigurationAndDoctor(t *testing.T) {
 			seenKey = true
 			assert.Equal(t, doctorOK, c.Status)
 			assert.Equal(t, "env:PACKETCODE_SUBQ_API_KEY", c.Detail)
+			assert.Contains(t, c.Message, "access unverified")
 		}
 		if c.ID == "config.default_provider" {
 			seenModel = true
@@ -121,4 +128,58 @@ func TestSubQCustomProviderPrecedence(t *testing.T) {
 		assert.NotEqual(t, "providers.subq.custom_fields", c.ID)
 	}
 	assert.Equal(t, 1, seen)
+}
+
+func TestSubQLegacyEndpointIsolation(t *testing.T) {
+	for _, kind := range []string{"openai_compatible", "openai-compatible"} {
+		cfg, _ := testRuntimeConfig(t)
+		for _, url := range []string{"", "::", "ftp://invalid", "http://"} {
+			cfg.Providers[subq.Slug] = config.ProviderConfig{Type: kind, BaseURL: url, APIKey: "fake-custom-key"}
+			require.NotContains(t, providerFactoriesFromConfig(cfg), subq.Slug)
+			report := doctorReport{}
+			addProviderChecks(&report, cfg)
+			require.Contains(t, fmt.Sprint(report), "base_url invalid")
+			require.NotContains(t, fmt.Sprint(report), "fake-custom-key")
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, `{"data":[{"id":"local"}]}`) }))
+		defer srv.Close()
+		cfg.Providers[subq.Slug] = config.ProviderConfig{Type: kind, BaseURL: srv.URL}
+		p := providerFactoriesFromConfig(cfg)[subq.Slug]("fake-custom-key")
+		_, native := p.(*subq.Provider)
+		require.False(t, native)
+		_, err := p.ListModels(t.Context())
+		require.NoError(t, err)
+	}
+}
+
+func TestSubQCLIUsage(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch n.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"reasoning":"private","content":"Checking","tool_calls":[{"index":0,"id":"d","function":{"name":"list_directory","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":40,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":10},"completion_tokens_details":{"reasoning_tokens":12}}}`)
+		case 2:
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"Final"},"finish_reason":"stop"}]}`)
+		default:
+			t.Error("unexpected extra request")
+			w.WriteHeader(400)
+			return
+		}
+		_, _ = io.WriteString(w, "\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	reg := provider.NewRegistry()
+	reg.Register(subq.NewWithBaseURL(srv.URL, "fake-cli-key"))
+	require.NoError(t, reg.SetActive(subq.Slug, subq.DefaultModel))
+	sm := session.NewManager(t.TempDir())
+	_, err := sm.New(subq.Slug, subq.DefaultModel)
+	require.NoError(t, err)
+	tr := tools.NewRegistry()
+	tr.Register(tools.NewListDirectoryTool(t.TempDir()))
+	a := agent.New(agent.Config{Registry: reg, Tools: tr, Session: sm, Approver: agent.AutoApprove()})
+	answer, u, err := collectRunEvents(t.Context(), a.Run(t.Context(), "inspect"))
+	require.NoError(t, err)
+	require.Equal(t, "Final", answer)
+	require.Equal(t, runUsage{InputTokens: 40, OutputTokens: 20, CacheReadInputTokens: 10, UnconfirmedRequests: 1}, u)
+	require.InDelta(t, 0.00001310, sm.Current().Cost.TotalUSD, 1e-12)
 }

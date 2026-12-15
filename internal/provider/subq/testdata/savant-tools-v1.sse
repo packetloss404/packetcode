@@ -1,0 +1,9 @@
+: synthetic, subq-savant-1.4
+
+data: {"choices":[{"index":0,"delta":{"reasoning":"synthetic reasoning","content":"Checking","tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"look","arguments":"{\"key\":"}},{"index":0,"function":{"name":"lo","arguments":"{"}}]}}]}
+
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"ok","arguments":"}"}},{"index":1,"id":"b","function":{"name":"up","arguments":"\"🌿\"}"}}]},"finish_reason":"tool_calls"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":40,"prompt_tokens_details":{"cached_tokens":10},"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":12}}}
+
+data: [DONE]

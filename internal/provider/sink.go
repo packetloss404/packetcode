@@ -139,6 +139,17 @@ func (s *StreamSink) filterCall(tc *ToolCallDelta, kind EventType) bool {
 	return true
 }
 
+// SafeToolCall checks the assembled values before a strict provider releases
+// any member of a batch. Never rewrite executable arguments to hide a key.
+func (s *StreamSink) SafeToolCall(call ToolCall) bool {
+	for _, v := range []string{call.ID, call.Name, call.Arguments} {
+		if s.filter.Replace(v, "") != v {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *StreamSink) refuseCall() bool {
 	s.send(StreamEvent{Type: EventError, Error: errors.New("refused unsafe or incomplete provider tool call")})
 	return false

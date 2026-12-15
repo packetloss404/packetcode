@@ -484,6 +484,9 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 		reported[slug] = true
 		status := doctorOK
 		message := slug + " credential configured"
+		if slug == subq.Slug {
+			message = "SubQ credential configured locally, access unverified"
+		}
 		fix := ""
 		if source == "missing" {
 			status = doctorWarn

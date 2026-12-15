@@ -13,6 +13,8 @@ const contextSampleLimit = 32
 // RequestContext carries the active window and optional local estimates.
 // Estimates never enter provider.Usage, the cost tracker or job budgets.
 type RequestContext struct {
+	Measured        bool // Inclusive totals present, including a real zero.
+	Unconfirmed     bool // Dispatched without a trustworthy final receipt.
 	Window          int
 	EstimatedInput  int
 	EstimatedOutput int
@@ -44,6 +46,9 @@ func (m *Manager) RecordEstimatedContext(request RequestContext) error {
 }
 
 func (s *Session) recordContext(usage provider.Usage, request RequestContext) {
+	if request.Unconfirmed {
+		s.TokenUsage.UnconfirmedRequests++
+	}
 	sample := ContextSample{
 		InputTokens:   usage.InputTokens,
 		OutputTokens:  usage.OutputTokens,
@@ -52,15 +57,15 @@ func (s *Session) recordContext(usage provider.Usage, request RequestContext) {
 		CacheCreation: usage.CacheCreationInputTokens,
 		Reasoning:     usage.ReasoningTokens,
 	}
-	if sample.InputTokens == 0 && request.EstimatedInput > 0 {
+	if !request.Measured && sample.InputTokens == 0 && request.EstimatedInput > 0 {
 		sample.InputTokens = request.EstimatedInput
 		sample.InputEstimated = true
 	}
-	if sample.InputTokens <= 0 {
+	if !request.Measured && sample.InputTokens <= 0 {
 		// An output-only report without request data cannot replace the gauge.
 		return
 	}
-	if sample.OutputTokens == 0 && request.EstimatedOutput > 0 {
+	if !request.Measured && sample.OutputTokens == 0 && request.EstimatedOutput > 0 {
 		sample.OutputTokens = request.EstimatedOutput
 		sample.OutputEstimated = true
 	}

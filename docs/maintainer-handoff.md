@@ -1,6 +1,6 @@
 # Packetcode Maintainer Handoff
 
-Updated: 2026-12-14
+Updated: 2026-12-15
 
 ## December 2026 state
 
@@ -18,6 +18,13 @@ files matched the local release, including the six archives covered by the
 signed checksums. The [gallery captures](images/README.md) use the published
 Linux x86-64 executable. Run all three native checks again on the next
 release commit.
+
+**Unreleased SubQ changes.** The [December 15 checks](testing.md#subq-savant-remediation)
+cover whole-batch validation, ambiguous delivery, per-request receipts,
+effort isolation, compatibility negotiation and shared-window admission.
+Use the [offline contract](research/subq-provider.md) when changing the
+adapter. Keep the custom gateway path independent. Live entitlement, usage
+delivery, costs, caching, quota and effective context capacity remain unverified.
 
 [v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)
 is the first locally signed release. Commit `8bd0223` passed native checks
