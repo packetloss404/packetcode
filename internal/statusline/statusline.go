@@ -141,6 +141,7 @@ func (c ContextInfo) MarshalJSON() ([]byte, error) {
 
 type CostInfo struct {
 	TotalCostUSD float64 `json:"total_cost_usd"`
+	HasPricing   bool    `json:"has_pricing,omitempty"`
 }
 
 type JobsInfo struct {

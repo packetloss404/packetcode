@@ -7,14 +7,12 @@ import (
 	"strings"
 
 	"github.com/mattn/go-runewidth"
-
-	"github.com/packetcode/packetcode/internal/cost"
 )
 
 // RenderDefault produces packetcode's built-in statusline line, rendered
 // natively (no external command, no jq). It is shown by default when the user
 // has not configured a [statusline].command, giving the Claude Code-style
-// look — [provider·model] <ctx> pct% (used/max) | 📂 dir | 🌿 branch | 💲cost |
+// look — [provider·model] <ctx> pct% (used/max) | 📂 dir | 🌿 branch |
 // ◷ op — out of the box. The format mirrors docs/statusline/statusline.sh so a
 // user can swap in that script (or their own) without a jarring visual change.
 //
@@ -27,7 +25,7 @@ func RenderDefault(s Snapshot) string {
 
 // RenderDefaultWidth renders the native statusline into a single bounded row.
 // Critical live state (foreground operation and background agents) is kept
-// ahead of project/branch/cost details, and the provider label becomes more
+// ahead of project/branch details, and the provider label becomes more
 // compact before anything is allowed to wrap. This keeps the prompt anchored
 // on narrow terminals instead of making the footer jump between one and two
 // rows as work starts.
@@ -129,12 +127,6 @@ func defaultSegments(s Snapshot) ([]defaultSegment, []string) {
 	}
 	if effort := strings.TrimSpace(s.Model.ReasoningEffort); effort != "" {
 		segs = append(segs, defaultSegment{text: "● " + effort + " · /effort", priority: 70})
-	}
-
-	// Session cost — hidden at ~$0 (e.g. a Codex/ChatGPT subscription bills a
-	// flat rate, and local Ollama is free).
-	if s.Cost.TotalCostUSD > 0.0005 {
-		segs = append(segs, defaultSegment{text: "💲" + strings.TrimPrefix(cost.FormatUSD(s.Cost.TotalCostUSD), "$"), priority: 20})
 	}
 
 	if s.Jobs.Active > 0 {

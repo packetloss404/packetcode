@@ -307,9 +307,8 @@ func (m *Manager) AddMessage(msg provider.Message) error {
 	return m.Save()
 }
 
-// UpdateUsage adds a usage delta from a stream completion to the current
-// session and recomputes the running USD cost using the supplied per-1M
-// rates. Auto-saves.
+// UpdateUsage adds a stream completion's token counts and estimated cost
+// to the current session. Auto-saves.
 func (m *Manager) UpdateUsage(usage provider.Usage, inputPer1M, outputPer1M float64) error {
 	return m.UpdateRequestUsage(usage, inputPer1M, outputPer1M, RequestContext{})
 }
@@ -330,16 +329,11 @@ func (m *Manager) UpdateRequestUsage(usage provider.Usage, inputPer1M, outputPer
 	m.current.TokenUsage.TotalCacheCreation += usage.CacheCreationInputTokens
 	m.current.TokenUsage.TotalCacheRead += usage.CacheReadInputTokens
 	m.current.recordContext(usage, request)
-	// Cached input is billed at a fraction of fresh input, and this line used
-	// to ignore that: it multiplied TotalInput -- which the comment above says
-	// is cache-inclusive -- by the full rate, so a session running at 93% cache
-	// hits reported roughly six times its real cost. The counts were already
-	// being recorded correctly; only this arithmetic was wrong.
-	m.current.Cost.TotalUSD = provider.EstimateCost(
-		m.current.TokenUsage.TotalInput,
-		m.current.TokenUsage.TotalOutput,
-		m.current.TokenUsage.TotalCacheRead,
-		m.current.TokenUsage.TotalCacheCreation,
+	// Price each request once. A model or provider switch can change both
+	// the token rates and the cache multipliers for subsequent requests.
+	m.current.Cost.TotalUSD += provider.EstimateCost(
+		usage.InputTokens, usage.OutputTokens,
+		usage.CacheReadInputTokens, usage.CacheCreationInputTokens,
 		inputPer1M, outputPer1M,
 		m.cacheReadMultiplier(), m.cacheWriteMultiplier(),
 	)

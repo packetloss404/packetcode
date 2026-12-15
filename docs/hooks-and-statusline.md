@@ -6,14 +6,14 @@ Hooks and the custom statusline run shell commands that you configure. On Window
 
 ```toml
 [statusline]
-command = "jq -r '\"\\(.provider.display_name) / \\(.model.id) / \\(.context_window.used_percentage)% / $\\(.cost.total_cost_usd)\"'"
+command = "jq -r '\"\\(.provider.display_name) / \\(.model.id) / \\(.context_window.used_percentage)%\"'"
 enabled = true
 timeout_sec = 2
 ```
 
 `enabled` is optional and defaults to true when `command` is set. If the command fails, times out, or prints nothing, packetcode falls back to the built-in status bar.
 
-**A statusline is on by default.** With no `[statusline].command` configured, packetcode renders its own Claude Code-style line natively (no `jq`, no subprocess) — `[provider·model] 🟢 12% (12K/272K) | 📂 project | 🌿 branch | 💲cost | ◷ op` — updated live every second. Configure `command` only to override it with your own script.
+The built-in line looks like `[provider·model] 🟢 12% (12K/272K) | 📂 project | 🌿 branch | ◷ thinking 5s`. Configure `command` only to override it with your own script. Use `/cost` for the combined tally across chats and background jobs.
 
 Statusline stdin:
 
@@ -26,7 +26,7 @@ Statusline stdin:
   "provider": { "slug": "openai", "display_name": "OpenAI" },
   "model": { "id": "gpt-5.6-sol" },
   "context_window": { "used": 33000, "max": 272000, "used_percentage": 12 },
-  "cost": { "total_cost_usd": 0.42 },
+  "cost": { "total_cost_usd": 0.42, "has_pricing": true },
   "jobs": { "active": 1 },
   "operation": { "active": true, "label": "thinking", "elapsed_seconds": 12, "queued_inputs": 1 },
   "duration_seconds": 360,
@@ -36,7 +36,7 @@ Statusline stdin:
 
 Use `/statusline` to show the active output and `/statusline refresh` to force a rerender.
 
-`context_window.used` is current model-request occupancy, not cumulative input tokens. It can drop after `/compact`. `cost.total_cost_usd` and persisted usage remain cumulative. The native and custom statuslines consume the same occupancy field so their gauges agree.
+`context_window.used` measures current model-request occupancy and can drop after `/compact`. `cost.total_cost_usd` accumulates usage for the current session, including compaction. `cost.has_pricing` is present when the active model has a positive input or output rate.
 
 ### Claude Code compatibility
 
