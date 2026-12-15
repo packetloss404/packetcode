@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/packetcode/packetcode/internal/config"
@@ -96,8 +97,18 @@ func providerItems(regs []provider.Provider, cfg *config.Config, activeSlug stri
 // model gets a bullet marker; everyone else gets empty. The ID gets its own
 // line, with context, tool support, and pricing shown underneath.
 func modelItems(ms []provider.Model, activeID string, prov provider.Provider) []picker.Item {
+	ms = rankedModels(ms)
 	out := make([]picker.Item, 0, len(ms))
 	for _, m := range ms {
+		if m.Catalog.Kind != "" {
+			item := sugarModelItem(m)
+			item.Color = prov.BrandColor()
+			if m.ID == activeID {
+				item.Marker = "●"
+			}
+			out = append(out, item)
+			continue
+		}
 		tools := "no tools"
 		if m.SupportsTools {
 			tools = "tools"
@@ -126,6 +137,99 @@ func modelItems(ms []provider.Model, activeID string, prov provider.Provider) []
 		})
 	}
 	return out
+}
+
+func rankedModels(ms []provider.Model) []provider.Model {
+	if len(ms) == 0 || ms[0].Catalog.Kind == "" {
+		return ms
+	}
+	// Rank is only for display. Never change defaults or the registry snapshot.
+	out := append([]provider.Model(nil), ms...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Catalog.Rank < out[j].Catalog.Rank })
+	return out
+}
+
+func sugarSections() []picker.Section {
+	section := func(label string, matches func(provider.CatalogInfo) bool) picker.Section {
+		return picker.Section{Label: label, Include: func(it picker.Item) bool {
+			m, ok := it.Extra.(provider.Model)
+			return ok && matches(m.Catalog)
+		}}
+	}
+	return []picker.Section{
+		{Label: "All models"},
+		section("Featured", func(c provider.CatalogInfo) bool { return c.Featured && c.Kind != "conduit" }),
+		section("Conduit Auto", func(c provider.CatalogInfo) bool { return c.Kind == "conduit" }),
+		section("Preview", func(c provider.CatalogInfo) bool { return c.Preview && c.Kind != "conduit" }),
+	}
+}
+
+func sugarModelItem(m provider.Model) picker.Item {
+	c := m.Catalog
+	item := picker.Item{ID: m.ID, Label: m.ID, Extra: m}
+	if m.DisplayName != "" && m.DisplayName != m.ID {
+		item.Label += " · " + m.DisplayName
+	}
+	switch {
+	case c.Kind == "conduit":
+		item.Status = "Conduit Auto"
+	case c.Preview:
+		item.Status = "Preview"
+	case c.Featured:
+		item.Status = "Featured"
+	}
+	// Sugar accounts for the request remotely. A zero local cost says
+	// nothing about consumption of the member's plan or metered credits.
+	billing := "Billed by Sugar"
+	switch c.Billing {
+	case "allowance":
+		billing = "Plan allowance"
+	case "allowance_first":
+		billing = "Plan first, may meter"
+	case "metered":
+		billing = "Metered"
+	case "local":
+		billing = "Self-hosted"
+	case "unpriced":
+		billing = "Price unknown"
+	case "varies":
+		billing = "Cost varies"
+	}
+	item.CompactStatus = billing
+	window := fmtContext(m.ContextWindow) + " context"
+	if !c.ContextReported {
+		window += " (estimate)"
+	}
+	parts := []string{billing, window}
+	if c.ToolsReported {
+		if m.SupportsTools {
+			parts = append(parts, "tools")
+		} else {
+			parts = append(parts, "functions unavailable")
+		}
+	}
+	if c.Reasoning {
+		parts = append(parts, "reasoning")
+	}
+	if c.Vision {
+		parts = append(parts, "vision")
+	}
+	if c.JSON {
+		parts = append(parts, "JSON")
+	}
+	item.Detail = strings.Join(parts, " · ")
+	var info []string
+	if c.SupportsZDR {
+		info = append(info, "ZDR available")
+	}
+	if c.MaxOutputTokens > 0 {
+		info = append(info, fmt.Sprintf("Output cap %d", c.MaxOutputTokens))
+	}
+	if c.UseCase != "" {
+		info = append(info, c.UseCase)
+	}
+	item.Summary = strings.Join(info, " · ")
+	return item
 }
 
 // fmtContext renders a context-window size compactly: "128k", "1M", or

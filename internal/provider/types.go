@@ -32,6 +32,25 @@ type Model struct {
 	SupportsTools bool
 	InputPer1M    float64 // USD per 1M input tokens; 0 for free/local
 	OutputPer1M   float64
+	Catalog       CatalogInfo // optional service metadata, separate from local cost
+}
+
+// CatalogInfo is a value so a registry snapshot cannot be changed through
+// another caller's copy. Empty fields indicate absent or unknown metadata.
+type CatalogInfo struct {
+	Kind            string
+	Rank            int
+	ContextReported bool
+	ToolsReported   bool
+	Featured        bool
+	Preview         bool
+	UseCase         string
+	Billing         string
+	SupportsZDR     bool
+	MaxOutputTokens int
+	Reasoning       bool
+	Vision          bool
+	JSON            bool
 }
 
 // ReasoningEffort describes one provider-advertised reasoning level.

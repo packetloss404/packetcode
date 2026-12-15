@@ -1,16 +1,17 @@
 // Package sugar implements the built-in Sugar provider. Sugar exposes a
-// private OpenAI-compatible API whose live model catalog includes Conduit, the
-// task-aware router, plus every directly selectable model in the current
-// stable.
+// private OpenAI-compatible API with a member-scoped catalog of named
+// models and an optional task-aware router.
 package sugar
 
 import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -35,10 +36,15 @@ var HostedService = "https://usesugar.dev"
 var brandColor = lipgloss.Color("#A8D34F")
 
 type Provider struct {
-	client          *openaicompat.Client
-	taskBridgeError error
-	runtimeMu       sync.RWMutex
-	runtime         RuntimeHooks
+	client         *openaicompat.Client
+	endpointError  error
+	runtimeMu      sync.RWMutex
+	runtime        RuntimeHooks
+	catalogMu      sync.RWMutex
+	catalogRequest uint64
+	catalog        map[string]provider.Model
+	catalogLoading chan struct{}
+	catalogRetry   time.Time
 }
 
 func New(apiKey string) *Provider {
@@ -51,8 +57,13 @@ func NewWithBaseURL(baseURL, apiKey string) *Provider {
 		baseURL = taskRoot
 	}
 	client := openaicompat.NewClient(NormalizeBaseURL(baseURL), apiKey)
+	if taskErr == nil {
+		taskErr = ValidateBaseURL(client.BaseURL)
+	}
+	// Never forward a member key or prompt to a redirect target.
+	client.HTTPClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	client.ExtraChatFields = sugarChatFields
-	return &Provider{client: client, runtime: DisabledRuntimeHooks{}, taskBridgeError: taskErr}
+	return &Provider{client: client, runtime: DisabledRuntimeHooks{}, endpointError: taskErr}
 }
 
 type sugarCacheWire struct {
@@ -162,27 +173,9 @@ func (p *Provider) Name() string               { return DisplayName }
 func (p *Provider) Slug() string               { return Slug }
 func (p *Provider) BrandColor() lipgloss.Color { return brandColor }
 
-func (p *Provider) ValidateKey(ctx context.Context, apiKey string) error {
-	return p.client.ValidateKey(ctx, apiKey)
-}
-
-func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
-	if p.taskBridgeError != nil {
-		return nil, p.taskBridgeError
-	}
-	models, err := p.client.ListModels(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range models {
-		models[i] = enrich(models[i])
-	}
-	return prioritizeConduit(models), nil
-}
-
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
-	if p.taskBridgeError != nil {
-		return nil, p.taskBridgeError
+	if p.endpointError != nil {
+		return nil, p.endpointError
 	}
 	return p.client.ChatCompletion(ctx, req)
 }
@@ -212,7 +205,18 @@ func (p *Provider) SetRuntimeHooks(hooks RuntimeHooks) {
 func (p *Provider) Pricing(string) (float64, float64) { return 0, 0 }
 
 func (p *Provider) ContextWindow(modelID string) int {
+	p.catalogMu.RLock()
+	defer p.catalogMu.RUnlock()
+	if model, ok := p.catalog[modelID]; ok {
+		return model.ContextWindow
+	}
+	return fallbackWindow(modelID)
+}
+
+func fallbackWindow(modelID string) int {
 	switch modelID {
+	case "sugar/subq/subq-savant-1.4":
+		return 4_000_000
 	case "sugar/kimi":
 		return 262_144
 	case "sugar/conduit", "sugar/glm", "sugar/deepseek", "sugar/minimax":
@@ -222,7 +226,12 @@ func (p *Provider) ContextWindow(modelID string) int {
 	}
 }
 
-func (p *Provider) SupportsTools(string) bool { return true }
+func (p *Provider) SupportsTools(modelID string) bool {
+	p.catalogMu.RLock()
+	defer p.catalogMu.RUnlock()
+	model, known := p.catalog[modelID]
+	return !known || model.SupportsTools
+}
 
 func enrich(model provider.Model) provider.Model {
 	switch model.ID {
@@ -237,7 +246,7 @@ func enrich(model provider.Model) provider.Model {
 	case "sugar/minimax":
 		model.DisplayName = "MiniMax"
 	}
-	model.ContextWindow = (&Provider{}).ContextWindow(model.ID)
+	model.ContextWindow = fallbackWindow(model.ID)
 	model.SupportsTools = true
 	model.InputPer1M = 0
 	model.OutputPer1M = 0

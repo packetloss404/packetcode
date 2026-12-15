@@ -78,6 +78,33 @@ func TestSugarLoginDiscoversLiveModelsAndPersistsProvider(t *testing.T) {
 	assert.Equal(t, "sugar/conduit", cfg.Default.Model)
 	assert.Equal(t, "sgr_live", cfg.Providers["sugar"].APIKey)
 	assert.Equal(t, server.URL+"/api/v1", cfg.Providers["sugar"].BaseURL)
+
+	pc := cfg.Providers["sugar"]
+	pc.DefaultModel = "sugar/glm"
+	cfg.Providers["sugar"] = pc
+	cfg.Default.Model = pc.DefaultModel
+	require.NoError(t, cfg.Save())
+	require.Zero(t, runSugarLogin([]string{"--server", server.URL, "--name", "Ian", "--no-browser"}, strings.NewReader(""), &stdout, &stderr, server.Client()))
+	saved, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "sugar/glm", saved.Default.Model)
+
+	pc.BaseURL = server.URL + "/different/api/v1"
+	saved.Providers["sugar"] = pc
+	require.NoError(t, saved.Save())
+	require.Zero(t, runSugarLogin([]string{"--server", server.URL, "--name", "Ian", "--no-browser"}, strings.NewReader(""), &stdout, &stderr, server.Client()))
+	switched, err := config.Load()
+	require.NoError(t, err)
+	require.Equal(t, "sugar/conduit", switched.Default.Model)
+	require.Equal(t, "sugar/conduit", switched.Providers["sugar"].DefaultModel)
+}
+
+func TestSugarPinDeploymentScope(t *testing.T) {
+	require.True(t, sameSugarDeployment("https://SUGAR.example:443/tenant/", "https://sugar.example/tenant/api/v1"))
+	require.True(t, sameSugarDeployment("http://localhost:3211/api/v1/", "http://localhost:3211/v1"))
+	for _, old := range []string{"", "https://other.example", "https://sugar.example:8443", "https://sugar.example/tenant", "http://sugar.example", "https://user@sugar.example"} {
+		require.False(t, sameSugarDeployment(old, "https://sugar.example/api/v1"))
+	}
 }
 
 func TestSugarLoginRejectsCrossOriginVerificationURL(t *testing.T) {

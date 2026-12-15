@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/sugar"
 	"github.com/packetcode/packetcode/internal/ui/components/picker"
 )
 
@@ -111,6 +112,11 @@ func (a *App) openModelPicker() tea.Cmd {
 	a.picker = picker.New("model", "Select model")
 	a.picker.SetSubtitle(prov.Name() + " · Choose a model for this provider.")
 	a.picker.SetHelp("Ctrl+R refresh")
+	// A user-defined OpenAI-compatible provider may also use the slug "sugar".
+	if _, builtIn := prov.(*sugar.Provider); builtIn {
+		a.picker.SetSubtitle("Sugar · Tab to change section")
+		a.picker.SetSections(sugarSections()...)
+	}
 	a.picker.SetRefreshInterval(time.Minute)
 	a.picker.SetActive(active)
 	a.picker.Resize(a.width, a.height)

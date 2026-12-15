@@ -16,6 +16,7 @@ not instructions to reapply old patches.
 | Transcript search, scrolling and refresh | `internal/ui/components/jobs` | `search_test.go`, `refresh_test.go`, `BenchmarkRefreshJobStatus` |
 | SSH cancellation | `internal/computers/ssh_backend.go` | `ssh_cancel_test.go` and `ssh_transport_test.go` cover [late replies and shared connections](testing.md#ssh-cancellation-and-late-replies) |
 | Provider HTTP diagnostics | `internal/provider/errors.go` | `errors_test.go`, `openaicompat/diagnostics_test.go` |
+| Sugar catalog and selection | `internal/provider/sugar/catalog.go`, `internal/agent/agent.go`, `internal/app/picker_items.go`, `internal/ui/components/picker` | `catalog_test.go`, `sugar_catalog_test.go`, `sugar_picker_test.go`, `sugar_login_test.go` |
 | Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/app_approval.go`, `approval_remember.go` | `clarity_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |
 | Temporary skill authority | `internal/app/skillgrant.go` | `skillgrant_lifecycle_test.go` |
 | Background recovery and persistence | `internal/jobs/manager.go`, `resubmit.go`, `internal/app/app_jobs.go`, `job_recovery.go` | `resubmit_recovery_test.go`, `persistence_failure_test.go`, `recovery_guidance_test.go` |

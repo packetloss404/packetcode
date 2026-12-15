@@ -70,6 +70,10 @@ below retain implementation evidence, decisions and scope limits.
   fallback (~150 KB) so the single-binary property holds and startup never
   blocks on the network; precedence is user config > live catalog > snapshot >
   today's hand tables.
+- Sugar now uses the authenticated chat catalog for sections, billing, capabilities
+  and context. Verify the transport byte limit separately before testing large
+  prompts. Extend the offline fixture when Sugar publishes additional model kinds
+  or per-request limits. Keep non-chat IDs out of the agent picker.
 - Add opt-in live-provider contract tests that never run in ordinary CI.
   **Decided 2026-08-14: own the recorder** (~300-LOC `http.RoundTripper` plus
   JSON cassettes) rather than importing `charm.land/x/vcr` or `dnaeon/go-vcr` —
