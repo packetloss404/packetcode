@@ -5,6 +5,13 @@ modern VT/ANSI terminal with normal scrollback. It deliberately does not enable
 mouse tracking or the alternate screen, so native selection, wheel scrolling,
 and tmux copy mode remain terminal-owned.
 
+## Chat colors
+
+Run `packetcode` in PowerShell or cmd for color by default. Interactive Windows
+consoles use their native color depth even if the shell inherits `NO_COLOR`,
+`CLICOLOR=0`, or `CI=1`. Use `packetcode --color=never` for a plain chat session.
+Other platforms and redirected output keep their usual color detection.
+
 ## Geometry
 
 - `80x24` or larger is recommended.

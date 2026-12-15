@@ -105,6 +105,7 @@ func TestCLIEndToEnd(t *testing.T) {
 
 	t.Run("invalid_arguments_do_not_start_work", func(t *testing.T) {
 		for _, args := range [][]string{
+			{"--color=invalid"},
 			{"--permission-mode", "read-only", "run", "should not execute"},
 			{"run"}, {"run", "--unknown"}, {"doctor", "unexpected"},
 			{"skills", "list", "unexpected"}, {"skills", "path", "unexpected"},

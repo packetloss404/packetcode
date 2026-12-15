@@ -114,6 +114,7 @@ type cliFlags struct {
 	trust          *bool
 	permissionMode *string
 	computer       *string
+	color          *string
 	tuiFixture     *string
 }
 
@@ -131,6 +132,7 @@ func registerFlags(fs *flag.FlagSet) *cliFlags {
 		trust:          fs.Bool("trust", false, "auto-approve all tool actions for this session"),
 		permissionMode: fs.String("permission-mode", "", "override permission profile for this session (ask, accept-edits, auto, read-only, bypass)"),
 		computer:       fs.String("computer", "", "use a registered SSH computer as the active workspace"),
+		color:          fs.String("color", "auto", "interactive chat colors (auto, always, never)"),
 		tuiFixture:     fs.String("tui-fixture", "", "render a deterministic TUI lifecycle fixture (development/testing)"),
 	}
 }

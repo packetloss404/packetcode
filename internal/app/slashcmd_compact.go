@@ -57,6 +57,7 @@ func (a *App) handleCompactCommand(args []string) (tea.Model, tea.Cmd) {
 	a.setOperation("compacting")
 
 	inputRate, outputRate := prov.Pricing(modelID)
+	a.deps.Sessions.SetCacheMultipliers(provider.CacheMultipliersFor(prov, modelID))
 	cmd := runCompact(ctx, a.contextMgr, prov, modelID, cur.ID, before, beforeTok, keep, inputRate, outputRate)
 	return a, tea.Batch(a.spinner.Start("Compacting…"), cmd)
 }

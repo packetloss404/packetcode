@@ -2,7 +2,7 @@
 # packetcode status line — molded from the Claude Code statusline in
 # claude-code-tools/claudetools-bash/statusline/statusline.sh.
 #
-# Shows: [Provider·Model] Context% (tokens) | Dir | Git Branch | Cost | Op
+# Shows: [Provider·Model] Context% (tokens) | Dir | Git Branch | Op
 #
 # Wire it up in ~/.packetcode/config.toml:
 #   [statusline]
@@ -13,7 +13,7 @@
 # packetcode also emits a Claude Code-compatible superset, so your existing
 # ~/.claude/statusline/statusline.sh works verbatim — point `command` at it if
 # you prefer that exact look. This molded copy adds packetcode-native segments
-# (provider, cost, live operation) that Claude Code's snapshot does not carry.
+# (provider, live operation) that Claude Code's snapshot does not carry.
 #
 # Keep this file LF-encoded; CRLF breaks bash on Unix.
 
@@ -70,13 +70,6 @@ else
     MODEL_LABEL="$MODEL"
 fi
 
-# Session cost — hidden at $0 (e.g. Codex subscription bills a flat rate).
-COST=$(echo "$input" | jq -r '.cost.total_cost_usd // 0')
-COST_DISPLAY=""
-if awk "BEGIN{exit !($COST > 0.0005)}"; then
-    COST_DISPLAY=$(printf "💲%.2f" "$COST")
-fi
-
 # Live operation indicator (thinking / running a tool), with elapsed seconds.
 OP_ACTIVE=$(echo "$input" | jq -r '.operation.active // false')
 OP_DISPLAY=""
@@ -90,6 +83,5 @@ fi
 
 # Assemble; optional segments appear only when populated.
 LINE="[$MODEL_LABEL] $CONTEXT_ICON ${PERCENT}% ($TOKEN_DISPLAY) | 📂 $DIR_NAME | $GIT_DISPLAY"
-[ -n "$COST_DISPLAY" ] && LINE="$LINE | $COST_DISPLAY"
 [ -n "$OP_DISPLAY" ] && LINE="$LINE | $OP_DISPLAY"
 echo "$LINE"

@@ -170,7 +170,6 @@ func TestRenderDefault_Format(t *testing.T) {
 		Provider:      ProviderInfo{Slug: "codex", DisplayName: "Codex (ChatGPT)"},
 		Model:         ModelInfo{ID: "gpt-5.6-sol"},
 		ContextWindow: ContextInfo{Used: 42000, Max: 272000, UsedPercentage: 15},
-		Cost:          CostInfo{TotalCostUSD: 0}, // subscription → hidden
 		Operation:     OperationInfo{Active: true, Label: "thinking", ElapsedSeconds: 5, QueuedInputs: 1},
 	})
 	want := "[Codex (ChatGPT)·gpt-5.6-sol] 🟢 15% (42K/272K) | 📂 packetcode | 🌿 main | ◷ thinking 5s (+1 queued)"
@@ -178,17 +177,37 @@ func TestRenderDefault_Format(t *testing.T) {
 		t.Fatalf("RenderDefault mismatch:\n got: %q\nwant: %q", line, want)
 	}
 
-	// Cost shows when > 0; idle hides the operation segment; red at high ctx.
+	// A paid chat still omits cost, and high context occupancy shows red.
 	line2 := RenderDefault(Snapshot{
 		WorkingDir:    "/tmp/app",
 		Provider:      ProviderInfo{DisplayName: "OpenAI"},
 		Model:         ModelInfo{ID: "gpt-5.5"},
 		ContextWindow: ContextInfo{Used: 230000, Max: 272000, UsedPercentage: 85},
-		Cost:          CostInfo{TotalCostUSD: 1.2345},
+		Cost:          CostInfo{TotalCostUSD: 1.2345, HasPricing: true},
 	})
-	want2 := "[OpenAI·gpt-5.5] 🔴 85% (230K/272K) | 📂 app | 🌿 - | 💲1.23"
+	want2 := "[OpenAI·gpt-5.5] 🔴 85% (230K/272K) | 📂 app | 🌿 -"
 	if line2 != want2 {
 		t.Fatalf("RenderDefault mismatch:\n got: %q\nwant: %q", line2, want2)
+	}
+}
+
+func TestRenderDefaultWidthIgnoresChatCost(t *testing.T) {
+	snap := Snapshot{
+		Project:       "packetcode",
+		GitBranch:     "feature/long-branch-name",
+		Provider:      ProviderInfo{DisplayName: "OpenAI"},
+		Model:         ModelInfo{ID: "gpt-5.6-sol", ReasoningEffort: "high"},
+		ContextWindow: ContextInfo{Used: 42000, Max: 272000, UsedPercentage: 15},
+		Operation:     OperationInfo{Active: true, Label: "thinking", ElapsedSeconds: 5},
+		Jobs:          JobsInfo{Active: 2},
+	}
+	for _, width := range []int{46, 68, 100, 180} {
+		want := RenderDefaultWidth(snap, width)
+		for _, amount := range []float64{0, 0.0003, 1.23} {
+			paid := snap
+			paid.Cost = CostInfo{HasPricing: true, TotalCostUSD: amount}
+			assert.Equal(t, want, RenderDefaultWidth(paid, width))
+		}
 	}
 }
 

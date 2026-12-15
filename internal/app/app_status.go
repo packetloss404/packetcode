@@ -96,9 +96,13 @@ func (a *App) statusLineSnapshot() statusline.Snapshot {
 	project := filepath.Base(root)
 	branch := a.gitBranch
 	var sessionID string
+	var chatCost statusline.CostInfo
 	var used, cacheCreation, cacheRead int
 	if cur := a.deps.Sessions.Current(); cur != nil {
 		sessionID = cur.ID
+		// Keep the estimate paired with this transcript across /resume.
+		// The shared /cost tally also contains other chats and background jobs.
+		chatCost.TotalCostUSD = cur.Cost.TotalUSD
 		// Current context occupancy (see refreshTopBar) — matches the top
 		// bar so the two gauges never disagree.
 		used = cur.TokenUsage.ContextTokens
@@ -114,6 +118,8 @@ func (a *App) statusLineSnapshot() statusline.Snapshot {
 		provName = prov.Name()
 		modelID = activeModel
 		max = prov.ContextWindow(activeModel)
+		inputRate, outputRate := prov.Pricing(activeModel)
+		chatCost.HasPricing = inputRate > 0 || outputRate > 0
 		if controller, ok := prov.(provider.ReasoningEffortController); ok {
 			reasoningEffort = controller.ReasoningEffort(activeModel)
 		}
@@ -124,10 +130,6 @@ func (a *App) statusLineSnapshot() statusline.Snapshot {
 		if pct > 100 {
 			pct = 100
 		}
-	}
-	totalCost := 0.0
-	if a.deps.CostTracker != nil {
-		totalCost = a.deps.CostTracker.TotalCost()
 	}
 	activeJobs := 0
 	if a.jobs != nil {
@@ -151,7 +153,7 @@ func (a *App) statusLineSnapshot() statusline.Snapshot {
 			CacheCreation:  cacheCreation,
 			CacheRead:      cacheRead,
 		},
-		Cost: statusline.CostInfo{TotalCostUSD: totalCost},
+		Cost: chatCost,
 		Jobs: statusline.JobsInfo{Active: activeJobs},
 		Operation: statusline.OperationInfo{
 			Active:         a.streaming,

@@ -57,6 +57,7 @@ func TestUsage_MentionsTheThingsAUserNeedsToStart(t *testing.T) {
 		// looked complete.
 		"-provider",
 		"-permission-mode",
+		"-color",
 		// Subcommands have their own flags and help must say where to find them.
 		"--help",
 	} {

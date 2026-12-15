@@ -93,6 +93,13 @@ func main() {
 		fmt.Printf("packetcode %s (%s)\n", version, commit)
 		return
 	}
+	if code, ok := dispatchSubcommand(flag.Args(), os.Stdout, os.Stderr); ok {
+		os.Exit(code)
+	}
+	if err := configureTUIColor(*f.color, isWindowsConsole(os.Stdout)); err != nil {
+		fmt.Fprintf(os.Stderr, "packetcode: %s\n", err)
+		os.Exit(2)
+	}
 	if *tuiFixtureFlag != "" {
 		if err := runTUIFixture(*tuiFixtureFlag); err != nil {
 			fmt.Fprintf(os.Stderr, "packetcode: %s\n", err)
@@ -100,10 +107,6 @@ func main() {
 		}
 		return
 	}
-	if code, ok := dispatchSubcommand(flag.Args(), os.Stdout, os.Stderr); ok {
-		os.Exit(code)
-	}
-
 	if err := run(*providerFlag, *modelFlag, *resumeFlag, *trustFlag, *permissionFlag, *computerFlag); err != nil {
 		fmt.Fprintf(os.Stderr, "packetcode: %s\n", err)
 		os.Exit(1)

@@ -47,12 +47,11 @@ func TestServerUsageReaderReadsPersistedSession(t *testing.T) {
 	reader := &packetUsageReader{dir: dir}
 	usage, err := reader.ReadUsage(created.ID)
 	require.NoError(t, err)
-	assert.Equal(t, acp.SessionUsage{
-		ContextTokens: 1800, // last request's prompt + completion
-		TotalInput:    2500,
-		TotalOutput:   500,
-		CostUSD:       2500*3.0/1_000_000 + 500*15.0/1_000_000,
-	}, usage)
+	assert.Equal(t, 1800, usage.ContextTokens) // last request's prompt + completion
+	assert.Equal(t, 2500, usage.TotalInput)
+	assert.Equal(t, 500, usage.TotalOutput)
+	// Adding per-request estimates can differ by a rounding bit from pricing the total.
+	assert.InDelta(t, 2500*3.0/1_000_000+500*15.0/1_000_000, usage.CostUSD, 1e-12)
 
 	_, err = reader.ReadUsage("no-such-session")
 	require.Error(t, err)
