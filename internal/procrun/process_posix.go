@@ -109,3 +109,13 @@ func releaseTree(cmd *exec.Cmd) (KillOutcome, error) {
 	}
 	return signalGroup(pgid, true)
 }
+
+func prepareMember(cmd, leader *exec.Cmd) {
+	configureTrackedPlatform(cmd)
+	if leader != nil {
+		cmd.SysProcAttr.Pgid = leader.Process.Pid
+	}
+}
+
+// The kernel attaches a POSIX child to the group during Start.
+func joinMember(_, _ *exec.Cmd) error { return nil }

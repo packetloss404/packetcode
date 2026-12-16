@@ -273,6 +273,10 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 	registerNativeTools(rt.Tools, opts.Root, opts.Backend, rt.Backups, rt.Skills,
 		opts.Config.Behavior.PostEditDiagnosticsDisabled, rt.ToolOutput)
+	tools.SetShellOutputFilter(rt.Tools, opts.Config.OutputFilter())
+	if opts.Backend == nil {
+		tools.RegisterLanguageTools(rt.Tools, opts.Root, opts.Config.Behavior.AutoLSP && !opts.Config.Behavior.PostEditDiagnosticsDisabled, opts.Config.OutputFilter())
+	}
 	if !opts.DisableHooks && opts.Backend == nil {
 		rt.Hooks = hooks.NewWithFilter(opts.Config.Hooks, opts.Root, opts.Config.OutputFilter())
 	}
@@ -355,7 +359,7 @@ func registerNativeTools(reg *tools.Registry, root string, backend computers.Run
 		reg.Register(remotePatch)
 		return
 	}
-	reg.Register(tools.NewReadFileTool(root))
+	reg.Register(tools.NewReadFileTool(root, backups))
 	reg.Register(tools.NewSearchCodebaseTool(root))
 	reg.Register(tools.NewListDirectoryTool(root))
 	reg.Register(tools.NewListSymbolsTool(root))

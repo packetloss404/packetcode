@@ -74,6 +74,11 @@ supports_tools = true
 [behavior]
 trust_mode = false
 auto_compact_threshold = 80
+native_token_count = false
+auto_lsp = false
+post_edit_diagnostics_disabled = false
+monthly_budget_usd = 0.0
+budget_warning_percent = 80
 max_input_rows = 10
 background_max_concurrent = 4
 background_max_depth = 2
@@ -223,6 +228,13 @@ Provider resilience settings:
 
 Undo backup retention:
 
+- `auto_lsp` enables automatic local post-edit type checks only where
+  `lsp_diagnostics` is already allowed. It defaults to false. Setting
+  `post_edit_diagnostics_disabled` to true disables both the fast Go
+  post-edit check and automatic language-server runs. Explicit diagnostics
+  remain available. See [language servers](code-intelligence.md).
+- `native_token_count` enables a separate preflight count on supported routes when history can be compacted. The default uses local estimates.
+- `monthly_budget_usd` sets the local monthly budget. Zero disables alerts. `budget_warning_percent` sets the first threshold (default 80), and the app also warns at 100%. See [cost tracking](manual.md#cost).
 - `backup_retention_days` — how long a previous session's undo backups stay under `~/.packetcode/backups/` (default 14). Stale trees are removed once at startup. The session that is starting is never pruned, however old it is, so resuming an old session keeps its tree.
 - `backup_prune_disabled` — set true to keep every backup tree forever. A negative `backup_retention_days` is treated as unset and reported by `packetcode doctor`; this switch is the supported way to turn pruning off.
 

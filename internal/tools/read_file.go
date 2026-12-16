@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -28,14 +29,19 @@ const (
 )
 
 type ReadFileTool struct {
+	Backups    BackupManager
 	Root       string
 	Backend    computers.RuntimeBackend
 	backendErr error
 }
 
-func NewReadFileTool(root string) *ReadFileTool {
+func NewReadFileTool(root string, backups ...BackupManager) *ReadFileTool {
+	var records BackupManager
+	if len(backups) > 0 {
+		records = backups[0]
+	}
 	backend, err := computers.NewLocalBackend(root)
-	return &ReadFileTool{Root: root, Backend: backend, backendErr: err}
+	return &ReadFileTool{Root: root, Backend: backend, backendErr: err, Backups: records}
 }
 
 func NewReadFileToolWithBackend(backend computers.RuntimeBackend) *ReadFileTool {
@@ -73,11 +79,23 @@ func (t *ReadFileTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRe
 	// or an alias whose target is the secret file. Resolve reports the real
 	// path on both backends, and a resolution failure is the read error the
 	// ReadFile below would report anyway.
-	if resolved, err := t.Backend.Resolve(ctx, p.Path, false); err == nil && IsSecretFilePath(resolved) {
+	resolved, resolveErr := t.Backend.Resolve(ctx, p.Path, false)
+	if resolveErr == nil && IsSecretFilePath(resolved) {
 		return ToolResult{Content: secretFileRefusal("read_file", p.Path), IsError: true}, nil
+	}
+	record := func(data []byte) {
+		if recorder, ok := t.Backups.(interface{ RecordRead(string, string, []byte) }); ok && t.Backend.Kind() == computers.KindLocal && resolved != "" {
+			recorder.RecordRead(resolved, localToolPath(t.Backend, p.Path), data)
+		}
 	}
 	data, err := t.Backend.ReadFile(ctx, p.Path)
 	if err != nil {
+		if os.IsNotExist(err) {
+			if path, resolveErr := t.Backend.Resolve(ctx, p.Path, true); resolveErr == nil {
+				resolved = path
+				record(nil)
+			}
+		}
 		return ToolResult{Content: fmt.Sprintf("read_file: %s", err), IsError: true}, nil
 	}
 
@@ -121,6 +139,7 @@ func (t *ReadFileTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRe
 	if total == 0 && start <= 1 {
 		// A .gitkeep, or a file the model just created empty, is a file
 		// with nothing in it -- not a failed read.
+		record([]byte{})
 		return ToolResult{Content: "(empty file)"}, nil
 	}
 	if start > total {
@@ -130,6 +149,7 @@ func (t *ReadFileTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRe
 		}, nil
 	}
 
+	record(data)
 	end := start + len(lines) - 1
 	truncated := requestedEnd < total
 	var b strings.Builder

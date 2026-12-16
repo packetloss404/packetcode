@@ -19,6 +19,11 @@ for macOS, Windows, or Linux. Version 0.8.0 adds optional
 window, streaming tool calls and adjustable reasoning. Your existing provider
 selection stays the same. See the [changelog](CHANGELOG.md).
 
+**In the [source build](#build-from-source)** you can recover local shell
+edits with `/rewind`, manage background commands with `/shell` and bring
+a write agent's changes back with `/worktree`. The [unreleased changes](CHANGELOG.md#unreleased)
+also include optional language-server checks and protection against stale edits.
+
 ## Quick start
 
 1. [Install the CLI](#install) and [configure a provider](docs/providers.md).
@@ -422,9 +427,38 @@ Typing `@` at a token boundary opens project-file completion. The selected `@pat
   guide the next model request. `Enter` still queues a separate prompt.
 - `/model --session` changes the current conversation's model and leaves
   the launch default alone. `Ctrl+T` toggles scope in the model picker.
-- `/rewind` opens a checkpoint picker. The original chat stays available.
-  [File recovery](docs/manual.md#rewind-a-conversation) covers live local
-  native edits only.
+- `/rewind` opens a copy of an earlier conversation and offers optional
+  [file recovery](docs/manual.md#file-recovery-limits) for native edits
+  and eligible foreground shell changes, including deletions and renames.
+  Review the paths before confirming. Changes from another editor during
+  a command can appear in the same preview. Git commits and staging stay
+  unchanged.
+- Local native writes check whether a file changed since `read_file`. If a
+  formatter or teammate changed it, PacketCode asks the agent to read it again.
+
+### Type checks and navigation
+
+Ask PacketCode to find references to a symbol or check a source file for
+type errors. The optional [language-server tools](docs/code-intelligence.md)
+work with installed servers for Go, Python, JavaScript, TypeScript, C, C++
+and Rust. The default profile asks before launching one. Only approve
+trusted projects and servers. Automatic post-edit checks are off by default.
+
+### Local background commands
+
+Ask the agent to start a development server or watcher in the background.
+Check its command and lifetime at approval. It runs in the current checkout
+and stops on session change or normal exit. Use the ID shown by `/shell`.
+
+```text
+/shell list
+/shell output <id>
+/shell stop <id> --yes
+```
+
+Each background command keeps its most recent 256 KiB. Large foreground
+command results show both ends of the output. The agent can request stored
+pages with `read_tool_output` when available. See [output and process limits](docs/security.md#shell-processes-and-command-output).
 
 ### Side questions, forks and goals
 
@@ -469,6 +503,17 @@ revokes remembered/session rules and restores the startup policy. See
 ## Background Agents and Workflows
 
 `/spawn <prompt>` starts a read-only background agent. `/spawn --write <prompt>` creates an isolated git worktree before allowing writes or commands. Use `--computer <name>` from a local session; remote sessions inherit their active computer. Write jobs never edit the foreground checkout directly.
+
+At the repository root, use `/worktree list` to find a finished local job
+or fork. Preview one of the following operations, inspect its paths, then
+repeat it with `--yes` within five minutes. [Worktree checks](docs/manual.md#manage-local-worktrees)
+run again before confirmation takes effect.
+
+| Command | Result after confirmation |
+| --- | --- |
+| `/worktree apply <id>` | Copy the working changes since the original base as unstaged edits. |
+| `/worktree merge <id>` | Fast-forward the current branch to the committed worktree tip. |
+| `/worktree cleanup <id>` | Remove a clean checkout and retain its Git branch. |
 
 `/agents` opens the full-screen Agent workspace. It groups agents by needs-input, working, and completed states; supports task entry directly from the bottom prompt; and exposes peek, transcript, cancel, inject, and ignore actions. Results are not silently added to foreground context.
 Each job owns a bounded `todo_write` plan; Agent View shows its completed/total
@@ -535,6 +580,8 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/review [--staged\|--include-untracked] [--include-nits]` | Run a five-job read-only review. |
 | `/steer <correction>` | Guide an active turn after its current tool batch. |
 | `/rewind` | Preview a previous prompt and choose what to restore. |
+| `/shell [list\|status <id>\|output <id> [offset]\|stop <id> --yes]` | Check or stop a local background command. |
+| `/worktree [list\|apply\|merge\|cleanup] [id] [--yes]` | Manage local job and fork checkouts. |
 | `/btw <question>` or `/btw --cancel` | Ask or cancel a separate tool-free question. |
 | `/fork [--worktree] [session-id]` | Branch a conversation and keep its original. |
 | `/goal [--turns N] [--tokens N] <task> [--done-when <criteria>]` | Pursue a task. Use `/goal status` or `/goal stop`. |

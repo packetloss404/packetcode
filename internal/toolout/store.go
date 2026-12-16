@@ -96,13 +96,14 @@ type entry struct {
 // must not be readable from another. Each agent gets its own Store, so a
 // background job cannot read (or evict) the foreground session's output.
 type Store struct {
-	mu      sync.Mutex
-	dir     string
-	opts    Options
-	entries map[string]*entry
-	order   []string // insertion order; eviction is oldest-first
-	used    int64
-	closed  bool
+	mu         sync.Mutex
+	dir        string
+	opts       Options
+	entries    map[string]*entry
+	order      []string // insertion order; eviction is oldest-first
+	used       int64
+	closed     bool
+	generation uint64
 }
 
 // DefaultRoot returns <packetcode home>/tool-output, the parent of every
@@ -219,32 +220,25 @@ func (s *Store) limit() int {
 func (s *Store) spill(toolName, content string) (string, error) {
 	size := int64(len(content))
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed {
-		s.mu.Unlock()
 		return "", errors.New("toolout: store closed")
 	}
 	if size > s.opts.Budget {
-		s.mu.Unlock()
 		return "", errTooLarge
 	}
 	s.evictLocked(size)
+	if s.used+size > s.opts.Budget {
+		return "", errTooLarge
+	}
 	handle, err := newHandle()
 	if err != nil {
-		s.mu.Unlock()
 		return "", err
 	}
 	path := filepath.Join(s.dir, handle+spillFileExt)
-	s.mu.Unlock()
-
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		return "", fmt.Errorf("toolout: write spill: %w", err)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		_ = os.Remove(path)
-		return "", errors.New("toolout: store closed")
+		return "", fmt.Errorf("toolout: write spill: %w", err)
 	}
 	s.entries[handle] = &entry{path: path, size: size, tool: toolName}
 	s.order = append(s.order, handle)

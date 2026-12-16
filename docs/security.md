@@ -27,7 +27,7 @@ session rules added before or during Bypass; `/permissions reset`, not
 3. Reject this request
 
 Option 2 installs a session rule. For `execute_command`, it matches exact
-command text in any working directory. For other tools it covers all arguments
+command text and foreground or background mode in any working directory. For other tools it covers all arguments
 and paths for that tool name. Running background jobs keep their existing
 policy, and explicit denies remain effective. Inspect session policy with
 `/permissions`; use `/permissions reset` to revoke all session rules and restore
@@ -62,7 +62,54 @@ Actions are `allow`, `ask`, and `deny`. Rules can match exact tool names, suffix
 - Write-capable background agents require isolated git worktrees based on current `HEAD`; uncommitted foreground changes are not copied.
 - Background jobs snapshot their permission policy at launch. A snapshot-bound `ask` still requires the visible user prompt if foreground trust later broadens; a later live deny can revoke the pending request.
 - packetcode does not merge or delete completed worktrees automatically.
-- Bounded model-facing outputs do not replace complete persisted transcripts/worktrees.
+- The model normally receives a bounded excerpt of large tool responses. See the command output limits below.
+
+## Shell processes and command output
+
+Local interactive sessions can run `execute_command` with `background: true`.
+The shell runs as the current user in the foreground checkout and inherits
+the environment. PacketCode confines the initial working directory. Shell
+programs can still reach other paths and the network. The ordinary shell
+permission rules, hooks and explicit denies apply. The approval screen shows
+the requested lifetime. A remembered exact foreground command does not grant
+a background launch. Plan mode denies launches and agent-initiated stops.
+
+A shell job survives the turn that started it. Use `/shell list`,
+`/shell status <id>`, `/shell output <id> [offset]` and
+`/shell stop <id> --yes` to inspect or stop one.
+The agent can use `job_status`, `job_output` and approval-gated `job_kill`.
+IDs belong to the current chat. Arbitrary PIDs are never accepted. Session
+switches and orderly exit stop jobs. A timeout is optional and can be up to
+24 hours. The session holds up to four active shell jobs and sixteen recent
+records. Each keeps a rolling 256 KiB of filtered output in memory. Output
+pages enter the model context only when the agent asks for them.
+
+For background shells, Windows uses a kill-on-close Job Object. POSIX uses process groups and
+checks the group after teardown. A process that deliberately leaves the
+group can survive. Forced termination of PacketCode can also leave processes
+on POSIX. SSH sessions, background agents and headless runs do not offer
+background shell tools.
+
+Foreground commands keep up to 256 KiB of filtered text inline. Larger
+results show a head and tail with a `read_tool_output` handle when the
+session store can retain the output. The store has a 64 MiB budget by
+default. Older handles can expire. Oversized results or storage errors
+leave a bounded excerpt that explicitly marks the unavailable range.
+On a very long line with no newline, PacketCode can hide the rest of the
+line after a credential label to avoid disclosing a split value.
+
+## Language servers
+
+`lsp_diagnostics` and `lsp_navigation` start installed programs with the
+current user's permissions. A server can load configuration, invoke build
+tools and access paths outside the project. Approve only trusted servers
+and projects. Server output is untrusted. PacketCode declines requests from
+servers to apply edits or execute commands.
+
+Automatic checks after local edits are off by default. Enabling
+`[behavior] auto_lsp = true` also requires the current policy to allow
+`lsp_diagnostics` without a prompt. An edit approval alone cannot launch a
+server. See [code intelligence](code-intelligence.md) for availability.
 
 ## MCP, Hooks, and Custom Providers
 
@@ -96,7 +143,7 @@ Never paste secrets into bug reports or commit generated PTY captures without in
 
 ## Output redaction
 
-In source builds after v0.8.0, hooks, custom status lines and background jobs
+Shell output, hooks, custom status lines and background jobs
 use a snapshot of configured provider keys, credential headers and common
 credential variables such as `*_API_KEY` and `*_TOKEN`. Restart PacketCode
 after rotating credentials to refresh that snapshot. Hook diagnostics omit

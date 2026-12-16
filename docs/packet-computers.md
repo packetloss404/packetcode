@@ -440,7 +440,10 @@ resumed. This is a cut, not a deferral — see PCMP9 in
 
 #### Phase 3: Project Workspaces — Local Foundation Shipped
 
-Goal: Parallel agents stop fighting over the same root. packetcode already creates per-job local git worktrees for write-capable jobs; remote-computer workspaces, conflict summaries, and merge/apply assistance remain.
+Local and direct-SSH write jobs use isolated Git worktrees. The
+[local transfer commands](manual.md#manage-local-worktrees) cover confirmed
+apply, fast-forward and cleanup. Remote transfers, shared workflow workspaces
+and conflict summaries remain open.
 
 Scope:
 
@@ -451,7 +454,9 @@ Scope:
 
 #### Phase 4: Process Persistence
 
-Goal: Agents can own long-running dev servers and terminals.
+[Local background shells](manual.md#background-shell-commands) can run a
+server or watcher in an interactive chat. Remote process supervision and
+terminal management remain open. Processes are scoped to the running app.
 
 Scope:
 
@@ -467,7 +472,7 @@ Goal: Users can roll back machine/project state.
 
 Scope:
 
-- Git/file checkpoints first.
+- [Local file recovery](manual.md#file-recovery-limits) covers native edits and eligible foreground shell changes. Remote machine snapshots remain open.
 - Optional filesystem snapshots later.
 - Managed VM/container snapshots only after managed computers exist.
 

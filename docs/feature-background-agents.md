@@ -53,6 +53,18 @@ The active foreground permission profile is snapshotted when a job starts. `/spa
 
 A remote foreground session defaults new jobs to its active Packet Computer. A local session can select one with `--computer <name>`. The resolved `ComputerID`, endpoint/root identity, and working directory are frozen into the job before it is queued. Nested jobs inherit that binding and cannot pivot to another computer. Each active remote job opens and owns a separate SSH/SFTP connection, so a long command does not serialize workflow siblings.
 
+### After a local write job
+
+Use `/worktree list` to identify a managed checkout. Preview the job ID
+with `/worktree apply <id>` for unstaged changes, `/worktree merge <id>`
+for a committed fast-forward or `/worktree cleanup <id>` for removal.
+Confirmation requires the same command with `--yes` and a matching preview.
+See [worktree limits](manual.md#manage-local-worktrees).
+
+Shell jobs are independent of the agent queue. A foreground local shell
+runs in the current checkout, has no model or job worktree, and stops when
+the user changes sessions or exits. Use `/shell` for its status and output.
+
 ## Agent View
 
 Open with `/agents` or Left Arrow from an empty idle prompt. The full-screen workspace groups jobs into Needs Input, Working, Completed, Failed, and Cancelled sections. Press `n`, type in its bottom prompt, and press Enter to spawn a new task.
@@ -206,4 +218,4 @@ Loop bodies can spawn agents or invoke workflows.
 - Sub-agent transcript output is not streamed into foreground conversation.
 - Background agents cannot yet ask arbitrary user clarification questions.
 - Explicit workflow pipeline stages beyond ordered phases/steps are deferred.
-- Worktree merge/apply and cleanup remain explicit git operations.
+- Managed local transfers require explicit `/worktree` confirmation. Use Git directly for remote checkouts or conflicts.

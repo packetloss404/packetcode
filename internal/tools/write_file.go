@@ -100,7 +100,7 @@ func (t *WriteFileTool) Execute(ctx context.Context, raw json.RawMessage) (ToolR
 		cancel()
 	}
 
-	if err := t.Backend.WriteFile(ctx, p.Path, []byte(p.Content)); err != nil {
+	if err := writeChecked(ctx, t.Backend, t.Backups, p.Path, resolved, nil, []byte(p.Content)); err != nil {
 		rollbackBackup(t.Backups, resolved)
 		return ToolResult{Content: fmt.Sprintf("write_file: %s", err), IsError: true}, nil
 	}

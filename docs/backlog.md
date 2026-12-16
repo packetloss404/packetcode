@@ -1,9 +1,9 @@
 # Backlog
 
-packetcode is pre-1.0. This file contains only work that has not shipped; completed work belongs in [CHANGELOG.md](../CHANGELOG.md).
-Last reconciled against the code on 2026-12-12: shipped entries were removed
-(they remain in the changelog and in Git history) and the remaining items were
-re-checked against the tree.
+PacketCode is pre-1.0. Reconciled against source on 2026-12-16. The queue
+below tracks outstanding work. The [changelog](../CHANGELOG.md#unreleased)
+tracks implemented changes awaiting a release. Dated design
+decisions and test evidence explain the scope of the open items.
 
 Several items below came from reading two upstream agents against this tree.
 [`docs/research/upstream-adoption-plan.md`](research/upstream-adoption-plan.md)
@@ -17,22 +17,16 @@ copy its code or prompt text.
 
 ## Priorities and acceptance criteria
 
-No open GitHub issues or PRs were found at the start of the 0.7 review on
-2026-12-12. Track the work here. P0 blocks publication, P1 is next, P2 is
-planned and P3 awaits a design decision or external dependency. The sections
-below retain implementation evidence, decisions and scope limits.
+P0 blocks publication. P1 is next, P2 is planned and P3 needs a design
+decision or an external dependency. This is the local engineering backlog.
 
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Security and reliability | P1 · implemented in source | Synthetic tests cover hook and status-line output, job artifacts and provider streams on success and failure. See [redaction coverage and limits](security.md#output-redaction). |
-| Bugs | P1 · covered in source | [Lifecycle checks under load](testing.md#lifecycle-checks-under-load) cover slow disk syncs, CPU contention, cancellation, retries and separate MCP and Git deadlines. |
-| Remote workspaces | P1 · covered in source | [Controlled SSH tests](testing.md#ssh-cancellation-and-late-replies) cover stalled setup, channel isolation, late replies and disconnect after rename. [OpenSSH and Git checks](testing.md#openssh-and-git-worktrees) cover worktree isolation, SFTP replacement and connection reuse after cancellation. Remote process supervision remains open. |
-| [SubQ Savant](#providers-and-local-models) | P1 · released in v0.8.0 | PacketCode integration and handoff are complete. Confirm service behavior separately before reporting live benchmark results. |
+| Remote workspaces | P1 · partial | Verify remote process termination on cancellation. [SSH and worktree checks](testing.md#openssh-and-git-worktrees) cover transport and isolation. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
-| Performance | P2 · covered in source | [Context accounting](testing.md#context-token-accounting) keeps bounded numeric samples and compares opt-in [provider counts](providers.md#native-input-token-counts) with the local compaction estimate. |
 | Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
-| Features | P2 · planned | Cover queue edits, worktree cleanup and workflow pipelines with explicit confirmation and recovery tests. |
+| Features | P2 · planned | Cover queue edits and workflow pipelines with explicit confirmation and recovery tests. |
 | Testing and docs | P2 · planned | Exercise first-run through session resume and refresh the manual from those verified interactions. Use disposable accounts or offline fixtures. |
 | Technical debt | P2 · planned | Compare both filesystem confinement implementations on symlinks and non-regular files before consolidating. Upgrade Go after compatible lint tooling is available. |
 | Future integrations | P3 · deferred | Resolve protocol ownership and trust boundaries before remote MCP, a session daemon or durable handoff. Follow the linked contracts and cross-project dependencies below. |
@@ -85,32 +79,16 @@ below retain implementation evidence, decisions and scope limits.
   committed inside a cassette is unrecoverable once pushed. Extend the existing
   `CODEX_LIVE=1` convention rather than inventing a second harness.
 
-## Coding CLI priorities (2026-12-15)
+## Remaining CLI verification
 
-The six P1 and six P2 items have initial implementations in source as of
-2026-12-16. See the [manual](manual.md#side-questions-and-forks) for examples
-and [usage tracking](manual.md#cost) for accounting limits. Review accepts bounded local patches. File rewind covers
-verified native edits in the current run. Full worktree snapshots, including
-shell changes, remain open below.
+The twelve CLI additions from December 15 are implemented in `a7c6d21`
+and `d4bd104`. See [the manual](manual.md#side-questions-and-forks) for
+commands and [usage tracking](manual.md#cost) for accounting limits.
 
-| Priority | Feature | Acceptance criteria |
-| --- | --- | --- |
-| P1 | `/diff` | Browse staged, unstaged and untracked files across the local worktree. Show change counts and open a bounded, searchable patch without sending it to a provider. |
-| P1 | `/review` | Launch the built-in read-only review directly. Prioritize actionable regressions and security findings with file references. Keep minor findings opt-in. |
-| P1 | Mid-turn steering | Deliver a correction at the next safe model boundary. Keep ordinary queued prompts separate, honor prompt hooks and report delivery or cancellation. |
-| P1 | Session-only model switching | Let the picker and exact IDs change the current session without replacing saved defaults. Recover the choice on resume. |
-| P1 | Rate-limit awareness | Show retry countdowns and known reset times. Distinguish temporary throttling from exhausted credit and avoid replaying uncertain requests. |
-| P1 | `/rewind` | Preview a conversation checkpoint and confirm before restoring. Offer optional file recovery with conflict checks and clear coverage limits. See [snapshot work](#tools-execution-and-code-intelligence). |
-| P2 | `/btw` | Answer a read-only side question without interrupting a turn or injecting the answer into its context. Report separate usage. |
-| P2 | `/fork` | Branch from a saved conversation, optionally in a new Git worktree. Preserve the original and enforce workspace and permission boundaries. |
-| P2 | `/goal` | Track explicit completion criteria, progress and stopping conditions through follow-up turns. Respect cancellation, budgets and no-progress checks. |
-| P2 | `/stats` | Show daily usage, model comparisons, cache counts and cost trends using local numeric history. Label missing data. |
-| P2 | `/reasoning` summaries | Separate provider-supported summary detail (off, concise, detailed) from tool verbosity and reasoning effort. Default to quiet. |
-| P2 | `/limits` | Show provider-reported limits separately from local monthly budgets and configurable spending warnings. Label unsupported data. |
-
-Remaining P2 verification includes real provider summary availability and
-limit headers. Goal completion depends on the model's report. Tests use
-synthetic responses and disposable local repositories.
+- Confirm real provider summary availability and rate-limit headers in
+  authorized opt-in tests. Current tests use synthetic responses.
+- Keep goal completion claims tied to evidence. The model reports progress
+  and completion. A successful tool exit alone cannot establish correctness.
 
 ## TUI and Interaction Parity
 
@@ -128,13 +106,8 @@ synthetic responses and disposable local repositories.
 ## Context and Cost Efficiency
 
 - Native preflight is opt-in for Anthropic Messages, Gemini and API-key OpenAI Responses. Verify a matching structured count endpoint or tokenizer before extending coverage to other routes.
-- The session retains the latest 32 request samples for diagnostics. [Fixture checks](testing.md#context-token-accounting) cover cache subsets, reasoning, missing counts, compaction and billing separation.
-- Raise or remove `execute_command`'s own output cap (`maxExecOutputBytes`,
-  100 KiB). It discards bytes before `internal/toolout` ever sees them, and
-  `toolout` now spills oversized results to a per-session store with a
-  head-and-tail excerpt, so the early cap only loses output. Review the
-  per-tool count caps on `search_codebase` and `list_directory` at the same
-  time.
+- Review result count caps on `search_codebase` and `list_directory`.
+  Foreground shell output now uses the session spill store.
 - Preserve/replay encrypted Codex reasoning items for multi-turn continuity if the subscription backend requires them; never attempt to display opaque reasoning.
 
 ## Agents, Loops, and Workflows
@@ -168,7 +141,6 @@ synthetic responses and disposable local repositories.
   `NeedsApproval` are already set independently in `internal/jobs/worker.go`;
   a real question path must set `NeedsInput`, which nothing does yet.
 - Add optional live sub-agent transcript streaming without injecting it into foreground model context.
-- Add safe worktree merge/apply assistance and explicit cleanup commands.
 
 ## Tools, Execution, and Code Intelligence
 
@@ -176,46 +148,16 @@ Most of this section came out of the upstream research in
 [`docs/research/`](research/upstream-adoption-plan.md); that plan carries
 the evidence, effort, and risk for each item.
 
-- Prune session backups. `internal/session/backup.go` copies the whole file on
-  every write and never cleans up: the undo stack is in-memory only, so `.bak`
-  files orphan on restart, `Cleanup()` has no production caller, and background
-  jobs get their own manager whose backups are never cleaned and never reachable
-  from `/undo`. Age-based prune plus a per-session byte cap.
-- Add git shadow-repo snapshots for message-level revert. Separate `--git-dir`
-  under the packetcode home with `--work-tree` at the project root, one commit
-  per user message, prune and size caps, and explicit `core.autocrlf=false`,
-  `core.longpaths=true`, `core.symlinks=true`, `core.quotepath=false`. The
-  user's own git state is never touched. This is not just a nicer `/undo`: only
-  `write_file` and `patch_file` call `Backup`, so **deletions and renames made
-  by `execute_command` are currently unrecoverable**. Snapshot the job worktree
-  rather than the parent, or a job commit captures unrelated foreground edits.
-- Refuse stale writes. Nothing records when the model last read a file, so
-  `write_file` silently clobbers a concurrent formatter, a rebase, or a second
-  agent in the same worktree. Record `(path, mtime, size, hash)` per session on
-  read and refuse a write with "re-read first". Key it off the existing session
-  store; do not add a database for it. Local backends only in v1, and say so
-  when it is skipped for remote ones.
-- Add an LSP client for **type** diagnostics and non-Go languages. Post-edit
-  diagnostics already ship for Go, syntax-only and without shelling out
-  (`behavior.post_edit_diagnostics_disabled` turns them off): running `go
-  build` behind a write would execute an unapproved command on every edit. The
-  syntax check catches a broken edit, not a wrong one.
-  `code_intelligence.go` stays as the zero-dependency Go fast path; LSP layers
-  above it and must degrade silently when no server is installed.
-  **Import `github.com/charmbracelet/x/powernap`** (MIT, `go 1.24`, two pure-Go
-  deps) rather than hand-rolling: it carries 388 KB of generated protocol
-  bindings and a 372-server config table. The stdlib-only rule is scoped to LLM
-  provider and MCP wire code, where hand-rolling is the differentiator; it does
-  not reach a published protocol with standard generated bindings. Two caveats:
-  `mitchellh/mapstructure` is archived upstream, and `pkg/lsp/protocol` ships
-  its own nested licence (gopls-derived) needing its own notice entry.
-  **Skip `lsp_rename`/`lsp_replace_symbol` in v1** — LSP-driven mutation
-  bypasses the diff preview, the backup call, and the approval renderer.
-- Add background shell jobs with output and kill tools. `execute_command` is
-  synchronous with a hard 10-minute timeout, so there is no way to start a dev
-  server, watcher, or long build and keep working. Compatible with the no-PTY
-  contract — a detached process with piped output is not a PTY. `job_kill` must
-  be scoped to jobs this session started, never arbitrary pids.
+- Add a per-session byte budget for undo backups. Startup already prunes
+  inactive backup trees by age (14 days by default), and deleting a session
+  removes its backups. Preserve undo for the active session.
+
+- Keep recovery and diagnostics within the [documented limits](testing.md#local-editing-recovery-and-shell-jobs).
+  Local stale-write checks, foreground shell checkpoints, background shells,
+  paged command output and [language servers](code-intelligence.md) are
+  implemented. Remote shell supervision and remote code intelligence remain
+  under [Packet Computers](#packet-computers). Language-server edits stay
+  outside the v1 scope because they require equivalent approval and backups.
 - Evaluate an in-process POSIX shell (`mvdan.cc/sh`, BSD-3) with Go coreutils on
   Windows, replacing the `sh -c` / `cmd /C` wrapper. It would retire the
   per-host capability string currently baked into the tool description, and
@@ -229,13 +171,6 @@ the evidence, effort, and risk for each item.
   becomes an unkillable goroutine; and the whole permission suite must be
   re-validated against the new execution path. Start with the handler stack, not
   a coreutils reimplementation. Do this **after** the cheaper items above.
-- Add a reusable **process-group handle** before background shell jobs or an
-  in-process shell: one containment boundary that multiple `exec.Cmd`s can join
-  so a pipeline is not split across unrelated trees. The earlier tracked-
-  process gaps are closed: POSIX release sweeps the process group, local
-  `execute_command` participates in containment, and cancellation returns
-  structured mechanism/confirmation/survivor evidence. SSH remains explicitly
-  unconfirmed because it has no remote process-group mechanism.
 - Expose `doctor` as a read-only self-diagnostic tool. `buildDoctorReport`
   already emits a versioned structured report with redaction, so this is a thin
   adapter that turns "it's broken" into a self-diagnosing session. Move the
@@ -364,18 +299,12 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 
 ## Providers and Local Models
 
-- **SubQ Savant (P1).** PacketCode is the first implementation. The native
-  provider uses the existing OpenAI-compatible transport and API-key flow,
-  preserves custom `subq` endpoints and keeps the application default unchanged.
-  The [research and PacketBench handoff](research/subq-provider.md) covers the
-  verified model IDs, 4M context, effort, usage, caching and offline fixtures.
-  - **Local remediation, 2026-12-15.** SQ-01, SQ-02, SQ-06, SQ-07, SQ-08,
-    SQ-11 and SQ-12 have [offline regressions](testing.md#subq-savant-remediation).
-    These changes are separate from the published v0.8.0 binaries.
-  - **Remaining, opt-in only.** With a separately authorized test account and
-    synthetic inputs, confirm streamed usage, tool replay, cache hits, actual
-    pricing and latency near the context ceiling. Keep Snap out of generation
-    benchmarks. PacketBench implementation remains a separate task.
+- **SubQ Savant live verification** requires a separately authorized test
+  account and synthetic inputs. Check streamed usage, tool replay, cache
+  hits, actual pricing and latency near the context ceiling. Keep Snap out
+  of generation benchmarks. The [native integration](research/subq-provider.md)
+  shipped in v0.8.0. The [remediation checks](testing.md#subq-savant-remediation)
+  cover subsequent fixes offline. PacketBench implementation is separate.
 - Add sanctioned subscription-backed providers only when the provider publishes
   and supports a third-party integration path; otherwise use API-key providers.
   **GitHub Copilot parked until after v1** (ruled 2026-08-14). The engineering

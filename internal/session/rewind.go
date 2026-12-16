@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -18,15 +19,20 @@ import (
 
 // Checkpoint is valid only while the live native edit stack is intact.
 type Checkpoint struct {
-	owner *BackupManager
-	epoch uint64
-	depth int
+	owner  *BackupManager
+	epoch  uint64
+	depth  int
+	shadow int
 }
 
 func (b *BackupManager) Checkpoint() Checkpoint {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Checkpoint{b, b.epoch, len(b.stack)}
+	return b.checkpoint()
+}
+
+func (b *BackupManager) checkpoint() Checkpoint {
+	return Checkpoint{b, b.epoch, len(b.stack), b.work.offset + len(b.work.batches)}
 }
 
 // RecordWrite records the intended post-image, never a later read of a file
@@ -50,15 +56,20 @@ func (b *BackupManager) RecordWrite(path string, data []byte) {
 		return
 	}
 	e.after = sha256.Sum256(data)
+	e.writtenSize = int64(len(data))
+	if b.reads == nil {
+		b.reads = make(map[string]fileVersion)
+	}
+	b.reads[versionKey(abs)] = stamp(st, e.after)
 	e.writtenMode = st.Mode().Perm()
 	e.recorded = true
 }
 
 func (p Checkpoint) valid() bool {
-	return p.owner != nil && p.epoch == p.owner.epoch && p.depth <= len(p.owner.stack)
+	return p.owner != nil && p.epoch == p.owner.epoch && p.depth <= len(p.owner.stack) && p.shadow >= p.owner.work.offset && p.shadow <= p.owner.work.offset+len(p.owner.work.batches)
 }
 
-// Paths lists the affected native edits for the confirmation screen.
+// Paths lists the affected local edits for the confirmation screen.
 func (p Checkpoint) Paths() []string {
 	if p.owner == nil {
 		return nil
@@ -70,7 +81,7 @@ func (p Checkpoint) Paths() []string {
 		return nil
 	}
 	var names []string
-	for _, e := range b.stack[p.depth:] {
+	for _, e := range p.edits() {
 		if !e.recorded {
 			return nil
 		}
@@ -114,7 +125,7 @@ type restoreFile struct {
 	name                      string
 	before, after             []byte
 	originalMode, writtenMode os.FileMode
-	created                   bool
+	created, deleted          bool
 }
 
 func readImage(root *os.Root, name string, limit int64) ([]byte, os.FileMode, error) {
@@ -146,7 +157,8 @@ func (p Checkpoint) restore(id, dir string, save func() error) error {
 	b := p.owner
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !p.valid() || filepath.Base(b.root) != id || len(b.stack) == p.depth {
+	entries := p.edits()
+	if !p.valid() || filepath.Base(b.root) != id || len(entries) == 0 {
 		return errors.New("file checkpoints are no longer available")
 	}
 	dir, err := filepath.Abs(dir)
@@ -163,35 +175,61 @@ func (p Checkpoint) restore(id, dir string, save func() error) error {
 		return err
 	}
 	defer backups.Close()
-	left := int64(32 << 20)
+	left := int64(maxCheckpointBytes)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var batch *shadowBatch
+	var blobs [][]byte
 	var plan []*restoreFile
 	seen := map[string]*restoreFile{}
-	for i := len(b.stack) - 1; i >= p.depth; i-- {
-		e := b.stack[i]
+	for _, e := range slices.Backward(entries) {
 		name, err := filepath.Rel(dir, e.original)
-		if err != nil || !filepath.IsLocal(name) || !e.recorded {
+		if err != nil || !filepath.IsLocal(name) || !e.recorded || checkParents(root, name) != nil {
 			return errors.New("edit is outside the local checkpoint")
 		}
 		item := seen[name]
 		if item == nil {
-			data, mode, err := readImage(root, name, left)
-			if err != nil {
-				return fmt.Errorf("cannot restore %s: %w", name, err)
+			item = &restoreFile{name: name, deleted: e.deleted, created: e.deleted}
+			if e.deleted {
+				if _, err := root.Lstat(name); !os.IsNotExist(err) {
+					return fmt.Errorf("cannot restore %s: path recreated", name)
+				}
+			} else {
+				data, mode, err := readImage(root, name, left)
+				if err != nil {
+					return fmt.Errorf("cannot restore %s: %w", name, err)
+				}
+				left -= int64(len(data))
+				item.after, item.before = data, data
+				item.writtenMode, item.originalMode = mode, mode
 			}
-			left -= int64(len(data))
-			item = &restoreFile{name: name, after: data, before: data, writtenMode: mode, originalMode: mode}
 			seen[name] = item
 			plan = append(plan, item)
 		}
-		if item.created || sha256.Sum256(item.before) != e.after || item.originalMode != e.writtenMode {
+		if item.created != e.deleted || !item.created && (sha256.Sum256(item.before) != e.after || item.originalMode != e.writtenMode) {
 			return fmt.Errorf("%s was changed outside PacketCode, refusing to overwrite it", name)
 		}
 		item.created = !e.preExisted
 		item.originalMode = e.mode
 		item.before = nil
 		if e.preExisted {
-			data, _, err := readImage(backups, filepath.Base(e.backupPath), left)
-			if err != nil || sha256.Sum256(data) != e.before {
+			var data []byte
+			if e.batch != nil {
+				if batch != e.batch {
+					batch = e.batch
+					blobs, err = batch.load(ctx, left)
+					if err != nil {
+						return fmt.Errorf("cannot read checkpoint for %s: %w", name, err)
+					}
+				}
+				if e.blob >= len(blobs) {
+					return errors.New("incomplete Git checkpoint")
+				}
+				data = blobs[e.blob]
+			} else {
+				data, _, err = readImage(backups, filepath.Base(e.backupPath), left)
+			}
+			if err != nil || int64(len(data)) > left || sha256.Sum256(data) != e.before {
 				return fmt.Errorf("invalid backup for %s", name)
 			}
 			item.before = data
@@ -226,9 +264,17 @@ func (item *restoreFile) apply(root *os.Root, rollback bool) error {
 	if rollback {
 		data, mode, expected, expectedMode = expected, expectedMode, data, mode
 	}
-	if rollback && item.created {
+	if err := checkParents(root, item.name); err != nil {
+		return err
+	}
+	absent := item.deleted
+	remove := item.created
+	if rollback {
+		absent, remove = remove, absent
+	}
+	if absent {
 		if _, err := root.Lstat(item.name); !os.IsNotExist(err) {
-			return errors.New("path recreated during rollback")
+			return errors.New("path recreated during rewind")
 		}
 	} else {
 		current, perm, err := readImage(root, item.name, int64(len(expected)))
@@ -236,8 +282,16 @@ func (item *restoreFile) apply(root *os.Root, rollback bool) error {
 			return fmt.Errorf("%s changed during rewind", item.name)
 		}
 	}
-	if item.created && !rollback {
+	if remove {
+		if absent {
+			return nil
+		}
 		return root.Remove(item.name)
+	}
+	if absent {
+		if err := root.MkdirAll(filepath.Dir(item.name), 0755); err != nil {
+			return err
+		}
 	}
 	tmp := filepath.Join(filepath.Dir(item.name), ".rewind-"+uuid.NewString())
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -256,5 +310,24 @@ func (item *restoreFile) apply(root *os.Root, rollback bool) error {
 	if err != nil {
 		return err
 	}
+	if absent {
+		// Hard-linking commits the restoration only if no editor raced us.
+		return root.Link(tmp, item.name)
+	}
 	return root.Rename(tmp, item.name)
+}
+
+// os.Root fences the workspace. Reject even in-root directory symlinks
+// because they can redirect a formerly valid path to another file.
+func checkParents(root *os.Root, name string) error {
+	for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+		st, err := root.Lstat(dir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !st.IsDir() {
+			return fmt.Errorf("invalid checkpoint directory %s", dir)
+		}
+	}
+	return nil
 }

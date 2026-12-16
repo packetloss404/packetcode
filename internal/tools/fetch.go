@@ -34,10 +34,7 @@ const (
 	// extraction runs over the bytes we already hold.
 	maxFetchBodyBytes = 512 * 1024
 
-	// maxFetchTextBytes bounds the model-facing text, mirroring
-	// execute_command's 100KB cap. §4.3's truncation store does not exist
-	// yet, so the tool caps its own output rather than deferring to it; when
-	// the store lands this is the number that moves under it.
+	// Bound untrusted network text before the ordinary tool result projection.
 	maxFetchTextBytes = 100 * 1024
 
 	fetchUserAgent = "packetcode-fetch/1"

@@ -633,7 +633,12 @@ budget_warning_percent = 80
 /undo
 ```
 
-packetcode keeps session-scoped backups for native write and patch tools. `/undo` restores the most recent available file backup. It is not a substitute for source control: inspect the result and use Git for durable history.
+The native `write_file` and `patch_file` tools keep local undo backups.
+`/undo` restores the latest edit and refuses to overwrite a changed file.
+After `read_file`, a local native edit checks the file again just before
+replacement. If an editor or formatter changed it, ask PacketCode to read
+the file again and reconsider the edit. This check does not cover SSH,
+shell writes or a concurrent change after the final check.
 
 ### Rewind a conversation
 
@@ -644,14 +649,84 @@ is selected initially. The earlier messages open in a new session.
 The original chat and its usage remain available through `/resume`.
 Changing chats never restores files again.
 
-File recovery covers local `write_file` and `patch_file` operations since
-a live checkpoint. Check the path list first. Newly created files will
-be removed. PacketCode checks the recorded content and mode before restoring
-and refuses conflicts. The verification budget is 32 MiB including backups.
-Only retained prompts are available after compaction. Restarting, resuming
-a session or using `/undo` invalidates earlier file checkpoints. Shell
-commands, external effects, job worktrees and remote files are outside
-this feature. Use Git for durable recovery.
+### File recovery limits
+
+Check the path list before confirming. Recovery can remove new files.
+PacketCode checks recorded contents and permissions and refuses conflicts.
+Local native edits use the backup stack. For approved foreground shell
+commands, PacketCode compares eligible files before and after execution
+and saves changed originals in a private Git repository. This covers file
+creation, edits, deletes and renames, including changes from a failed command.
+Edits by another program during the command can appear in the same preview.
+
+- Scans cover the current local Git project, up to 10,000 paths and 32 MiB
+  of eligible data. Shell recovery skips ignored untracked files, sensitive
+  filenames, recognized secrets, symlinks and other non-regular files.
+- Private Git storage retains up to 32 batches and 128 MiB in the running
+  session. Restore verification has a 32 MiB budget. Check for an incomplete
+  coverage warning and inspect the listed files carefully.
+- Git commits, staging, remote files, background jobs and external effects
+  stay outside recovery. Shell capture is suspended while a background shell
+  is active. Stop active work before rewinding. Resuming, restarting or
+  using `/undo` invalidates earlier file checkpoints.
+
+### Local language servers
+
+Ask PacketCode to check a file for type errors or find a symbol's definition
+or references. The optional `lsp_diagnostics` and `lsp_navigation` tools use an
+installed server for Go, Python, JavaScript, TypeScript, C, C++ or Rust.
+Only approve launches in trusted projects. The server can run build tools.
+Missing servers leave the built-in Go syntax checks available. Automatic
+checks default to off. See [code intelligence](code-intelligence.md) for
+server names, permissions and `auto_lsp`.
+
+### Background shell commands
+
+Ask the agent to run a watcher, server or build in the background. Check
+the command and lifetime at approval. The command runs locally in the
+current checkout and can continue across turns. Use the shell ID shown by
+`/shell` to inspect or stop it.
+
+```text
+/shell list
+/shell status <id>
+/shell output <id>
+/shell output <id> 0
+/shell stop <id> --yes
+```
+
+Output defaults to the latest 8 KiB. Request a byte offset to page through
+the retained 256 KiB per job. Four commands can run at once. The session
+keeps sixteen recent records. A requested timeout can be up to 24 hours.
+Switching sessions or exiting normally stops managed shell jobs. SSH,
+headless runs and background agents do not offer these shell controls.
+
+A foreground command retains up to 256 KiB inline. Larger results keep the
+beginning and end and, when available, a handle for `read_tool_output`.
+The local store defaults to 64 MiB. If the full output could not be kept,
+PacketCode marks the missing range. See [shell security](security.md#shell-processes-and-command-output).
+
+### Manage local worktrees
+
+Run PacketCode at the repository root. `/worktree list` shows IDs for
+managed job checkouts and conversation forks. Inspect the source checkout,
+finish any running work and use a clean destination for apply or merge.
+
+| Command | What the preview covers |
+| --- | --- |
+| `/worktree apply <id>` | Copy changes since the checkout's original base into the current working tree as unstaged edits. Includes new nonignored files and the current contents of partially staged files. |
+| `/worktree merge <id>` | Fast-forward the current branch to the committed tip of a clean checkout. Divergent branches require manual review. |
+| `/worktree cleanup <id>` | Remove a clean checkout and keep the Git branch. Local changes, ignored files and hidden index flags prevent cleanup. Close other sessions using that checkout first. |
+
+Review the paths and branch. To confirm, repeat the same command with
+`--yes` within five minutes in the same chat. PacketCode verifies the
+registration and rebuilds the preview. A changed preview requires fresh
+confirmation. Apply and merge leave the source checkout available. Cleanup
+removes the path a fork uses for resume. Keep that checkout while you need
+to reopen the fork.
+
+Use Git directly for conflicts, transfers larger than 100 paths or a 16 MiB
+patch, protected paths, symlinks, submodule changes and remote worktrees.
 
 ## 6. Background Agents and Jobs
 
@@ -1124,7 +1199,7 @@ Background jobs are separate from foreground generation. Cancel them explicitly 
 /loop stop all
 ```
 
-packetcode asks running jobs to stop during shutdown. Active jobs found after an unclean exit recover as cancelled; they do not resume. Write-agent worktrees remain on disk for you to inspect, merge, or remove with Git.
+packetcode asks running jobs to stop during shutdown. Previously running jobs recover as abandoned. Queued jobs recover as cancelled. Write-agent worktrees remain available through `/worktree` or Git.
 
 Before destructive or broad work, a safe rhythm is:
 
@@ -1144,7 +1219,9 @@ Before destructive or broad work, a safe rhythm is:
 | `/diff [--staged\|--unstaged\|--untracked]` | Browse local changes. |
 | `/review [--staged\|--include-untracked] [--include-nits]` | Review local changes with five read-only jobs. |
 | `/steer <correction>` | Guide the active turn. |
-| `/rewind` | Preview checkpoints and restore a conversation. |
+| `/rewind` | Preview checkpoints and restore a conversation and optional files. |
+| `/shell [list\|status <id>\|output <id> [offset]\|stop <id> --yes]` | Check local background commands. |
+| `/worktree [list\|apply\|merge\|cleanup] [id] [--yes]` | Preview or confirm a managed local worktree operation. |
 | `/models` | Alias that opens the model picker. |
 | `/btw <question>` or `/btw --cancel` | Ask or cancel a separate tool-free question. |
 | `/fork [--worktree] [session-id]` | Branch a conversation and keep its original. |

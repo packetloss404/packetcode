@@ -1,6 +1,6 @@
 # Developing Packetcode
 
-Updated 2026-12-12. Start with [the maintainer handoff](maintainer-handoff.md),
+Updated 2026-12-16. Start with [the maintainer handoff](maintainer-handoff.md),
 [the changelog](../CHANGELOG.md), and `git status --short --branch`. The
 [backlog](backlog.md) records remaining work; historical audits are evidence,
 not instructions to reapply old patches.
@@ -12,6 +12,9 @@ not instructions to reapply old patches.
 | TUI model, keys and layout | `internal/app/app.go` (model, `Update`, key handling, autocomplete, `View`), `app_status.go`, `app_pickers.go` | `app_autocomplete_test.go`, `app_picker_test.go`, TUI goldens |
 | Slash commands | `internal/app/slash_dispatch.go`, `slash_registry.go`, `slashcmd*.go` | `slash_dispatch_test.go` (reads the dispatch `switch` from the package source), `slash_registry_test.go`, `slashcmd_test.go` |
 | Foreground turns and queue | `internal/app/app_turns.go`, `slashcmd_queue.go`, `slashcmd_compact.go`, `slashcmd_loop.go` | `turn_recovery_test.go`, `app_cancel_test.go`, `slashcmd_loop_test.go` |
+| Steering, goals and side questions | `internal/app/app_turns.go`, `slashcmd_goal.go`, `slashcmd_btw.go`, `internal/agent/continuation.go` | `goal_test.go`, `side_fork_test.go`, `continuation_test.go` |
+| Diff, review and session forks | `internal/app/slashcmd_diff.go`, `slashcmd_review.go`, `slashcmd_fork.go`, `internal/git` | `coding_features_test.go`, `side_fork_test.go` |
+| Local budgets, daily stats and provider headers | `internal/app/slashcmd_stats.go`, `internal/cost/history.go`, `internal/provider/rate_limit.go` | `stats_test.go`, `history_test.go`, `limits_test.go` |
 | Background job lines and Agent View | `internal/app/app_jobs.go`, `internal/ui/components/agentview`, `workflowview` | `app_worktree_test.go`, `app_jobs_e2e_test.go`, `agentview_test.go` |
 | Transcript search, scrolling and refresh | `internal/ui/components/jobs` | `search_test.go`, `refresh_test.go`, `BenchmarkRefreshJobStatus` |
 | SSH cancellation | `internal/computers/ssh_backend.go` | `ssh_cancel_test.go` and `ssh_transport_test.go` cover [late replies and shared connections](testing.md#ssh-cancellation-and-late-replies) |
@@ -26,6 +29,10 @@ not instructions to reapply old patches.
 | Mixed-model accounting and cost display | `internal/cost` (`FormatUSD` for every displayed amount), `internal/app/slashcmd_cost.go` | `tally_test.go`, `format_test.go`, `slashcmd_cost_models_test.go` |
 | Codex model catalog and effort | `internal/provider/codex/models.go`, `codex.go`, `cmd/packetcode/providers.go` | `codex_test.go`, `cmd/packetcode/providers_test.go` (fixture catalogs in a temp `CODEX_HOME`) |
 | Selected-row rendering | `internal/ui/theme/highlight.go` | `highlight_test.go`, TUI goldens |
+| Local edit guards and recovery | `internal/session/file_versions.go`, `checkpoints.go`, `shadow_git.go`, `rewind.go`, `internal/app/slashcmd_rewind.go` | `checkpoints_test.go`, `rewind_shell_test.go` and stale-write tests under `internal/tools` |
+| Local background shells and output | `internal/tools/shell_jobs.go`, `shell_output.go`, `internal/procrun/group.go`, `internal/toolout/stream.go` | `shell_jobs_test.go`, `stream_test.go`, `group_test.go` |
+| Language servers | `internal/tools/lsp_*.go`, `internal/agent/language_diagnostics.go` | `lsp_test.go` and [server requirements](code-intelligence.md) |
+| Managed transfers | `internal/jobs/transfer.go`, `internal/git/transfer.go`, `internal/app/slashcmd_worktree.go` | `transfer_test.go`, `worktree_shell_test.go` |
 | Bounded workspace reads | `internal/computers`, `internal/tools` | `local_backend_read_test.go`, `local_backend_fifo_test.go`, `read_file_test.go` |
 | Windows state persistence | `internal/atomicfile` and its persistent-state readers | `share_windows_test.go`, `share_race_test.go`; the Windows release check repeats the package ten times |
 | Offline browser manual | `docs/packetcode-manual.html` | `tests/browser/manual.spec.js` |
@@ -49,6 +56,16 @@ Test filenames are relative to the owning package. See
   decoded display text without changing the approved arguments or preview input.
 - Keep session policy separate from temporary skill grants. Running background
   jobs keep their captured policy; foreground changes do not broaden it.
+- Validate the worktree registration, revision and current file set again
+  before acting on a preview. Cleanup retains the branch and refuses local
+  changes, hidden index flags and ignored files. Recover only paths shown
+  by rewind. Preserve the user's Git history and staging area.
+- Keep a side question's messages, tools and usage separate from the
+  foreground request. Reset session approvals when switching to or from
+  a fork. Automated goals must stop on cancellation, repeated progress,
+  ambiguous decisions or exhausted budgets.
+- Display provider summaries only for explicitly marked summary events.
+  Reasoning effort and tool output detail are separate controls.
 - Persist a new job before publishing or launching it. Keep failed snapshots
   pending, and report unresolved saves at shutdown. Reserve a recovered job
   during resubmission so concurrent requests cannot launch two successors;

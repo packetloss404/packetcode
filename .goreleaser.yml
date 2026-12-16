@@ -76,6 +76,7 @@ archives:
     # only copy someone has.
     files:
       - LICENSE
+      - THIRD-PARTY-NOTICES
       - README.md
       - CHANGELOG.md
 

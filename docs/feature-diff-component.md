@@ -13,6 +13,15 @@ packetcode uses a presentation-only unified-diff component for approval previews
 
 The same parser/renderer is used after a patch completes, keeping proposed and completed output visually consistent. Diff rendering never mutates files; mutation remains in the tool implementation after permission approval.
 
+## Review and recovery
+
+`/diff` opens the local worktree picker for staged, unstaged and untracked
+files. Opening a patch keeps its contents local. `/review` explicitly sends
+a bounded patch to the review workflow. After writing, the local edit guard
+requires a fresh read if the file version changed. `/rewind` offers separate
+confirmation for [eligible file recovery](manual.md#file-recovery-limits).
+Managed worktree transfers use a [path and branch preview](manual.md#manage-local-worktrees).
+
 ## Approval Flow
 
 The flat numbered approval menu displays the specialized diff body, then:
@@ -22,7 +31,8 @@ The flat numbered approval menu displays the specialized diff body, then:
 3. Reject this request
 
 The scope note explains all arguments/paths for a tool or exact command text
-in any working directory. `/permissions` reviews rules and `/permissions reset`
+in any working directory. Remembered command approvals distinguish foreground
+and background launches. `/permissions` reviews rules and `/permissions reset`
 revokes session rules. Existing background jobs retain their captured policy;
 explicit denies remain effective.
 

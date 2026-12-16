@@ -469,6 +469,12 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 	toolReg.Register(tools.NewSpawnAgentTool(jobsMgr.AsToolsSpawner(), "", 0))
 	toolReg.Register(tools.NewCollectAgentResultsTool(jobsMgr.AsToolsSpawner(), "", 0))
 
+	if activeComputer == nil {
+		shellJobs := tools.EnableShellJobs(toolReg, runtime.SessionID, cfg.OutputFilter())
+		runtime.AddCleanup(shellJobs.Close)
+		runtime.SystemPrompt += "\n\nFor a long-lived local server or watcher use execute_command with background:true. Use the returned job ID with job_status and job_output. Stop it with job_kill when done. Shell jobs stop on session change or exit."
+	}
+
 	workflowEngine := workflow.NewEngine(jobsMgr)
 	workflowEngine.SetTokenBudget(cfg.Behavior.WorkflowTokenBudget)
 

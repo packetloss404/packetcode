@@ -363,7 +363,11 @@ git -C <worktree-path> log --oneline --decorate -5
 git cherry-pick <commit>
 ```
 
-If the job left uncommitted edits, review and commit them in its worktree, or transfer the diff manually. Packetcode does not merge branches, copy uncommitted edits, remove worktrees, or delete branches automatically. Do not assume a completed result means a commit exists.
+For a finished local job, `/worktree apply <id>` previews its working copy
+relative to the original base, including new nonignored files. For a clean,
+committed branch use `/worktree merge <id>` to preview a fast-forward. To
+remove a clean checkout while keeping its branch, preview `/worktree cleanup <id>`. Repeat with `--yes` after checking the paths. See [worktree limits](manual.md#manage-local-worktrees).
+For remote jobs use Git on the remote computer.
 
 When several write jobs are necessary, assign disjoint files or run them sequentially. Parallel worktrees prevent direct checkout corruption, but overlapping changes can still create difficult merges.
 
@@ -789,7 +793,7 @@ Ask agents for conclusions, evidence paths, commands run, and unresolved risksâ€
 | --- | --- | --- |
 | Automation | `packetcode run` one-turn execution, session resume, fail-closed approval, versioned JSON with total elapsed time and usage. | Optional provider/tool/approval phase timing for benchmark attribution. |
 | Agents | Bounded concurrent jobs, nested depth, persistence, cancellation, live transcripts, result lifecycle. | Resuming active execution after restart; arbitrary clarification questions. |
-| Write isolation | Dedicated worktree and branch from committed `HEAD`. | Automatic apply/merge, cleanup, conflict resolution, dirty-checkout cloning. |
+| Write isolation | Dedicated worktree from committed `HEAD` with confirmed local apply, fast-forward and cleanup. | Automatic transfers, conflict resolution, dirty-checkout cloning. |
 | Workflows | Versioned schema, offline validation, sequential phases, single/parallel steps, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets. | Explicit pipeline stages and a broader versioned example library. |
 | Terminal | Native scrollback, bounded live region, sanitized output, multiline fallbacks. | Uniform true Shift+Enter reporting across terminals. |
 | MCP | Stdio startup/discovery/calls, namespaced tools, policies, logs, per-server restart; reviewed Streamable HTTP trust contract/validator. | The Streamable HTTP transport itself, live config reload, prompts/resources. |

@@ -1,6 +1,6 @@
 # Packetcode Maintainer Handoff
 
-Updated: 2026-12-15
+Updated 2026-12-16
 
 ## December 2026 state
 
@@ -18,6 +18,24 @@ files matched the local release, including the six archives covered by the
 signed checksums. The [gallery captures](images/README.md) use the published
 Linux x86-64 executable. Run all three native checks again on the next
 release commit.
+
+### Unreleased CLI work
+
+Commits `a7c6d21` and `d4bd104` add local diff and review, steering, scoped
+model selection, rate-limit feedback, rewind, side questions, forks, goals,
+usage history, summary controls and budgets. Use the
+[command reference](feature-slash-commands.md) and [regression map](development.md).
+Verify provider-specific reports separately with authorized test accounts.
+Ordinary tests use fixtures.
+
+### Local file and process changes
+
+The [developer map](development.md) and [test plan](testing.md) cover
+read-version guards, private Git checkpoints, contained background shells,
+large output paging, [language servers](code-intelligence.md) and confirmed
+[worktree transfers](manual.md#manage-local-worktrees). Use the test fixtures
+before exercising a real workspace. Test transfer conflicts and cancellation
+on the target OS. Native release checks still apply to the exact commit.
 
 **Unreleased SubQ changes.** The [December 15 checks](testing.md#subq-savant-remediation)
 cover whole-batch validation, ambiguous delivery, per-request receipts,
@@ -95,8 +113,8 @@ status, mixed-model cost attribution and labels, bounded regular-file reads,
 the manual's mobile/print layouts, and Windows save contention with active
 persistent-state readers. The `v0.6.1` preflight blocked publication after
 catching the Windows failure; its fix proceeds in `v0.6.2`.
-Cost tallies retain aggregate fields and
-add model buckets; older binaries can discard those buckets. The
+Cost tallies retain aggregate fields, per-model buckets and up to 90 UTC days
+of numeric history. Older binaries can discard fields they do not recognize. The
 [SSH cancellation tests](testing.md#ssh-cancellation-and-late-replies)
 use a pinned loopback server. The external checks in the coverage guide
 remain open.
@@ -362,7 +380,7 @@ Inside Packetcode:
   Streamable HTTP design gate; the transport is not shipped.
 - [docs/troubleshooting.md](troubleshooting.md): common setup and runtime
   failures.
-- [backlog.md](backlog.md): unshipped work only.
+- [backlog.md](backlog.md) tracks remaining work and scope decisions.
 
 When behavior changes, update the focused reference, the relevant manual
 section, README if the user-facing surface changed, and `CHANGELOG.md`.
@@ -504,12 +522,11 @@ steps are:
 3. Return to the Bubble Tea v2 migration for enhanced key reporting and
    synchronized output against the committed golden/protocol contract; add tall
    approval/tool fixtures and a native ConPTY evidence lane alongside it.
-4. Continue other v1 readiness work: provider catalogue freshness, opt-in live
-   contract tests, and raising `execute_command`'s own output cap now that
-   oversized tool output spills to `internal/toolout`.
-5. If Streamable HTTP MCP is selected, implement it only against
-   `packetcode-mcp-http-trust-v1`; independently, add workflow pipeline stages,
-   safe worktree apply/cleanup assistance, and cross-line transcript search.
+4. Update provider catalogue metadata, add opt-in live contract tests and
+   review count caps for search and directory results.
+5. Implement Streamable HTTP MCP only against `packetcode-mcp-http-trust-v1`.
+   Other open work includes workflow pipeline stages, queue editing and
+   cross-line transcript search.
 6. Continue the PacketADE/BridgeCode ledger from
    [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)
    and

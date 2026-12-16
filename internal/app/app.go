@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
+
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/packetcode/packetcode/internal/agent"
@@ -177,14 +179,17 @@ type Deps struct {
 }
 
 type App struct {
-	reasoningMode string
-	latestLimits  map[[2]string]provider.RateLimitNotice
-	warnedMonth   string
-	warnedLevel   int
-	goal          *goalState
-	side          *sideQuestion
-	fork          *forkRequest
-	deps          Deps
+	worktreeBusy   bool
+	worktreeCancel context.CancelFunc
+	transfer       transferPreview
+	reasoningMode  string
+	latestLimits   map[[2]string]provider.RateLimitNotice
+	warnedMonth    string
+	warnedLevel    int
+	goal           *goalState
+	side           *sideQuestion
+	fork           *forkRequest
+	deps           Deps
 
 	// UI components.
 	topbar        topbar.Model
@@ -600,9 +605,26 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case tea.KeyMsg:
+		if a.worktreeBusy {
+			if a.worktreeCancel != nil && (msg.Type == tea.KeyCtrlC || msg.Type == tea.KeyEsc) {
+				a.worktreeCancel()
+				return a, nil
+			}
+			// Preserve a draft until the operation completes. Do not
+			// dispatch a new command against an in-flight Git mutation.
+			if msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace || msg.Type == tea.KeyBackspace {
+				var cmd tea.Cmd
+				a.input, cmd = a.input.Update(msg)
+				return a, cmd
+			}
+			return a, nil
+		}
 		return a.handleKey(msg)
 
 	case input.SubmitMsg:
+		if a.worktreeBusy {
+			return a, nil
+		}
 		// Record every submission for Up/Down recall before it is dispatched.
 		a.recordHistory(msg.Text)
 		// Force-close the autocomplete popup at the start of the submit
@@ -784,6 +806,22 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case catalogSwitchDone:
 		return a.handleCatalogSwitchDone(msg)
 
+	case worktreeList:
+		a.conversation.AppendSystem(a.deps.Config.OutputFilter().Text(terminaltext.Clean(string(msg))))
+		return a, nil
+	case worktreeDone:
+		a.worktreeBusy = false
+		a.worktreeCancel = nil
+		if msg.preview.hash != "" {
+			a.transfer = msg.preview
+		}
+		a.conversation.AppendSystem(a.deps.Config.OutputFilter().Text(terminaltext.Clean(msg.message)))
+		return a, nil
+	case shellStopped:
+		if s := a.deps.Sessions.Current(); s != nil && s.ID == msg.session {
+			a.conversation.AppendSystem(terminaltext.Clean(msg.text))
+		}
+		return a, nil
 	case sideAnswer:
 		a.finishSide(msg)
 		a.checkBudgetWarning()
@@ -1546,6 +1584,9 @@ func agentLoopDetection(cfg *config.Config) agent.LoopDetectionConfig {
 
 // CancelPendingRequests closes independent UI operations after the event loop exits.
 func (a *App) CancelPendingRequests() {
+	if a.worktreeCancel != nil {
+		a.worktreeCancel()
+	}
 	if a.side != nil {
 		a.side.cancel()
 	}

@@ -220,6 +220,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	}
 	extraTools = append(extraTools, tools.NewReadToolOutputTool(outputStore))
 	toolReg := m.buildJobToolRegistryForBackend(j.Depth, j.AllowWrite, j.ID, backups, extraTools, runtimeBackend, jobRoot)
+	tools.SetShellOutputFilter(toolReg, m.cfg.OutputFilter)
 
 	systemPrompt := req.SystemPrompt
 	if systemPrompt == "" && systemPromptFor != nil {

@@ -234,6 +234,66 @@ redirect refusal, rate limits and stalled response bodies. The
 of disagreement with the local estimate, prompt hooks, queue order,
 timeouts, Ctrl+C and stale replies after switching models or sessions.
 
+## Local editing, recovery and shell jobs
+
+Use a disposable local Git repository. These focused checks use temporary
+files, synthetic messages, local processes and controlled responses.
+
+```text
+go test ./internal/tools -run 'Test(StaleWrite|Shell|BackgroundShell|LSP)'
+go test ./internal/session -run 'Test(ShellCheckpoint|Rewind|PruneBackups)'
+go test ./internal/app -run 'Test(Rewind|Fork|Worktree|Shell)'
+go test ./internal/jobs -run TestManaged
+go test ./internal/toolout ./internal/procrun
+```
+
+- **Stale edits.** Read a file, change it outside the app, and try both
+  `write_file` and `patch_file`. Each should request a fresh read and preserve
+  the external change. The tests include same-size changes with a restored
+  timestamp, empty files, partial reads, deleted files and session switches.
+  The local guard compares the recorded file version and backup immediately
+  before replacement. Another process can still race that final check.
+  SSH edits and commands issued through a shell do not have this guard.
+- **Rewind.** The [checkpoint tests](../internal/session/checkpoints_test.go)
+  verify mixed shell and native edits, renames, deletions, ignored files,
+  permission-sensitive paths, conflicts, failed-save rollback and retention.
+  The [picker test](../internal/app/rewind_shell_test.go) runs a foreground
+  shell, previews a new file, confirms restoration and checks the resulting
+  conversation. Also check that Cancel is initially selected and that the
+  project Git index and HEAD remain unchanged.
+- **Recovery limits.** The live session records eligible worktree changes
+  around approved synchronous shell commands, including failed commands.
+  Concurrent edits during that window can appear in the same preview.
+  Check every listed path. The private Git stores contain changed
+  before-images. Ignored untracked files, sensitive filenames, recognized
+  credentials, symlinks and non-regular files are excluded from shell
+  recovery. Scans stop at 10,000 paths or 32 MiB of regular file data.
+  The shadow history retains up to 32 batches and 128 MiB per run.
+  Restores validate up to 32 MiB of file images. Shell effects outside the
+  project, background jobs, staging and Git commits are outside its scope.
+  Resuming, undoing and restarting invalidate earlier file checkpoints.
+  Startup prunes inactive backup trees after 14 days by default.
+- **Shell lifetime and output.** Start a harmless local background command
+  with `execute_command` and `background: true`. Use `/shell` and
+  `/shell output <id>` to inspect it. Confirm `/shell stop <id> --yes`
+  stops the command and that a new session cannot access its ID or output.
+  The tests exercise deadlines, process groups, bounded tail paging,
+  redaction before storage and spill-handle invalidation.
+- **Worktrees.** For a completed write job or a local fork, use
+  `/worktree list` and preview `apply`, `merge` or `cleanup` with its ID.
+  Confirm only after inspecting the preview. Test a change between preview
+  and confirmation. It must invalidate the preview. The [managed worktree
+  tests](../internal/jobs/transfer_test.go) also check protected paths,
+  changed branches and cleanup with ignored files present.
+- **Language servers.** The `TestLSP` tests cover availability, local
+  executable trust, protocol bounds, navigation and diagnostics using
+  a temporary server. A missing server returns an unavailable result.
+  To exercise a trusted installed `gopls`, explicitly set
+  `PACKETCODE_TEST_GOPLS=1` for `go test ./internal/tools -run TestLSPInstalledGopls`.
+  Check `lsp_diagnostics` and `lsp_navigation` in a local session.
+  Optional automatic checks require `[behavior] auto_lsp = true` and
+  an applicable permission grant.
+
 ## Advertised feature map
 
 - **CLI and headless automation:** `cmd/packetcode` tests cover public command

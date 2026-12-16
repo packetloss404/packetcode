@@ -154,6 +154,7 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	}
 	a.cancelTurn = cancel
 	a.steering = &agent.Steering{}
+	ctx = a.withFileCheckpoints(ctx)
 	stream := a.agent.RunWithSteering(a.observeLimits(ctx), turnText, a.steering)
 
 	cmds := []tea.Cmd{a.spinner.Start("Working…"), readAgentEvent(stream)}

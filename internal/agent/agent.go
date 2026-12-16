@@ -250,6 +250,8 @@ func (a *Agent) submitPrompt(ctx context.Context, userMessage string) error {
 func (a *Agent) run(ctx context.Context, userMessage string, events chan<- AgentEvent, steering *Steering) {
 	defer close(events)
 	defer steering.close()
+	finishFiles := a.session.BeginFileCheckpoint(ctx)
+	defer func() { finishFiles() }()
 	if err := a.submitPrompt(ctx, userMessage); err != nil {
 		events <- AgentEvent{Type: EventError, Error: err}
 		return
@@ -278,6 +280,8 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 				events <- AgentEvent{Type: EventError, Error: err}
 				return
 			}
+			finishFiles()
+			finishFiles = a.session.BeginFileCheckpoint(ctx)
 			if err := a.submitPrompt(ctx, text); err != nil {
 				events <- AgentEvent{Type: EventError, Error: err}
 				return
@@ -660,6 +664,9 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 		// "tool itself failed to run" (err != nil). The latter still
 		// becomes a tool-role message so the LLM can adapt.
 		res = tools.ToolResult{Content: fmt.Sprintf("tool execution failed: %s", err), IsError: true}
+	}
+	if !res.IsError {
+		a.appendLanguageDiagnostics(ctx, tool, params, &res)
 	}
 	if a.hooks != nil {
 		hookOut, hookErr := a.hooks.RunPostToolUse(ctx, hooks.ToolPayload{

@@ -214,6 +214,7 @@ func (a *App) rebindSessionScopedTools(sessionID string) error {
 	if err := bk.SwitchSession(sessionID); err != nil {
 		return fmt.Errorf("rebind backups: %w", err)
 	}
+	tools.ResetShellJobs(a.deps.Tools, sessionID)
 	a.backups = bk
 	a.deps.Backups = bk
 	if a.deps.Tools != nil {

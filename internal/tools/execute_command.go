@@ -14,12 +14,14 @@ import (
 
 	"github.com/packetcode/packetcode/internal/computers"
 	"github.com/packetcode/packetcode/internal/procrun"
+	"github.com/packetcode/packetcode/internal/redact"
+	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/toolout"
 )
 
 const (
 	defaultExecTimeout = 60 * time.Second
 	maxExecTimeout     = 10 * time.Minute
-	maxExecOutputBytes = 100 * 1024
 
 	// streamChunkFlushBytes bounds how large a single live chunk grows before
 	// it is flushed to the sink even without a newline. Keeps chunks reasonably
@@ -32,6 +34,9 @@ type ExecuteCommandTool struct {
 	Root       string
 	Backend    computers.RuntimeBackend
 	backendErr error
+	output     *toolout.Store
+	filter     *redact.Filter
+	shells     *ShellJobs
 }
 
 func NewExecuteCommandTool(root string) *ExecuteCommandTool {
@@ -49,16 +54,21 @@ func NewExecuteCommandToolWithBackend(backend computers.RuntimeBackend) *Execute
 func (*ExecuteCommandTool) Name() string           { return "execute_command" }
 func (*ExecuteCommandTool) RequiresApproval() bool { return true }
 func (t *ExecuteCommandTool) Schema() json.RawMessage {
-	return executeCommandSchema(t.runtimeSafetyText())
+	return executeCommandSchema(t.runtimeSafetyText(), t.shells != nil)
 }
 func (t *ExecuteCommandTool) Description() string {
-	return "Execute a shell command and capture stdout+stderr. Requires user approval. " + t.runtimeSafetyText()
+	desc := "Execute a shell command and capture stdout+stderr. Requires user approval. " + t.runtimeSafetyText()
+	if t.shells != nil {
+		desc += " For long builds or dev servers use background:true without shell detachment, then job_status, job_output and job_kill."
+	}
+	return desc
 }
 
 type executeCommandParams struct {
 	Command    string `json:"command"`
 	CWD        string `json:"cwd,omitempty"`
 	TimeoutSec int    `json:"timeout_sec,omitempty"`
+	Background bool   `json:"background,omitempty"`
 }
 
 // Execute runs the command and returns its bounded combined output. It is the
@@ -70,11 +80,6 @@ func (t *ExecuteCommandTool) Execute(ctx context.Context, raw json.RawMessage) (
 // ExecuteStreaming runs the command, teeing live stdout/stderr to sink as the
 // process produces output, and returns the same bounded ToolResult that Execute
 // would. A nil sink disables live streaming and is equivalent to Execute.
-//
-// The live feed is purely additive: the bounded-buffer cap (head-preserving,
-// 100KB) and the process-tree cancellation via cmdCtx are unchanged. The sink
-// observes the full uncapped byte stream for display only; the model-facing
-// result still comes solely from the BoundedBuffer.
 func (t *ExecuteCommandTool) ExecuteStreaming(ctx context.Context, raw json.RawMessage, sink OutputSink) (ToolResult, error) {
 	var p executeCommandParams
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -84,7 +89,7 @@ func (t *ExecuteCommandTool) ExecuteStreaming(ctx context.Context, raw json.RawM
 		return ToolResult{Content: "execute_command: command is empty", IsError: true}, nil
 	}
 	if t.backendErr != nil {
-		return ToolResult{Content: fmt.Sprintf("execute_command: %s", t.backendErr), IsError: true}, nil
+		return ToolResult{Content: "execute_command: " + t.filter.Text(t.backendErr.Error()), IsError: true}, nil
 	}
 
 	cwd := t.Backend.Root()
@@ -92,37 +97,47 @@ func (t *ExecuteCommandTool) ExecuteStreaming(ctx context.Context, raw json.RawM
 	if p.CWD != "" {
 		resolved, err := t.Backend.Resolve(ctx, p.CWD, false)
 		if err != nil {
-			return ToolResult{Content: fmt.Sprintf("execute_command: %s", err), IsError: true}, nil
+			return ToolResult{Content: "execute_command: " + t.filter.Text(err.Error()), IsError: true}, nil
 		}
 		cwd = resolved
 		cwdArg = p.CWD
 	}
 
+	if p.Background {
+		if t.shells == nil {
+			return ToolResult{Content: "Background shells are available only in a local interactive chat.", IsError: true}, nil
+		}
+		return t.shells.start(ctx, p, cwdArg)
+	}
 	timeout := defaultExecTimeout
 	if p.TimeoutSec > 0 {
-		timeout = time.Duration(p.TimeoutSec) * time.Second
-		if timeout > maxExecTimeout {
-			timeout = maxExecTimeout
-		}
+		timeout = time.Duration(min(p.TimeoutSec, int(maxExecTimeout/time.Second))) * time.Second
 	}
-	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
-	// The BoundedBuffer always backs the final result (capped, head-preserving).
-	// When a sink is supplied, fan output out to a live chunker as well via an
-	// io.MultiWriter — the sink sees the uncapped stream incrementally without
-	// affecting the cap. Both writers run on the same goroutine os/exec uses to
-	// copy the pipe, so ordering and the cap are preserved exactly as before.
-	out := procrun.NewBoundedBuffer(maxExecOutputBytes)
-	var dst io.Writer = out
+	capture := t.output.NewStream(t.Name())
+	_, _ = io.WriteString(capture, "$ "+t.filter.Text(p.Command)+"\n")
+	if cwd != t.Root {
+		_, _ = io.WriteString(capture, "(cwd: "+t.filter.Text(cwd)+")\n")
+	}
+	var dst io.Writer = capture
 	var chunker *chunkWriter
 	if sink != nil {
 		chunker = newChunkWriter(sink)
-		dst = io.MultiWriter(out, chunker)
+		dst = io.MultiWriter(capture, chunker)
 	}
-	execResult, runErr := t.Backend.Execute(cmdCtx, p.Command, cwdArg, dst)
+	writer := shellOutput{dst: dst, filter: t.filter}
+	if !t.shells.Running() {
+		defer session.BeginShellCheckpoint(ctx)()
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	execResult, runErr := t.Backend.Execute(cmdCtx, p.Command, cwdArg, &writer)
+	writer.finish()
 	if chunker != nil {
 		chunker.flush()
+	}
+	if writer.needsNewline {
+		_, _ = io.WriteString(capture, "\n")
 	}
 	exitCode := execResult.ExitCode
 	if runErr != nil {
@@ -131,23 +146,7 @@ func (t *ExecuteCommandTool) ExecuteStreaming(ctx context.Context, raw json.RawM
 
 	timedOut := cmdCtx.Err() == context.DeadlineExceeded
 	canceled := cmdCtx.Err() == context.Canceled
-	truncated := out.Truncated()
-	outBytes := out.Bytes()
-
 	var b strings.Builder
-	fmt.Fprintf(&b, "$ %s\n", p.Command)
-	if cwd != t.Root {
-		fmt.Fprintf(&b, "(cwd: %s)\n", cwd)
-	}
-	if len(outBytes) > 0 {
-		b.Write(outBytes)
-		if !strings.HasSuffix(string(outBytes), "\n") {
-			b.WriteByte('\n')
-		}
-	}
-	if truncated {
-		b.WriteString("...[output truncated at 100KB]...\n")
-	}
 	teardown := describeTeardown(execResult.Teardown)
 	switch {
 	case timedOut:
@@ -163,16 +162,18 @@ func (t *ExecuteCommandTool) ExecuteStreaming(ctx context.Context, raw json.RawM
 	if runErr != nil {
 		fmt.Fprintf(&b, "\n[backend error: %s]", runErr)
 	}
+	_, _ = io.WriteString(capture, t.filter.Text(b.String()))
+	text, truncated := capture.Finish()
 	isError := timedOut || canceled || exitCode != 0 || runErr != nil
 	return ToolResult{
-		Content: b.String(),
+		Content: text,
 		IsError: isError,
 		Metadata: map[string]any{
 			"exit_code": exitCode,
 			"timed_out": timedOut,
 			"canceled":  canceled,
 			"truncated": truncated,
-			"cwd":       cwd,
+			"cwd":       t.filter.Text(cwd),
 			"teardown":  teardownMetadata(execResult.Teardown),
 		},
 	}, nil
@@ -180,7 +181,7 @@ func (t *ExecuteCommandTool) ExecuteStreaming(ctx context.Context, raw json.RawM
 
 func (t *ExecuteCommandTool) runtimeSafetyText() string {
 	if t.Backend != nil && t.Backend.Kind() == computers.KindSSH {
-		return "Runs through the remote host's POSIX login shell inside the pinned Packet Computer workspace. Output is truncated past 100KB."
+		return "Runs through the remote host's POSIX login shell inside the pinned Packet Computer workspace. Large output has a head and tail. Use read_tool_output when a handle is provided."
 	}
 	return ExecuteRuntimeSafetyText()
 }
@@ -247,24 +248,24 @@ func lastIndexByte(b []byte, c byte) int {
 	return -1
 }
 
-func executeCommandSchema(safety string) json.RawMessage {
+func executeCommandSchema(safety string, background bool) json.RawMessage {
 	desc := "Shell command to execute. " + safety
-	schema := map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"command": map[string]any{"type": "string", "description": desc},
-			"cwd": map[string]any{
-				"type":        "string",
-				"description": "Working directory relative to project root. Defaults to project root.",
-			},
-			"timeout_sec": map[string]any{
-				"type":        "integer",
-				"description": "Maximum execution time in seconds. Default 60, max 600.",
-			},
+	properties := map[string]any{
+		"command": map[string]any{"type": "string", "description": desc},
+		"cwd": map[string]any{
+			"type":        "string",
+			"description": "Working directory relative to project root. Defaults to project root.",
 		},
-		"required": []string{"command"},
+		"timeout_sec": map[string]any{
+			"type":        "integer",
+			"description": "Maximum execution time in seconds. Default 60, max 600.",
+		},
 	}
-	raw, _ := json.Marshal(schema)
+	if background {
+		properties["background"] = map[string]any{"type": "boolean", "description": "Run in this chat after the current turn. Defaults to false. Use job_status, job_output and job_kill with the returned id."}
+		properties["timeout_sec"] = map[string]any{"type": "integer", "description": "Foreground default 60, max 600. Background default until session ends, optional 1 to 86400 seconds."}
+	}
+	raw, _ := json.Marshal(map[string]any{"type": "object", "properties": properties, "required": []string{"command"}})
 	return raw
 }
 
@@ -312,7 +313,7 @@ func shellRuntimeInfo() ShellRuntimeInfo {
 
 func (i ShellRuntimeInfo) SafetyText() string {
 	if i.OS != "windows" {
-		return "Runs through sh -c on this host; use explicit interpreters for shell-specific syntax. Output is truncated past 100KB."
+		return "Runs through sh -c on this host; use explicit interpreters for shell-specific syntax. Large output has a head and tail. Use read_tool_output when a handle is provided."
 	}
 	available := []string{}
 	if i.PowerShell {
@@ -330,7 +331,7 @@ func (i ShellRuntimeInfo) SafetyText() string {
 	if len(available) == 0 {
 		available = append(available, "CMD-compatible shell")
 	}
-	return fmt.Sprintf("Runs through %s on this Windows host. For PowerShell, WSL, or Git Bash syntax, invoke that runtime explicitly (for example powershell -NoProfile -Command ..., wsl ..., or bash -lc ...). Available: %s. Output is truncated past 100KB.", i.Default, strings.Join(available, ", "))
+	return fmt.Sprintf("Runs through %s on this Windows host. For PowerShell, WSL, or Git Bash syntax, invoke that runtime explicitly (for example powershell -NoProfile -Command ..., wsl ..., or bash -lc ...). Available: %s. Large output has a head and tail. Use read_tool_output when a handle is provided.", i.Default, strings.Join(available, ", "))
 }
 
 func lookPath(file string) (string, bool) {

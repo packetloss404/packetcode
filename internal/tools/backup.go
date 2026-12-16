@@ -1,5 +1,30 @@
 package tools
 
+import (
+	"context"
+	"path/filepath"
+
+	"github.com/packetcode/packetcode/internal/computers"
+)
+
+func localToolPath(backend computers.RuntimeBackend, name string) string {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(backend.Root(), name)
+}
+
+func writeChecked(ctx context.Context, backend computers.RuntimeBackend, backups BackupManager, path, resolved string, original, data []byte) error {
+	local, ok := backend.(*computers.LocalBackend)
+	guard, tracked := backups.(interface {
+		CheckWrite(string, string, []byte) error
+	})
+	if !ok || !tracked {
+		return backend.WriteFile(ctx, path, data)
+	}
+	return local.WriteFileChecked(ctx, path, data, func() error { return guard.CheckWrite(resolved, localToolPath(backend, path), original) })
+}
+
 // BackupManager is the contract write_file and patch_file use to snapshot
 // a file before modifying it. The session package provides the concrete
 // implementation; defining the interface here keeps the tools package

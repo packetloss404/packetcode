@@ -10,13 +10,27 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/provider <slug>` | Switch provider. |
 | `/provider add [slug]` | Open provider picker/key entry. |
 | `/model` / `/models` | Open model picker. |
-| `/model <id>` | Switch model. |
+| `/model [--session] [id]` | Change the model for this chat or save a default. |
+| `/reasoning [off\|concise\|detailed]` | Choose summary detail where supported. |
+| `/verbose [on\|off]` | Show detailed tool output and legacy traces. |
 | `/effort [level]` | Show or set a model's reasoning effort; `default` resets it. |
 
 ## Sessions and Foreground Work
 
 | Command | Action |
 | --- | --- |
+| `/btw <question>` or `/btw --cancel` | Ask or cancel a separate tool-free question. |
+| `/fork [--worktree] [id]` | Copy a conversation, optionally in a new local checkout. |
+| `/goal [--turns N] [--tokens N] <objective> [--done-when <criteria>]` | Start a bounded task. Use `/goal status` and `/goal stop`. |
+| `/shell [list\|status <id>\|output <id> [offset]\|stop <id> --yes]` | Inspect or stop a local shell job. |
+| `/worktree [list\|apply\|merge\|cleanup] [id] [--yes]` | Preview a local operation and confirm within five minutes. |
+| `/steer <correction>` | Guide the next request in an active turn. |
+| `/diff [--staged\|--unstaged\|--untracked]` | Inspect local changes. |
+| `/review [--staged\|--include-untracked] [--include-nits]` | Run the read-only review workflow. |
+| `/rewind` | Preview checkpoints and choose what to restore. |
+| `/stats [days]` | Show up to 90 days of local usage. |
+| `/limits [budget <USD\|off> [percent]]` | Show provider reports and configure local warnings. |
+| `/resume [id]` | Choose a saved session or resume by ID. |
 | `/sessions` | List sessions. |
 | `/sessions resume <id>` | Resume by full ID or unique prefix. |
 | `/sessions rename <name>` | Rename current session. |

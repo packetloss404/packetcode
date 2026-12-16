@@ -73,3 +73,33 @@ func TestLocalBackend_Execute_LingeringChildIsNotAFailure(t *testing.T) {
 	assert.Equal(t, 0, res.ExitCode)
 	assert.Contains(t, out.String(), "started")
 }
+
+// A successful command can exit while the consumer is busy handling a
+// previous chunk. A foreground pipe timeout must never drop its tail.
+type slowShellSink struct {
+	once bool
+	bytes.Buffer
+}
+
+func (s *slowShellSink) Write(p []byte) (int, error) {
+	if !s.once {
+		s.once = true
+		time.Sleep(550 * time.Millisecond)
+	}
+	return s.Buffer.Write(p)
+}
+
+func TestShellOutputDrainsAfterLeaderExit(t *testing.T) {
+	dir := t.TempDir()
+	b, err := NewLocalBackend(dir)
+	require.NoError(t, err)
+	var sink slowShellSink
+	cmd := "echo first; sleep 0.05; echo last"
+	if runtime.GOOS == "windows" {
+		cmd = "echo first& echo last"
+	}
+	result, err := b.Execute(t.Context(), cmd, ".", &sink)
+	require.NoError(t, err)
+	require.Zero(t, result.ExitCode)
+	require.Contains(t, sink.String(), "last")
+}

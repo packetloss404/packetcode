@@ -18,6 +18,10 @@ packetcode supports these provider slugs:
 | `ollama` | No | Uses a reachable Ollama server. |
 | custom slug | Optional | Uses a user-configured OpenAI-compatible `/v1` endpoint. |
 
+Models with tool support can request [language server diagnostics and navigation](code-intelligence.md#language-servers)
+in a local foreground session. The server runs locally under the tool
+permission policy. As with other tools, its results can enter model context.
+
 `/limits` reads the last supported foreground response for the selected
 provider and model. The shared HTTP and Savant transports recognize numeric
 `X-RateLimit-Limit-*` and `X-RateLimit-Remaining-*` values for requests

@@ -119,11 +119,13 @@ for archive in $expected; do
 	else
 		bad "$archive does not contain $binary"
 	fi
-	if printf '%s\n' "$listing" | grep -qx "LICENSE"; then
-		ok "$archive carries LICENSE"
-	else
-		bad "$archive does not carry LICENSE"
-	fi
+	for notice in LICENSE THIRD-PARTY-NOTICES; do
+		if printf '%s\n' "$listing" | grep -qx "$notice"; then
+			ok "$archive carries $notice"
+		else
+			bad "$archive does not carry $notice"
+		fi
+	done
 done
 
 # The release driver signs checksums only after these archive checks pass.

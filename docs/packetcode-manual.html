@@ -714,7 +714,18 @@ action = "ask"</code></pre>
 /clear</code></pre>
         <p><code>/stats</code> shows seven UTC days of local usage by day and model. Choose up to 90 days with <code>/stats 30</code> or another window. Cache counts are included in input. Missing prices and receipts can make estimates incomplete. Older undated totals stay in <code>/cost</code>. A confirmed cost reset also clears daily history.</p>
         <p><code>/limits</code> shows available request and token limits from the latest supported foreground response for the current provider and model. The local monthly estimate includes all providers and uses UTC months. <code>/limits budget 25 80</code> saves a $25 advisory budget. PacketCode warns at 80% and 100% without blocking requests. Disable warnings with <code>/limits budget off</code>.</p>
-        <p><code>/rewind</code> previews an earlier prompt and opens the preceding history in a new session. The original stays available through <code>/resume</code>. Cancel is selected initially. File recovery is optional for verified local native edits from this run. It can remove newly created files. It excludes remote files, shell changes and background jobs. Restarting, resuming or undoing invalidates older file checkpoints.</p>
+        <p><code>/rewind</code> previews an earlier prompt and opens the preceding history in a new session. The original stays available through <code>/resume</code>. Cancel is selected initially. Review every file before confirming. Restoration can remove new files.</p>
+        <p>Local recovery includes native writes and eligible edits, deletions and renames made during foreground shell commands. Concurrent editor changes can appear in the same preview. PacketCode checks for conflicts and keeps private Git copies of changed originals. Shell scans are limited to 10,000 paths and 32 MiB. They exclude sensitive paths, recognized secrets, ignored untracked files, symlinks, remote files and background jobs. Git commits and staging stay unchanged. Restarting, resuming or undoing invalidates previous file checkpoints.</p>
+        <p>Local native edits compare against the last file read. If the file changed, read it again before editing. Ask for type checks, definitions or references through an installed language server. Approve only trusted programs and projects. Automatic checks require <code>auto_lsp</code> and an existing policy allowance for <code>lsp_diagnostics</code>.</p>
+        <h3 id="local-shell-jobs">Local background commands</h3>
+        <p>Ask the agent to run a local watcher or server in the background. Verify the command and lifetime at approval. Shell jobs stop when switching chats or exiting normally. Each keeps its latest 256 KiB. For long foreground results the agent can retrieve stored pages with <code>read_tool_output</code> when a handle is available.</p>
+        <pre><code>/shell list
+/shell status &lt;id&gt;
+/shell output &lt;id&gt; [offset]
+/shell stop &lt;id&gt; --yes</code></pre>
+        <h3 id="manage-local-worktrees">Manage local worktrees</h3>
+        <p>At the repository root, use <code>/worktree list</code> for a finished job or fork ID. Preview <code>/worktree apply &lt;id&gt;</code> for unstaged changes or <code>/worktree merge &lt;id&gt;</code> for a committed fast-forward. Both need a clean destination. Preview <code>/worktree cleanup &lt;id&gt;</code> to remove a clean checkout and retain the branch. Close other sessions first. A fork needs that directory to resume.</p>
+        <p>Inspect the files, then repeat the same command with <code>--yes</code> within five minutes. Changed previews need fresh confirmation. Use Git directly for conflicts, protected paths, symlinks, submodules or transfers above 100 paths or 16 MiB.</p>
         <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup; Git remains the durable rollback mechanism. Where a provider reports them, cache creation/read counts flow through sessions, jobs, <code>/cost</code>, and statusline JSON as subsets of input, not extra tokens. Pricing is an estimate, and unknown/local/subscription-backed models may display <code>$0</code> even when provider plan limits apply.</p>
       </section>
 
@@ -1167,6 +1178,8 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/diff [--staged|--unstaged|--untracked]</code></td><td>Browse local worktree changes.</td></tr>
               <tr><td><code>/review [--staged|--include-untracked] [--include-nits]</code></td><td>Run a five-job review.</td></tr>
               <tr><td><code>/steer &lt;correction&gt;</code></td><td>Guide an active turn.</td></tr>
+              <tr><td><code>/shell</code></td><td>List local background commands. Use output, status or stop with an ID.</td></tr>
+              <tr><td><code>/worktree</code></td><td>List managed checkouts. Preview apply, merge or cleanup, then confirm with <code>--yes</code>.</td></tr>
               <tr><td><code>/rewind</code></td><td>Choose a checkpoint and preview recovery.</td></tr>
               <tr><td><code>/btw &lt;question&gt;</code> or <code>/btw --cancel</code></td><td>Ask or cancel a tool-free side question.</td></tr>
               <tr><td><code>/fork [--worktree] [session-id]</code></td><td>Branch a conversation and keep the original.</td></tr>

@@ -31,16 +31,27 @@ type Change struct {
 type repo struct {
 	root    string
 	options []string
+	index   string // optional private index for worktree previews
 }
 
 // read never shells out through a pager, external diff driver or textconv.
 // Bound output even for a single very large path and kill on overflow.
 func (r repo) read(ctx context.Context, limit int, args ...string) ([]byte, error) {
+	return r.run(ctx, nil, limit, args...)
+}
+
+func (r repo) run(ctx context.Context, input []byte, limit int, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append(r.options, args...)...)
 	cmd.Dir = r.root
 	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	if r.index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+r.index)
+	}
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	cmd.WaitDelay = time.Second
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -67,14 +78,14 @@ func (r repo) read(ctx context.Context, limit int, args ...string) ([]byte, erro
 }
 
 func openRepo(ctx context.Context, dir string) (repo, error) {
-	r := repo{root: dir, options: []string{"--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.relative=false", "-c", "core.quotePath=false"}}
+	r := repo{root: dir, options: []string{"--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.relative=false", "-c", "core.quotePath=false"}}
 	root, err := r.read(ctx, 32768, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return r, errors.New("cannot open a local Git worktree")
 	}
 	r.root = strings.TrimSuffix(string(root), "\n")
 	// Even a read-only worktree diff can invoke a configured clean filter.
-	keys, err := r.read(ctx, 64<<10, "config", "--null", "--name-only", "--get-regexp", `^filter\..*\.(clean|process)$`)
+	keys, err := r.read(ctx, 64<<10, "config", "--null", "--name-only", "--get-regexp", `^filter\..*\.(clean|smudge|process)$`)
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
 		return r, errors.New("cannot check Git filters")

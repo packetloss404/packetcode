@@ -83,23 +83,53 @@ func trackTree(cmd *exec.Cmd) error {
 		_ = windows.CloseHandle(job)
 		return fmt.Errorf("configure job object: %w", err)
 	}
+	return attachSuspended(cmd, job, true)
+}
+
+func prepareMember(cmd, _ *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &windows.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_SUSPENDED
+}
+
+func joinMember(cmd, leader *exec.Cmd) error {
+	raw, _ := trackedJobs.Load(leader)
+	job, ok := raw.(windows.Handle)
+	if !ok {
+		return errors.New("process group unavailable")
+	}
+	return attachSuspended(cmd, job, false)
+}
+
+func attachSuspended(cmd *exec.Cmd, job windows.Handle, leader bool) error {
 	processHandle, err := windows.OpenProcess(
 		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.PROCESS_SUSPEND_RESUME,
 		false,
 		uint32(cmd.Process.Pid),
 	)
 	if err != nil {
-		_ = windows.CloseHandle(job)
+		if leader {
+			_ = windows.CloseHandle(job)
+		}
 		return fmt.Errorf("open process for job: %w", err)
 	}
 	defer func() { _ = windows.CloseHandle(processHandle) }()
 	if err := windows.AssignProcessToJobObject(job, processHandle); err != nil {
-		_ = windows.CloseHandle(job)
+		if leader {
+			_ = windows.CloseHandle(job)
+		}
 		return fmt.Errorf("assign process to job: %w", err)
 	}
-	trackedJobs.Store(cmd, job)
+	// Register containment before resuming, so a concurrent context
+	// cancellation targets the job object instead of a snapshot walk.
+	if leader {
+		trackedJobs.Store(cmd, job)
+	}
 	if status, _, _ := ntResumeProcess.Call(uintptr(processHandle)); int32(status) < 0 {
-		_, _ = killTree(cmd)
+		if leader && trackedJobs.CompareAndDelete(cmd, job) {
+			_ = windows.CloseHandle(job)
+		}
 		return fmt.Errorf("resume process: NTSTATUS 0x%08x", uint32(status))
 	}
 	return nil

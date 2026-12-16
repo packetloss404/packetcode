@@ -31,6 +31,10 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a.handleGoal(args)
 	case "btw":
 		return a.handleBTW(slashCommandArguments(original, cmd))
+	case "shell":
+		return a.handleShell(args)
+	case "worktree":
+		return a.handleWorktree(args)
 	case "fork":
 		return a.handleFork(args)
 	case "steer":

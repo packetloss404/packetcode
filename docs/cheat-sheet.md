@@ -37,6 +37,12 @@ runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 | Computers | `/computers`, `/computers ssh ...`, then `packetcode --computer <name>` |
 | Workflow | `/workflows validate <name>`, `/workflows run review target="the staged diff"`, `/workflows run --computer prod review`, `/workflows list`, `/workflows stop all` |
 | Repeat work | `/loop Continue until complete`, `/loop 10m /workflows run review`, `/loop list`, `/loop stop all` |
+| Review and recovery | `/diff`, `/review`, `/rewind`, `/fork`, `/fork --worktree` |
+| Active turn | `/steer <correction>`, `/btw <question>`, `/goal status`, `/goal stop` |
+| Model and display | `/model --session`, `/reasoning concise`, `/verbose on` |
+| Usage | `/stats 7`, `/limits`, `/limits budget 25 80` |
+| Local shells | `/shell`, `/shell output <id>`, `/shell stop <id> --yes` |
+| Worktrees | `/worktree list`, `/worktree apply <id>`, `/worktree merge <id>`, `/worktree cleanup <id>`. Repeat with `--yes` after preview. |
 | Pending prompts | `/queue`, `/queue drop <n>`, `/queue resume`, `/queue clear` |
 | Sessions/context | `/sessions`, `/sessions resume <id>`, `/sessions rename <name>`, `/compact --keep 10` |
 | Usage/recovery | `/cost`, `/cost reset --yes`, `/undo`, `/transcript` |

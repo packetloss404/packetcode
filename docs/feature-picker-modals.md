@@ -12,6 +12,9 @@ Provider and model selection use the shared `picker` component.
 - Enter selects; Esc closes; Ctrl+U clears the filter.
 - In the provider picker, Ctrl+A opens API-key entry for the focused provider.
 - In the model picker, Ctrl+R refreshes the catalog immediately.
+- Ctrl+T toggles between saving the model default and changing only this
+  session. `/model --session` opens directly in session scope. Resuming
+  the conversation restores its selected model.
 
 Selecting a provider persists its default model. Model discovery runs asynchronously and shows loading, empty, and error/retry states without blocking the Bubble Tea update loop. Providers with incomplete/unavailable model-list endpoints may return curated fallback models.
 

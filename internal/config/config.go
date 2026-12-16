@@ -360,6 +360,8 @@ type BehaviorConfig struct {
 	// operator who finds it noisy must be able to silence it without a
 	// rebuild.
 	PostEditDiagnosticsDisabled bool `toml:"post_edit_diagnostics_disabled"`
+	// AutoLSP enables post-edit checks subject to the active tool policy.
+	AutoLSP bool `toml:"auto_lsp"`
 
 	// BackupRetentionDays bounds how long a previous session's undo backups
 	// stay on disk. The undo stack is in-memory and reset per run, so a tree

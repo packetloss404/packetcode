@@ -100,7 +100,7 @@ func TestExecuteCommand_RequiresApproval(t *testing.T) {
 func TestExecuteCommand_DescriptionAndSchemaMentionRuntimeSafety(t *testing.T) {
 	tool := NewExecuteCommandTool(t.TempDir())
 	assert.Contains(t, tool.Description(), "Requires user approval")
-	assert.Contains(t, tool.Description(), "Output is truncated past 100KB")
+	assert.Contains(t, tool.Description(), "read_tool_output")
 
 	var schema map[string]any
 	require.NoError(t, json.Unmarshal(tool.Schema(), &schema))
@@ -162,7 +162,7 @@ func TestExecuteCommand_NonZeroExitIsNotCancellation(t *testing.T) {
 	assert.NotContains(t, res.Content, "timed out")
 }
 
-func TestExecuteCommand_TruncatesCapturedOutput(t *testing.T) {
+func TestExecuteCommand_RetainsPastPreviousCap(t *testing.T) {
 	root := t.TempDir()
 	bigFile := root + string(os.PathSeparator) + "big.txt"
 	require.NoError(t, os.WriteFile(bigFile, []byte(strings.Repeat("x", 120000)), 0o600))
@@ -175,9 +175,8 @@ func TestExecuteCommand_TruncatesCapturedOutput(t *testing.T) {
 	res, err := tool.Execute(context.Background(), body)
 	require.NoError(t, err)
 	assert.False(t, res.IsError)
-	assert.Contains(t, res.Content, "output truncated at 100KB")
-	assert.Less(t, len(res.Content), 106*1024)
-	assert.Equal(t, true, res.Metadata["truncated"])
+	assert.Contains(t, res.Content, strings.Repeat("x", 120000))
+	assert.Equal(t, false, res.Metadata["truncated"])
 }
 
 // --- output streaming (producer side) ---
@@ -217,16 +216,10 @@ func TestExecuteCommand_SlowMultiLineCapturesAll(t *testing.T) {
 	assert.Equal(t, false, res.Metadata["truncated"], "small multi-line output must not be truncated")
 }
 
-// TestExecuteCommand_StreamingPreservesBoundedCap verifies that high-volume
-// output is still truncated at the 100KB cap. The streaming round delivers
-// chunks to the UI as they arrive, but the FINAL tool result must remain
-// bounded — the streamed view is unbounded, the captured/returned buffer is not.
-func TestExecuteCommand_StreamingPreservesBoundedCap(t *testing.T) {
+func TestExecuteCommand_LargeOutputKeepsBothEnds(t *testing.T) {
 	root := t.TempDir()
 	bigFile := root + string(os.PathSeparator) + "big.txt"
-	// 120KB of data > the 100KB cap. Written line-wise so a streaming producer
-	// would emit many chunks before hitting the cap.
-	require.NoError(t, os.WriteFile(bigFile, []byte(strings.Repeat("packetcode-stream-line\n", 6000)), 0o600))
+	require.NoError(t, os.WriteFile(bigFile, []byte("start-marker\n"+strings.Repeat("packetcode-stream-line\n", 25000)+"end-marker\n"), 0o600))
 	command := "cat big.txt"
 	if runtime.GOOS == "windows" {
 		command = "type big.txt"
@@ -237,10 +230,12 @@ func TestExecuteCommand_StreamingPreservesBoundedCap(t *testing.T) {
 	res, err := tool.Execute(context.Background(), body)
 	require.NoError(t, err)
 	assert.False(t, res.IsError)
-	assert.Contains(t, res.Content, "output truncated at 100KB", "bounded cap must survive streaming")
+	assert.Contains(t, res.Content, "start-marker")
+	assert.Contains(t, res.Content, "end-marker")
+	assert.Contains(t, res.Content, "not retained")
+	assert.Contains(t, res.Content, "[exit 0]")
+	assert.LessOrEqual(t, len(res.Content), 32*1024)
 	assert.Equal(t, true, res.Metadata["truncated"])
-	// Content is the cap plus a small fixed header/footer; well under 106KB.
-	assert.Less(t, len(res.Content), 106*1024, "returned content must stay bounded even under high-volume output")
 }
 
 // TestExecuteCommand_StreamingStillCancels verifies cancellation continues to

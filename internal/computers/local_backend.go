@@ -2,7 +2,6 @@ package computers
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -188,6 +187,12 @@ func checkLocalReadFile(info os.FileInfo) error {
 }
 
 func (b *LocalBackend) WriteFile(ctx context.Context, name string, data []byte) error {
+	return b.WriteFileChecked(ctx, name, data, nil)
+}
+
+// WriteFileChecked verifies the old image at the last possible point before
+// replacement. Other backends keep their own write and approval semantics.
+func (b *LocalBackend) WriteFileChecked(ctx context.Context, name string, data []byte, check func() error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -229,6 +234,12 @@ func (b *LocalBackend) WriteFile(ctx context.Context, name string, data []byte) 
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("close temp: %w", err)
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			_ = os.Remove(tmpPath)
+			return err
+		}
 	}
 	if err := os.Rename(tmpPath, resolved); err != nil {
 		_ = os.Remove(tmpPath)
@@ -283,24 +294,18 @@ func (b *LocalBackend) Execute(ctx context.Context, command, cwd string, output 
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
 	cmd.Dir = resolved
-	cmd.Stdout = output
-	cmd.Stderr = output
 	teardown := procrun.ConfigureTreeCancelRecorder(cmd)
 	// After ConfigureTreeCancelRecorder, which replaces SysProcAttr: os/exec
 	// re-quotes the /C argument for cmd.exe, which then passes the escaped
 	// quotes through literally, so `echo "hi"` printed \"hi\" and the
 	// PowerShell form the tool description recommends ran nothing at all.
 	applyShellCommandLine(cmd, command)
-	runErr := cmd.Run()
+	shell, runErr := startShell(cmd, nil, output)
+	if runErr == nil {
+		runErr = shell.Wait()
+	}
 	if runErr == nil {
 		return ExecResult{ExitCode: 0}, nil
-	}
-	// The shell exited but a child it left behind still holds the output
-	// pipe -- `./server & echo started`, the usual way to launch something
-	// in the background. The command succeeded; report its real status
-	// rather than an exit code of -1 and "WaitDelay expired".
-	if errors.Is(runErr, exec.ErrWaitDelay) && cmd.ProcessState != nil {
-		return ExecResult{ExitCode: cmd.ProcessState.ExitCode()}, nil
 	}
 	// The cancellation check must come FIRST. Killing the tree makes the child
 	// exit non-zero, so cmd.Run reports an *exec.ExitError even though the

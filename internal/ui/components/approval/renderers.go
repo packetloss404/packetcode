@@ -120,6 +120,7 @@ func renderExecuteCommand(ctx RenderContext) string {
 		Command    string `json:"command"`
 		CWD        string `json:"cwd"`
 		TimeoutSec int    `json:"timeout_sec"`
+		Background bool   `json:"background"`
 	}
 	if err := json.Unmarshal([]byte(ctx.Arguments), &params); err != nil {
 		return summariseParams(ctx.Arguments)
@@ -145,9 +146,17 @@ func renderExecuteCommand(ctx RenderContext) string {
 		runtimeName = "remote POSIX login shell"
 		note = "Review shell syntax and side effects on the remote computer before approving."
 	}
+	lifetime := fmt.Sprintf("timeout: %ds", timeout)
+	if params.Background {
+		lifetime = "background until session ends or stopped"
+		if params.TimeoutSec != 0 {
+			lifetime = fmt.Sprintf("background · timeout: %ds", params.TimeoutSec)
+		}
+		note = "This shell continues after the current turn. " + note
+	}
 	lines := []string{
 		theme.StylePrimary.Render("$ " + visibleApprovalText(params.Command)),
-		theme.StyleDim.Render(fmt.Sprintf("cwd: %s · timeout: %ds · runtime: %s", visibleApprovalText(cwd), timeout, runtimeName)),
+		theme.StyleDim.Render(fmt.Sprintf("cwd: %s · %s · runtime: %s", visibleApprovalText(cwd), lifetime, runtimeName)),
 		theme.StyleWarning.Render(note),
 	}
 	return strings.Join(lines, "\n")

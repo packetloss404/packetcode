@@ -21,22 +21,30 @@ import (
 // That's fine for the MVP: undo only exists within a single packetcode
 // session. Persisting the stack across restarts is post-MVP work.
 type BackupManager struct {
-	base  string // ~/.packetcode/backups
-	root  string // ~/.packetcode/backups/<session-id>
-	mu    sync.Mutex
-	stack []entry
-	epoch uint64
+	base    string // ~/.packetcode/backups
+	root    string // ~/.packetcode/backups/<session-id>
+	mu      sync.Mutex
+	stack   []entry
+	epoch   uint64
+	reads   map[string]fileVersion
+	aliases map[string]string
+	work    worktreeHistory
 }
 
 type entry struct {
-	before, after [sha256.Size]byte
-	recorded      bool
-	writtenMode   os.FileMode
-	timestamp     int64
-	original      string // absolute path of original file
-	backupPath    string // absolute path of .bak under root
-	preExisted    bool   // false → file was created (undo = delete)
-	mode          os.FileMode
+	batch             *shadowBatch
+	writtenSize       int64
+	nativeDepth, blob int
+	deleted           bool
+	before, after     [sha256.Size]byte
+	recorded          bool
+	writtenMode       os.FileMode
+	timestamp         int64
+	size              int64
+	original          string // absolute path of original file
+	backupPath        string // absolute path of .bak under root
+	preExisted        bool   // false → file was created (undo = delete)
+	mode              os.FileMode
 }
 
 // NewBackupManager constructs a manager rooted at <backupsDir>/<sessionID>.
@@ -66,6 +74,9 @@ func (b *BackupManager) SwitchSession(sessionID string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.root = root
+	b.reads = nil
+	b.aliases = nil
+	b.work = worktreeHistory{}
 	b.epoch++
 	b.stack = nil
 	return nil
@@ -92,9 +103,11 @@ func (b *BackupManager) Backup(filePath string) error {
 
 	timestamp := time.Now().UnixNano()
 	hash := sha256.Sum256([]byte(abs))
-	backupName := fmt.Sprintf("%d-%s.bak", timestamp, hex.EncodeToString(hash[:])[:12])
-	backupPath := filepath.Join(b.root, backupName)
+	backupName := fmt.Sprintf("%d-%s-*.bak", timestamp, hex.EncodeToString(hash[:])[:12])
 
+	if info, err := os.Lstat(abs); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("backup: %s is not a regular file", filepath.Base(abs))
+	}
 	src, err := os.Open(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -114,10 +127,11 @@ func (b *BackupManager) Backup(filePath string) error {
 		return fmt.Errorf("backup: stat original: %w", err)
 	}
 
-	dst, err := os.Create(backupPath)
+	dst, err := os.CreateTemp(b.root, backupName)
 	if err != nil {
 		return fmt.Errorf("backup: create snapshot: %w", err)
 	}
+	backupPath := dst.Name()
 	hashBefore := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(dst, hashBefore), src); err != nil {
 		_ = dst.Close()
@@ -135,6 +149,7 @@ func (b *BackupManager) Backup(filePath string) error {
 		backupPath: backupPath,
 		preExisted: true,
 		before:     [sha256.Size]byte(hashBefore.Sum(nil)),
+		size:       info.Size(),
 		mode:       info.Mode().Perm(),
 	})
 	return nil
@@ -175,6 +190,12 @@ func (b *BackupManager) Undo() (string, error) {
 		return "", nil
 	}
 	last := b.stack[len(b.stack)-1]
+	if last.recorded {
+		if err := checkAfterWrite(last); err != nil {
+			return "", err
+		}
+	}
+	delete(b.reads, versionKey(last.original))
 	b.epoch++
 
 	if !last.preExisted {
@@ -231,6 +252,9 @@ func (b *BackupManager) Cleanup() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.stack = nil
+	b.work = worktreeHistory{}
+	b.reads = nil
+	b.aliases = nil
 	b.epoch++
 	if b.root == "" {
 		return fmt.Errorf("backup cleanup: invalid session id")
@@ -251,6 +275,10 @@ func (b *BackupManager) CleanupSession(sessionID string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.root == root {
+		b.epoch++
+		b.reads = nil
+		b.aliases = nil
+		b.work = worktreeHistory{}
 		b.stack = nil
 	}
 	if err := os.RemoveAll(root); err != nil {

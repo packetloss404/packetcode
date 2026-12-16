@@ -115,6 +115,9 @@ func (m *Manager) buildJobToolRegistryForBackend(
 		switch {
 		case readOnlyToolNames[name]:
 			if cloned := cloneReadOnlyTool(name, root, backend, t); cloned != nil {
+				if reader, ok := cloned.(*tools.ReadFileTool); ok && backend == nil && backups != nil {
+					reader.Backups = backups
+				}
 				out.Register(cloned)
 			}
 		case destructiveToolNames[name]:

@@ -1,6 +1,6 @@
 # Maintaining Packetcode
 
-Updated 2026-12-12. This guide favors small, verifiable changes. Larger product
+Updated 2026-12-16. This guide favors small, verifiable changes. Larger product
 work stays in [backlog.md](backlog.md); the latest hardening evidence is in
 [the September 8 review](audit/hardening-2026-09-08.md).
 For implementation contracts and regression locations, use
@@ -46,9 +46,12 @@ Useful focused tests:
 
 | Changed area | Command |
 | --- | --- |
+| Foreground CLI commands and budgets | `go test ./internal/app ./internal/agent ./internal/cost ./internal/provider` |
 | Permissions or skill lifecycle | `go test ./internal/permissions ./internal/skills ./internal/app` |
 | Job records or shutdown | `go test -race ./internal/jobs ./internal/workflow` |
 | MCP or ACP lifecycle | `go test -race ./internal/mcp ./internal/acp` |
+| Worktree changes and recovery | `go test ./internal/git ./internal/jobs ./internal/session ./internal/app` |
+| Shell output, lifecycle and language servers | `go test ./internal/tools ./internal/procrun ./internal/toolout ./internal/computers ./internal/agent` |
 | File tools or secret-file refusal | `go test ./internal/tools` |
 | Provider protocol or context | `go test ./internal/provider/... ./internal/agent` |
 | Signing summary | `sh scripts/test-signing-config.sh` |

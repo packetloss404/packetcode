@@ -21,12 +21,18 @@ func (a *App) rememberApproval(call provider.ToolCall) {
 	base := a.sessionPermissionPolicy()
 	if call.Name == "execute_command" {
 		if command, ok := commandFromArgs(call.Arguments); ok {
+			var request struct {
+				Background bool `json:"background"`
+			}
+			if json.Unmarshal([]byte(call.Arguments), &request) != nil {
+				return
+			}
 			if base.Profile() == permissions.ProfileFull {
-				a.preTrustPolicy = a.trustOffPolicy().WithCommandRule(command, permissions.DecisionAllow)
+				a.preTrustPolicy = a.trustOffPolicy().WithShellRule(command, permissions.DecisionAllow, request.Background)
 			} else {
 				a.preTrustPolicy = nil
 			}
-			a.setSessionPermissionPolicy(base.WithCommandRule(command, permissions.DecisionAllow))
+			a.setSessionPermissionPolicy(base.WithShellRule(command, permissions.DecisionAllow, request.Background))
 			a.conversation.AppendSystem("Added a session rule for this exact command text, in any working directory. Review with /permissions; revoke all session rules with /permissions reset.")
 		}
 		return

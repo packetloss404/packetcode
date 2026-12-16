@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -9,8 +10,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/tools"
 	"github.com/packetcode/packetcode/internal/ui/components/picker"
 	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
@@ -35,6 +38,13 @@ func (a *App) markTurn() {
 	a.marks.points[len(s.Messages)] = a.backups.Checkpoint()
 }
 
+func (a *App) withFileCheckpoints(ctx context.Context) context.Context {
+	if a.backups == nil || a.deps.RemoteWorkspace || tools.ShellJobsFor(a.deps.Tools).Running() {
+		return ctx
+	}
+	return session.WithFileCheckpoints(ctx, a.backups, a.deps.WorkingDir, a.deps.Config.OutputFilter())
+}
+
 type rewindTarget struct {
 	session    string
 	version    time.Time
@@ -43,7 +53,7 @@ type rewindTarget struct {
 }
 
 func (a *App) canRewind() bool {
-	busy := a.streaming || a.review != nil || len(a.queuedInputs) != 0 || len(a.loops) != 0 || a.jobs != nil && a.jobs.ActiveCount() > 0
+	busy := a.streaming || a.fork != nil || a.side != nil || tools.ShellJobsFor(a.deps.Tools).Running() || a.review != nil || len(a.queuedInputs) != 0 || len(a.loops) != 0 || a.jobs != nil && a.jobs.ActiveCount() > 0
 	if a.workflow != nil {
 		for _, r := range a.workflow.List() {
 			if !r.State.IsTerminal() {
@@ -78,6 +88,9 @@ func (a *App) handleRewind(args []string) (tea.Model, tea.Cmd) {
 			target := rewindTarget{session: s.ID, version: s.UpdatedAt, index: i}
 			if s.ID == a.marks.id && s.Cache.CompactionGeneration == a.marks.generation && !a.deps.RemoteWorkspace {
 				target.checkpoint = a.marks.points[i]
+				if point, ok := a.backups.TurnCheckpoint(s.ID, s.Cache.CompactionGeneration, i); ok {
+					target.checkpoint = point
+				}
 			}
 			title := truncOneLine(terminaltext.Clean(filter.Text(msg.Content)), 120)
 			items = append(items, picker.Item{ID: strconv.Itoa(i + 1), Label: title, Detail: fmt.Sprintf("Keep the preceding %d messages", i), Extra: target})
@@ -95,6 +108,10 @@ func (a *App) handleRewind(args []string) (tea.Model, tea.Cmd) {
 	return a, a.picker.Open(nil)
 }
 
+func (a *App) canRestoreFiles() bool {
+	return !a.deps.RemoteWorkspace && !a.planMode && a.currentPermissionPolicy().Profile() != permissions.ProfileSafe
+}
+
 func (a *App) selectRewind(msg picker.SelectMsg) (tea.Model, tea.Cmd) {
 	if !a.canRewind() {
 		return a, nil
@@ -108,15 +125,24 @@ func (a *App) selectRewind(msg picker.SelectMsg) (tea.Model, tea.Cmd) {
 			{ID: "cancel", Label: "Cancel", Detail: "Leave the session and files unchanged"},
 			{ID: "chat", Label: "Conversation only", Detail: "Keep current files and save the earlier chat as a new session", Extra: target},
 		}
-		if files := target.checkpoint.Paths(); len(files) > 0 && !a.deps.RemoteWorkspace {
+		shell, incomplete := target.checkpoint.Coverage()
+		if incomplete {
+			a.conversation.AppendSystem("Some shell changes have no checkpoint. Only listed files can be restored.")
+		}
+		if files := target.checkpoint.Paths(); len(files) > 0 && a.canRestoreFiles() {
 			for i, path := range files {
 				if rel, err := filepath.Rel(a.deps.WorkingDir, path); err == nil {
 					files[i] = rel
 				}
 			}
 			names := a.deps.Config.OutputFilter().Text(terminaltext.Clean(strings.Join(files, ", ")))
-			a.conversation.AppendSystem("Native edits to restore (new files will be removed): " + names + "\nShell commands, jobs and external effects cannot be rewound.")
-			choices = append(choices, picker.Item{ID: "files", Label: fmt.Sprintf("Conversation and %d local files", len(files)), Detail: "Restore native write_file and patch_file edits only", Extra: target})
+			detail := "Restore verified native file edits"
+			if shell {
+				detail = "Restore listed files, including local shell changes"
+				a.conversation.AppendSystem("Git checkpoint includes changes made while shell commands ran. Check for concurrent editor changes. Git history, staging, jobs and external effects stay unchanged.")
+			}
+			a.conversation.AppendSystem("Files to restore (new files will be removed) · " + names)
+			choices = append(choices, picker.Item{ID: "files", Label: fmt.Sprintf("Conversation and %d local files", len(files)), Detail: detail, Extra: target})
 		}
 		a.picker = picker.New("confirm-rewind", "Confirm rewind · original session retained")
 		a.picker.SetSubtitle("Before " + msg.Item.Label)
@@ -128,7 +154,7 @@ func (a *App) selectRewind(msg picker.SelectMsg) (tea.Model, tea.Cmd) {
 	switch msg.Item.ID {
 	case "chat":
 	case "files":
-		if a.deps.RemoteWorkspace {
+		if !a.canRestoreFiles() {
 			return a, nil
 		}
 		checkpoint = &target.checkpoint
@@ -147,7 +173,7 @@ func (a *App) selectRewind(msg picker.SelectMsg) (tea.Model, tea.Cmd) {
 	a.refreshTopBar()
 	status := "files unchanged"
 	if checkpoint != nil {
-		status = "native edits restored"
+		status = "local files restored"
 	}
 	a.conversation.AppendSystem(fmt.Sprintf("Rewound · %d messages retained · %s · /transcript to view · /resume %s for original chat", target.index, status, shortID(target.session)))
 	return a, a.renderStatusLine(false)

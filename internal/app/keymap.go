@@ -91,6 +91,8 @@ var (
 		{"/queue clear", "Clear queued foreground prompts"},
 		{"/queue drop <n>", "Drop one queued prompt"},
 		{"/btw <question>|--cancel", "Ask a separate question without tools"},
+		{shellUsage, "List or stop local background shell commands"},
+		{worktreeUsage, "Preview and confirm changes from managed Git worktrees"},
 		{"/fork [--worktree] [id]", "Branch a conversation, optionally in a separate checkout"},
 		{goalUsage, "Pursue a bounded objective · /goal status or stop"},
 		{diffUsage, "Browse local Git changes and patches"},

@@ -2,7 +2,10 @@
 
 package computers
 
-import "os/exec"
+import (
+	"os/exec"
+	"syscall"
+)
 
 // applyShellCommandLine hands cmd.exe the command verbatim. os/exec builds
 // the process command line by quoting each argument the way a C runtime
@@ -12,7 +15,7 @@ import "os/exec"
 // exactly the outer pair and passes everything inside through untouched.
 func applyShellCommandLine(cmd *exec.Cmd, command string) {
 	if cmd.SysProcAttr == nil {
-		return
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.CmdLine = `cmd /S /C "` + command + `"`
 }

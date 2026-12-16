@@ -131,3 +131,15 @@ func TestApprovalExistingShortcutsKeepTheirMeaning(t *testing.T) {
 		})
 	}
 }
+
+func TestApprovalExplainsBackgroundShell(t *testing.T) {
+	for _, raw := range []string{`{"command":"server","background":true}`, `{"command":"server","background":true,"timeout_sec":7200}`} {
+		out := showFor(t, fakeTool{name: "execute_command"}, raw)
+		assert.Contains(t, out, "background")
+		assert.Contains(t, out, "continues after")
+		assert.NotContains(t, out, "timeout: 60s")
+		if strings.Contains(raw, "7200") {
+			assert.Contains(t, out, "7200s")
+		}
+	}
+}

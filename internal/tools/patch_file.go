@@ -355,7 +355,7 @@ func (t *PatchFileTool) Execute(ctx context.Context, raw json.RawMessage) (ToolR
 	if err := t.Backups.Backup(resolved); err != nil {
 		return ToolResult{Content: fmt.Sprintf("patch_file: backup failed: %s", err), IsError: true}, nil
 	}
-	if err := t.Backend.WriteFile(ctx, p.Path, []byte(updated)); err != nil {
+	if err := writeChecked(ctx, t.Backend, t.Backups, p.Path, resolved, original, []byte(updated)); err != nil {
 		rollbackBackup(t.Backups, resolved)
 		return ToolResult{Content: fmt.Sprintf("patch_file: %s", err), IsError: true}, nil
 	}

@@ -7,6 +7,17 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Guard local native writes against changes since the last read. Extend
+  `/rewind` to eligible foreground shell edits, deletions and renames with
+  private Git checkpoints and conflict checks.
+- Start a local background command from the interactive agent. Use `/shell`
+  to check status, read output or stop the command.
+- Preserve both ends of large command output and page through retained
+  text using `read_tool_output` instead of cutting it off at 100 KiB.
+- Request type diagnostics, definitions, references and document symbols
+  from supported installed language servers. Automatic checks are opt-in.
+- Preview and confirm a managed local worktree transfer or cleanup with
+  `/worktree`. Merge accepts fast-forwards only. Cleanup retains the branch.
 - Ask a tool-free side question with `/btw` or fork a chat with `/fork`.
   A local fork can open in a separate Git worktree.
 - Track a bounded task with `/goal`. Choose provider summary detail with
@@ -18,8 +29,7 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 - Use `Tab` or `/steer` to guide an active turn, and `/model --session`
   to try a model without changing the launch default.
 - Foreground requests report temporary throttling and quota stops on
-  supported transports. `/rewind` preserves the original chat and offers
-  optional conflict-checked recovery of live local native edits.
+  supported transports.
 
 ### Changed
 

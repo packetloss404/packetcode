@@ -122,7 +122,7 @@ publication, check the displayed assets, follow the
 
 ## What is published
 
-Each archive contains the executable, `LICENSE`, `README.md`, and `CHANGELOG.md`.
+New archives include the executable, `LICENSE`, `THIRD-PARTY-NOTICES`, `README.md` and `CHANGELOG.md`.
 The [download table](../README.md#download-a-binary-directly) links to the latest
 published assets.
 

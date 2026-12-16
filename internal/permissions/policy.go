@@ -38,6 +38,7 @@ type Rule struct {
 	Command       string
 	CommandPrefix []string
 	DenyFloor     bool
+	Background    bool // Remembered session grants distinguish shell lifetimes.
 }
 
 type Request struct {
@@ -245,6 +246,12 @@ func (p *Policy) WithCommandPrefixRule(prefix []string, decision Decision) *Poli
 // WithCommandRule returns a copy with an execute_command rule that matches the
 // complete shell program byte-for-byte.
 func (p *Policy) WithCommandRule(command string, decision Decision) *Policy {
+	return p.WithShellRule(command, decision, false)
+}
+
+// WithShellRule restricts a remembered allow to the requested command lifetime.
+// Denials always cover both foreground and background invocations.
+func (p *Policy) WithShellRule(command string, decision Decision, background bool) *Policy {
 	out := &Policy{profile: ProfileAsk}
 	if p != nil {
 		out.profile = p.Profile()
@@ -254,11 +261,12 @@ func (p *Policy) WithCommandRule(command string, decision Decision) *Policy {
 		return out
 	}
 	out.rules = append(out.rules, Rule{
-		Tool:      "execute_command",
-		Command:   command,
-		Decision:  NormalizeDecision(decision),
-		Reason:    "session rule",
-		DenyFloor: NormalizeDecision(decision) == DecisionDeny,
+		Tool:       "execute_command",
+		Command:    command,
+		Background: background,
+		Decision:   NormalizeDecision(decision),
+		Reason:     "session rule",
+		DenyFloor:  NormalizeDecision(decision) == DecisionDeny,
 	})
 	return out
 }
@@ -276,6 +284,9 @@ func (p *Policy) SummaryLines() []string {
 		}
 		if rule.Command != "" {
 			detail += " when command equals " + rule.Command
+			if rule.Background {
+				detail += " (background)"
+			}
 		}
 		if rule.DenyFloor {
 			detail += " (deny floor)"
@@ -321,6 +332,14 @@ func ruleMatchesRequest(rule Rule, req Request) bool {
 	}
 	if rule.Command != "" && !commandMatches(req.Params, rule.Command) {
 		return false
+	}
+	if rule.Command != "" && rule.Decision == DecisionAllow && rule.Reason == "session rule" {
+		var request struct {
+			Background bool `json:"background"`
+		}
+		if json.Unmarshal(req.Params, &request) != nil || request.Background != rule.Background {
+			return false
+		}
 	}
 	if len(rule.CommandPrefix) > 0 && !commandPrefixMatches(req.Params, rule.CommandPrefix) {
 		return false
@@ -478,7 +497,7 @@ func readOnlyTool(name string) bool {
 	// boundary: gating the read would train the user to approve reflexively
 	// for something that cannot touch anything. "fetch" is deliberately NOT
 	// here — it reaches the network.
-	case "read_file", "search_codebase", "list_directory", "list_symbols", "find_definition", "find_references", "get_diagnostics", "collect_agent_results", "skill", "read_tool_output":
+	case "read_file", "search_codebase", "list_directory", "list_symbols", "find_definition", "find_references", "get_diagnostics", "collect_agent_results", "skill", "read_tool_output", "job_status", "job_output":
 		return true
 	default:
 		return false
