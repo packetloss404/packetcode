@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -174,7 +175,9 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 	// deciding whether onboarding is needed. If that override is not
 	// configured, startup reports the normal "active provider is not
 	// configured" error below instead of forcing unrelated setup.
-	if shouldRunSetup(cfg, providerOverride) {
+	// A saved session owns its provider too. An unrelated unconfigured
+	// default must not put the first-run wizard in front of --resume.
+	if shouldRunSetup(cfg, providerOverride, resumeID) {
 		_, err := app.RunSetup(os.Stdin, os.Stdout, cfg, factories)
 		if err != nil {
 			return err
@@ -523,20 +526,18 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 	return nil
 }
 
-func shouldRunSetup(cfg *config.Config, providerOverride string) bool {
+func shouldRunSetup(cfg *config.Config, providerOverride, resumeID string) bool {
 	if cfg == nil {
 		return true
 	}
-	if providerOverride != "" {
+	if strings.TrimSpace(providerOverride) != "" || resumeID != "" {
 		return false
 	}
-	if cfg.Default.Provider == "" {
+	slug := strings.TrimSpace(cfg.Default.Provider)
+	if slug == "" {
 		return true
 	}
-	if config.IsKeylessProvider(cfg.Default.Provider) {
-		return false
-	}
-	return providerRequiresAPIKey(cfg, cfg.Default.Provider) && cfg.GetProviderKey(cfg.Default.Provider) == ""
+	return providerRequiresAPIKey(cfg, slug) && cfg.GetProviderKey(slug) == ""
 }
 
 // unreadableJobWarningLimit caps how many job records the startup warning

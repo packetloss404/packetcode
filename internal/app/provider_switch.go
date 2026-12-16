@@ -2,20 +2,22 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
-// applyProviderSwitch mirrors the side-effect chain of `/provider <slug>`:
-// resolve a model (config default → cached ListModels → fresh ListModels[0]
-// → error), call Registry.SetActive, refresh the top bar, and append a
-// "switched provider" system message. The returned error carries no
-// prefix — callers (slash handler, picker) decide whether to annotate
-// with "provider: " before surfacing to the user.
+// Never wait for a remote catalog in the UI loop. Configured defaults,
+// cached choices and models recognized locally can be selected immediately.
+var errCatalogNeeded = errors.New("model catalog lookup required")
+
 func (a *App) applyProviderSwitch(slug string) error {
 	if a.streaming {
 		return fmt.Errorf("turn already running; press Ctrl+C to cancel before switching providers")
@@ -24,44 +26,25 @@ func (a *App) applyProviderSwitch(slug string) error {
 	if !ok {
 		return fmt.Errorf("unknown provider %q", slug)
 	}
-	modelID := ""
-	if a.deps.Config != nil {
-		if pc, ok := a.deps.Config.Providers[slug]; ok {
-			modelID = pc.DefaultModel
+	var id string
+	if cfg := a.deps.Config; cfg != nil {
+		if cfg.Default.Provider == slug {
+			id = cfg.Default.Model
+		}
+		if id == "" {
+			id = cfg.Providers[slug].DefaultModel
 		}
 	}
-	if modelID == "" {
-		if cached, ok := a.deps.Registry.CachedModels(slug); ok && len(cached) > 0 {
-			modelID = cached[0].ID
-		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			models, err := prov.ListModels(ctx)
-			cancel()
-			if err == nil && len(models) > 0 {
-				a.deps.Registry.SetCachedModels(slug, models)
-				modelID = models[0].ID
-			}
+	if id == "" {
+		cached, _ := a.deps.Registry.CachedModels(slug)
+		if len(cached) == 0 {
+			return errCatalogNeeded
 		}
+		id = cached[0].ID
 	}
-	if modelID == "" {
-		return fmt.Errorf("%s has no default model; run /model <id> after switching", slug)
-	}
-	if err := a.deps.Registry.SetActive(slug, modelID); err != nil {
-		return err
-	}
-	a.persistDefault(slug, modelID)
-	a.refreshTopBar()
-	a.warmupOllama(modelID)
-	a.conversation.AppendSystem(fmt.Sprintf("switched provider: %s (%s)", slug, modelID))
-	a.announceModelNotices()
-	return nil
+	return a.activateSelection(prov, id, true)
 }
 
-// applyModelSwitch validates modelID against the provider's catalog
-// (so the user can't set a phantom ID that silently fails every turn)
-// and, if valid, sets it active. Validation is skipped only when the
-// catalog can't be fetched — we don't want a transient network blip
-// to prevent the user from changing models.
 func (a *App) applyModelSwitch(modelID string) error {
 	if a.streaming {
 		return fmt.Errorf("turn already running; press Ctrl+C to cancel before switching models")
@@ -70,18 +53,134 @@ func (a *App) applyModelSwitch(modelID string) error {
 	if prov == nil {
 		return fmt.Errorf("no active provider")
 	}
-	if err := a.validateModelID(prov, modelID); err != nil {
+	// Closed catalogs enforce their own admission in Registry.SetActive.
+	if _, local := prov.(provider.LocalModelCatalog); !local {
+		models, _ := a.deps.Registry.CachedModels(prov.Slug())
+		if !recognizedModel(prov, models, modelID) {
+			return errCatalogNeeded
+		}
+	}
+	return a.activateSelection(prov, modelID, false)
+}
+
+func recognizedModel(prov provider.Provider, models []provider.Model, id string) bool {
+	for _, m := range models {
+		if m.ID == id {
+			return true
+		}
+	}
+	// E.g. a Codex model hidden from the picker ahead of retirement.
+	r, ok := prov.(provider.ModelRecognizer)
+	return ok && r.RecognizesModel(id)
+}
+
+func (a *App) activateSelection(prov provider.Provider, id string, changingProvider bool) error {
+	slug := prov.Slug()
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("empty model ID for %s", slug)
+	}
+	if err := a.deps.Registry.SetActive(slug, id); err != nil {
 		return err
 	}
-	if err := a.deps.Registry.SetActive(prov.Slug(), modelID); err != nil {
-		return err
+	if sm := a.deps.Sessions; sm != nil {
+		if err := sm.SetProviderModel(slug, id); err != nil {
+			a.conversation.AppendSystem("warning: could not save the session model: " + err.Error())
+		}
 	}
-	a.persistDefault(prov.Slug(), modelID)
+	a.persistDefault(slug, id)
 	a.refreshTopBar()
-	a.warmupOllama(modelID)
-	a.conversation.AppendSystem(fmt.Sprintf("switched model: %s/%s", prov.Slug(), modelID))
+	a.warmupOllama(id)
+	if changingProvider {
+		a.conversation.AppendSystem(fmt.Sprintf("switched provider: %s (%s)", slug, id))
+	} else {
+		a.conversation.AppendSystem(fmt.Sprintf("switched model: %s/%s", slug, id))
+	}
 	a.announceModelNotices()
 	return nil
+}
+
+// A lookup owns the foreground until it completes or the user cancels.
+// Prompts queued behind a switch must never silently run on the old model.
+type catalogSwitch struct {
+	prov      provider.Provider
+	requested string // empty when selecting the provider's first model
+	cancel    context.CancelFunc
+}
+
+type catalogSwitchDone struct {
+	pending *catalogSwitch
+	models  []provider.Model
+	err     error
+}
+
+func (a *App) beginCatalogSwitch(prov provider.Provider, requested string) tea.Cmd {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	pending := &catalogSwitch{prov: prov, requested: requested, cancel: cancel}
+	a.catalogSwitch = pending
+	a.streaming = true
+	a.cancelTurn = cancel
+	a.setOperation("loading models")
+	registry := a.deps.Registry
+	return tea.Batch(a.spinner.Start("Loading "+terminaltext.Clean(prov.Name())+" models… Esc to cancel"), func() tea.Msg {
+		defer cancel()
+		models, err := registry.RefreshModels(ctx, prov.Slug())
+		return catalogSwitchDone{pending: pending, models: models, err: err}
+	})
+}
+
+func (a *App) finishCatalogSwitch() {
+	a.catalogSwitch.cancel()
+	a.catalogSwitch = nil
+	a.cancelTurn = nil
+	a.streaming = false
+	a.spinner.Stop()
+	a.clearOperation()
+}
+
+func (a *App) handleCatalogSwitchDone(msg catalogSwitchDone) (tea.Model, tea.Cmd) {
+	pending := a.catalogSwitch
+	if pending == nil || msg.pending != pending {
+		return a, nil
+	}
+	a.finishCatalogSwitch()
+	prov, id := pending.prov, pending.requested
+	slug := prov.Slug()
+	changingProvider := id == ""
+	var err error
+	if changingProvider {
+		switch {
+		case msg.err != nil:
+			err = fmt.Errorf("could not load %s models: %s", slug, safeProviderError(msg.err, a.deps.Config.GetProviderKey(slug)))
+		case len(msg.models) == 0:
+			err = fmt.Errorf("%s has no default model and returned no models", slug)
+		default:
+			id = msg.models[0].ID
+		}
+	} else {
+		models := msg.models
+		if msg.err != nil {
+			models, _ = a.deps.Registry.CachedModels(slug)
+		}
+		if msg.err != nil && len(models) == 0 {
+			// Keep the documented offline escape hatch for a typed ID.
+			a.conversation.AppendSystem("model: catalog unavailable, using the requested ID without verification")
+		} else if !recognizedModel(prov, models, id) {
+			err = unknownModelError(slug, id, models)
+		}
+	}
+	if err == nil {
+		err = a.activateSelection(prov, id, changingProvider)
+	}
+	if err != nil {
+		prefix := "model: "
+		if changingProvider {
+			prefix = "provider: "
+		}
+		a.conversation.AppendSystem(prefix + err.Error())
+		a.pauseQueuedInputs()
+		return a, nil
+	}
+	return a.startNextQueuedInput()
 }
 
 // announceModelNotices shows the active provider's warnings for the active
@@ -103,59 +202,33 @@ func (a *App) announceModelNotices() {
 // are surfaced to the conversation but do not undo the in-memory
 // switch — the worst case is that the preference is lost on restart.
 func (a *App) persistDefault(slug, modelID string) {
+	if a.jobs != nil {
+		a.jobs.SetProviderDefaultModel(slug, modelID)
+	}
 	if a.deps.Config == nil {
 		return
 	}
 	cfg := a.deps.Config
-	if cfg.Providers == nil {
-		cfg.Providers = map[string]config.ProviderConfig{}
-	}
-	pc := cfg.Providers[slug]
-	pc.DefaultModel = modelID
-	cfg.Providers[slug] = pc
-	cfg.Default.Provider = slug
-	cfg.Default.Model = modelID
-	if err := cfg.Save(); err != nil {
+	if err := cfg.SetActiveModel(slug, modelID); err != nil {
+		// A failed write must not undo the current in-memory preference.
+		if cfg.Providers == nil {
+			cfg.Providers = map[string]config.ProviderConfig{}
+		}
+		pc := cfg.Providers[slug]
+		pc.DefaultModel = modelID
+		cfg.Providers[slug] = pc
+		cfg.Default.Provider = slug
+		cfg.Default.Model = modelID
 		a.conversation.AppendSystem("warning: could not persist default: " + err.Error())
 	}
 }
 
-// validateModelID returns nil if modelID appears in the provider's
-// model catalog, a descriptive error with near-match suggestions if
-// not. If the catalog can't be reached (offline, rate-limited, etc.)
-// we return nil so the user isn't stuck behind a transient failure —
-// the runtime chat completion will surface a real API error then.
-func (a *App) validateModelID(prov provider.Provider, modelID string) error {
-	var models []provider.Model
-	if cached, ok := a.deps.Registry.CachedModels(prov.Slug()); ok && len(cached) > 0 {
-		models = cached
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		fetched, err := prov.ListModels(ctx)
-		cancel()
-		if err != nil {
-			return nil // trust the user; runtime will surface API errors
-		}
-		a.deps.Registry.SetCachedModels(prov.Slug(), fetched)
-		models = fetched
-	}
-	for _, m := range models {
-		if m.ID == modelID {
-			return nil
-		}
-	}
-	// A model the picker leaves out but the backend still serves, such as
-	// a Codex model hidden ahead of retirement.
-	if r, ok := prov.(provider.ModelRecognizer); ok && r.RecognizesModel(modelID) {
-		return nil
-	}
-	suggestions := findNearMatches(modelID, models, 3)
+func unknownModelError(slug, id string, models []provider.Model) error {
+	suggestions := findNearMatches(id, models, 3)
 	if len(suggestions) > 0 {
-		return fmt.Errorf("unknown model %q for %s; did you mean: %s?",
-			modelID, prov.Slug(), strings.Join(suggestions, ", "))
+		return fmt.Errorf("unknown model %q for %s; did you mean: %s?", id, slug, strings.Join(suggestions, ", "))
 	}
-	return fmt.Errorf("unknown model %q for %s; run /model to list available",
-		modelID, prov.Slug())
+	return fmt.Errorf("unknown model %q for %s; run /model to list available", id, slug)
 }
 
 // findNearMatches returns up to n catalog IDs whose string contains the

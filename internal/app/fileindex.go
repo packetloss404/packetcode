@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/packetcode/packetcode/internal/tools"
 	"github.com/packetcode/packetcode/internal/ui/components/autocomplete"
 )
 
@@ -102,12 +103,13 @@ func ListProjectFiles(root string) []string {
 // a repo, or the command errors or times out.
 func gitListFiles(ctx context.Context, root string) (files []string, ok bool) {
 	out, err := exec.CommandContext(ctx, "git", "-C", root,
-		"ls-files", "--cached", "--others", "--exclude-standard").Output()
+		"ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
 	if err != nil {
 		return nil, false
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
+	// Keep literal paths intact, including spaces and non-ASCII names.
+	// Quoted paths or trimmed filenames can identify a different file.
+	for _, line := range strings.Split(string(out), "\x00") {
 		if line == "" {
 			continue
 		}
@@ -180,6 +182,13 @@ func buildMentionEntries(root string) []autocomplete.Entry {
 	paths := listProjectFiles(root)
 	entries := make([]autocomplete.Entry, 0, len(paths))
 	for _, rel := range paths {
+		// The @ parser accepts a single unquoted token and strips a
+		// trailing period. Inserting "notes extra" could attach "notes".
+		// Keep the full project index available to other consumers.
+		if !mentionQueryValid.MatchString(rel) || strings.HasSuffix(rel, ".") ||
+			strings.HasPrefix(rel, "~/") || tools.IsSecretFilePath(rel) {
+			continue
+		}
 		entries = append(entries, autocomplete.Entry{
 			Verb:  rel,
 			Usage: rel,

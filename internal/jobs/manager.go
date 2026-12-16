@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -230,6 +231,8 @@ type Manager struct {
 	subscribers  []func(Snapshot)
 	liveSessions map[string]*session.Manager
 	pathLocks    pathLockMap
+
+	providerDefaults map[string]string
 	// worktreeRoots records the root of every worktree this Manager created,
 	// keyed by the job it was created for. It is the only source a verifier
 	// root is resolved from — see resolveVerifyRoot.
@@ -1166,61 +1169,58 @@ type modelBinding struct {
 	notices         []string
 }
 
-// resolveProviderModel walks the spec's precedence ladder to bind a job
-// to a single (provider, model) pair at spawn time:
-//  1. Explicit SpawnRequest overrides.
-//  2. Manager Config defaults.
-//  3. The main Registry's Active() pair.
-//
-// At each step, missing slots fall through to the next.
+// SetProviderDefaultModel records the model to use when a job names a
+// different provider. Keep a snapshot so workers never read mutable UI config.
+func (m *Manager) SetProviderDefaultModel(slug, model string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.providerDefaults == nil {
+		m.providerDefaults = make(map[string]string)
+	}
+	m.providerDefaults[slug] = model
+}
+
+// Bind the provider first, then consider only models belonging to it.
+// A matching ID on two endpoints does not make their defaults interchangeable.
 func (m *Manager) resolveProviderModel(req SpawnRequest) (modelBinding, *SpawnError) {
-	m.mu.RLock()
 	reg := m.cfg.Registry
-	defaultProvider := m.cfg.DefaultProvider
-	defaultModel := m.cfg.DefaultModel
-	baseCtx := m.baseCtx
-	m.mu.RUnlock()
-
-	provSlug := req.Provider
+	var activeSlug, activeModel string
+	if reg != nil {
+		if active, id := reg.Active(); active != nil {
+			activeSlug, activeModel = active.Slug(), id
+		}
+	}
+	defaultSlug := cmp.Or(m.cfg.DefaultProvider, activeSlug)
+	provSlug := cmp.Or(req.Provider, defaultSlug)
 	modelID := req.Model
-
-	if provSlug == "" {
-		provSlug = defaultProvider
+	if modelID == "" && provSlug == defaultSlug {
+		modelID = m.cfg.DefaultModel
 	}
-	// An explicit provider change must not inherit another provider's model.
-	if reg != nil && provSlug != "" && modelID == "" && (defaultModel == "" || provSlug != defaultProvider) {
-		active, _ := reg.Active()
-		if active == nil || active.Slug() != provSlug {
-			p, _ := reg.Get(provSlug)
-			if d, ok := p.(provider.LocalModelCatalog); ok {
-				modelID = d.DefaultModelID()
-			}
-		}
+	if modelID == "" && provSlug == activeSlug {
+		modelID = activeModel
 	}
-	if modelID == "" {
-		modelID = defaultModel
-	}
-
-	if (provSlug == "" || modelID == "") && reg != nil {
-		if activeProv, activeModel := reg.Active(); activeProv != nil {
-			if provSlug == "" {
-				provSlug = activeProv.Slug()
-			}
-			if modelID == "" {
-				modelID = activeModel
-			}
-		}
-	}
-	if provSlug == "" || modelID == "" {
+	if provSlug == "" || (reg == nil && modelID == "") {
 		return modelBinding{}, &SpawnError{Code: "no_provider", Reason: "no default (provider, model) pair available"}
 	}
-	binding := modelBinding{provider: provSlug, model: modelID}
+	binding := modelBinding{provider: provSlug}
 	if reg != nil {
 		prov, ok := reg.Get(provSlug)
 		if !ok {
 			return modelBinding{}, &SpawnError{Code: "unknown_provider", Reason: provSlug}
 		}
-		if perr := validateSpawnModel(baseCtx, reg, prov, modelID); perr != nil {
+		if modelID == "" {
+			m.mu.RLock()
+			modelID = m.providerDefaults[provSlug]
+			m.mu.RUnlock()
+			if d, ok := prov.(provider.LocalModelCatalog); ok && modelID == "" {
+				modelID = d.DefaultModelID()
+			}
+		}
+		if modelID == "" {
+			return modelBinding{}, &SpawnError{Code: "unknown_model", Reason: fmt.Sprintf("no saved model for %s, specify --model or select one in /model", provSlug)}
+		}
+		if perr := validateSpawnModel(m.baseCtx, reg, prov, modelID); perr != nil {
+			perr.Reason = m.cfg.OutputFilter.Text(perr.Reason)
 			return modelBinding{}, perr
 		}
 		// Capture the job's notices before a foreground model or effort change.
@@ -1228,6 +1228,7 @@ func (m *Manager) resolveProviderModel(req SpawnRequest) (modelBinding, *SpawnEr
 			binding.notices = slices.Clone(n.ModelNotices(modelID))
 		}
 	}
+	binding.model = modelID
 	return binding, nil
 }
 
@@ -1235,7 +1236,7 @@ func validateSpawnModel(ctx context.Context, reg *provider.Registry, prov provid
 	models, ok := reg.CachedModels(prov.Slug())
 	if !ok {
 		listCtx, cancel := context.WithTimeout(ctx, spawnModelValidationTimeout)
-		fetched, err := prov.ListModels(listCtx)
+		fetched, err := reg.RefreshModels(listCtx, prov.Slug())
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil && errors.Is(err, context.Canceled) {
@@ -1246,7 +1247,6 @@ func validateSpawnModel(ctx context.Context, reg *provider.Registry, prov provid
 				Reason: fmt.Sprintf("could not validate %s/%s: %v", prov.Slug(), modelID, err),
 			}
 		}
-		reg.SetCachedModels(prov.Slug(), fetched)
 		models = fetched
 	}
 	for _, m := range models {

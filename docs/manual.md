@@ -184,9 +184,9 @@ Completed turns move into your terminal's normal scrollback. The small live area
 | `Up` / `Down` | Recall prompt history when the caret is on the first/last visual input row. |
 | `Shift+Tab` | Cycle Manual → Accept Edits → Auto → Plan. |
 | `Left` on an empty, idle prompt | Open Agent View. |
-| `Ctrl+P` | Open the provider picker. |
+| `Ctrl+P` | Open the provider picker. Inside a picker or completion list, move up one row. |
 | `/model` | Open the model picker; `Alt+M` also works when Alt is reported distinctly. |
-| `Ctrl+C` | Cancel active work, clear a draft, or quit from an empty prompt. |
+| `Ctrl+C` | Cancel active work, close an idle picker or workspace, clear a draft, or quit from an empty prompt. |
 | `Ctrl+D` | Quit from an empty prompt. |
 | `Ctrl+L` | Clear visible output while keeping the saved session. |
 | `Esc` | Clear transcript search or close the open view. In an approval prompt it selects **Reject this request**. |
@@ -239,7 +239,7 @@ Type `@` at a token boundary to search project files. Continue typing to narrow 
 Compare @internal/app/app.go with @internal/jobs/manager.go and explain the handoff.
 ```
 
-The selected file is expanded into bounded context when the prompt is sent. Paths are resolved inside the project root. Avoid attaching the same large file repeatedly; it consumes context each time.
+The selected file is expanded into bounded context when the prompt is sent. Paths are resolved inside the project root. Completion skips secret files and paths the `@` syntax cannot represent, such as names with spaces. Ask the agent to use `read_file` for a path with spaces. Avoid attaching the same large file repeatedly; it consumes context each time.
 
 ### Slash-command completion
 
@@ -372,7 +372,7 @@ Custom OpenAI-compatible providers can also be declared in the configuration fil
 
 ### Add or switch a provider
 
-Open the searchable provider picker with `Ctrl+P` or `/provider`. Select a row to switch. Press `Ctrl+A` on a provider row to set or update its API key.
+Open the searchable provider picker with `Ctrl+P` or `/provider`. Type to filter and press `Enter` to select a row. Use `Ctrl+P` and `Ctrl+N` to move up and down. Press `Ctrl+A` on a provider row to set or update its API key. If an environment variable or `.env` already supplies the key, a new key saved in `config.toml` serves as a fallback.
 
 Direct forms are:
 
@@ -384,7 +384,7 @@ Direct forms are:
 /providers
 ```
 
-`/providers` is an alias that opens the provider picker. Switching persists the newly active provider and model as the default.
+`/providers` is an alias that opens the provider picker. Switching saves the provider and model in the current session for `/resume` and sets the default for future launches.
 
 For hosted providers, environment variables override keys stored in the configuration file:
 
@@ -411,7 +411,9 @@ Open the model picker portably with `/model` (`Alt+M` also works when Alt is rep
 /models
 ```
 
-`/models` is an alias that opens the picker. Use the picker when unsure of the exact ID; it loads the catalog available to the active provider/account.
+`/models` is an alias that opens the picker. Type an exact model ID to highlight it ahead of longer matches. `Ctrl+R` refreshes the catalog and keeps your selection if it is still available.
+
+A direct switch may need to fetch the provider’s catalog. While the lookup is running, `Esc` cancels it and pauses queued prompts. Use `/queue` to review them and `/queue resume` to continue. `Ctrl+C` cancels the lookup and clears the queue.
 
 ### SubQ Savant
 
@@ -434,6 +436,7 @@ For Codex models that advertise reasoning controls:
 /effort xhigh
 /effort max
 /effort ultra
+/effort persistent
 /effort default
 ```
 
@@ -516,7 +519,11 @@ Background agents are useful for independent research, reviews, or isolated impl
 /spawn --computer production --write migrate the app
 ```
 
-Flags must come before the prompt. A normal `/spawn` job is read-only and shares the selected project root. A remote foreground session inherits its active Packet Computer; from a local session, `--computer <name>` selects a registered SSH computer. Each remote job owns a separate SSH/SFTP connection so parallel agents do not serialize behind one shell.
+Flags must come before the prompt. Use `--` before a prompt that starts with a flag, as in `/spawn -- --verbose is missing from the help text`.
+
+An explicit `--model` takes priority. Otherwise PacketCode uses a matching background default or the active model for that provider. When you name a different provider, PacketCode uses its saved model or its built-in default if available. If there is no matching default, pass `--model`.
+
+A normal `/spawn` job is read-only and shares the selected project root. A remote foreground session inherits its active Packet Computer; from a local session, `--computer <name>` selects a registered SSH computer. Each remote job owns a separate SSH/SFTP connection so parallel agents do not serialize behind one shell.
 
 `/spawn --write` requires a Git repository and creates a separate worktree and branch from the current `HEAD`, locally or on the selected Packet Computer:
 
@@ -949,6 +956,7 @@ Type `/` or run `/help` for the runtime command list. Check custom command filen
 `Ctrl+C` is deliberately contextual:
 
 - During a foreground turn, it requests cancellation.
+- In an idle picker, key prompt or workspace, it closes the current view first.
 - With text in the idle prompt, it clears the draft.
 - At an empty idle prompt, it quits packetcode.
 
@@ -987,8 +995,8 @@ Before destructive or broad work, a safe rhythm is:
 | `/model [id]` | Open the picker or switch model. |
 | `/models` | Alias that opens the model picker. |
 | `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
-| `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra]` | Show or set supported reasoning effort. |
-| `/spawn [--computer name] [--provider slug] [--model id] [--write] <prompt>` | Start a local or Packet Computer background agent. |
+| `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra\|persistent]` | Show or set supported reasoning effort. |
+| `/spawn [--computer name] [--provider slug] [--model id] [--write] [--] <prompt>` | Start a local or Packet Computer background agent. |
 | `/agents [id]` | Open Agent View or an agent transcript. |
 | `/jobs [id]` | List jobs or open a job transcript. |
 | `/cancel <id\|all>` | Cancel background work. |

@@ -61,6 +61,11 @@ func (m Model) View() string {
 	if !m.visible {
 		return ""
 	}
+	// A framed list needs room for two borders, a title, a search
+	// field, a hint and one choice. Never wrap a choice off-screen.
+	if m.modalWidth() < 12 || (m.height > 0 && m.height < 6) {
+		return m.minimalView()
+	}
 	w := max(1, m.modalWidth()-4)
 	count := fmt.Sprintf("%d available", len(m.filtered))
 	if strings.TrimSpace(m.filter) != "" {
@@ -137,6 +142,29 @@ func (m Model) View() string {
 		Padding(0, 1).
 		Width(w + 2).
 		Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) minimalView() string {
+	label := "no matches"
+	switch {
+	case m.loading:
+		label = "loading…"
+	case m.loadErr != nil:
+		label = "r retry"
+	case len(m.filtered) > 0:
+		label = singleLine(m.items[m.filtered[m.cursor]].Label)
+	case m.filter == "":
+		label = "no choices"
+	}
+	w := m.modalWidth()
+	lines := []string{theme.StyleAccent.Render(truncate(label, w))}
+	if m.height >= 3 {
+		lines = append([]string{m.renderSearch(w)}, lines...)
+	}
+	if m.height >= 2 {
+		lines = append(lines, theme.StyleDim.Render(truncate("Esc close", w)))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m Model) renderSearch(w int) string {
@@ -265,7 +293,9 @@ func (m Model) renderRow(it Item, focused bool, w int) string {
 // a fixed fraction that clips long model IDs even in a wide terminal.
 func columns(left, right string, w int, fill lipgloss.Style) string {
 	rightW := ansi.StringWidth(right)
-	if rightW == 0 || w-rightW-2 < 12 {
+	// A compact model row may carry billing information. Keep it when
+	// the label can still use at least a quarter of this narrow column.
+	if rightW == 0 || w-rightW-2 < min(12, max(5, w/4)) {
 		return padOrTrunc(left, w, fill)
 	}
 	return padOrTrunc(left, w-rightW-2, fill) + fill.Render("  ") + right

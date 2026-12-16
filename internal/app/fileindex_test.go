@@ -48,6 +48,7 @@ func TestListProjectFiles_GitRepo(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "tracked.go"), "package x\n")
 	writeFile(t, filepath.Join(dir, "sub", "nested.txt"), "hi\n")
 	writeFile(t, filepath.Join(dir, "untracked.md"), "new\n")
+	writeFile(t, filepath.Join(dir, "café.md"), "new\n")
 	writeFile(t, filepath.Join(dir, "ignored.log"), "noise\n")
 	writeFile(t, filepath.Join(dir, ".gitignore"), "ignored.log\n")
 
@@ -68,6 +69,9 @@ func TestListProjectFiles_GitRepo(t *testing.T) {
 	}
 	if !contains(got, "untracked.md") {
 		t.Errorf("expected untracked untracked.md in %v", got)
+	}
+	if !contains(got, "café.md") {
+		t.Errorf("expected a literal non-ASCII path in %v", got)
 	}
 	if contains(got, "ignored.log") {
 		t.Errorf("ignored.log should be excluded by .gitignore, got %v", got)
@@ -157,5 +161,23 @@ func TestBuildMentionEntries(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected an entry for sub/file.go, got %+v", entries)
+	}
+}
+
+func TestBuildMentionEntriesOnlyOffersRoundTrippablePaths(t *testing.T) {
+	dir := t.TempDir()
+	for _, path := range []string{"notes", "notes extra", "notes,extra", "notes@file", "notes+more", "café.md", ".env", "sub/test-file.go"} {
+		writeFile(t, filepath.Join(dir, path), "synthetic data")
+	}
+	got := map[string]bool{}
+	for _, entry := range buildMentionEntries(dir) {
+		got[entry.Verb] = true
+		_, attached := expandFileMentions("@"+entry.Verb+" ", dir)
+		if len(attached) != 1 || attached[0] != entry.Verb {
+			t.Errorf("completion %q attached %v", entry.Verb, attached)
+		}
+	}
+	if !got["notes"] || !got["sub/test-file.go"] {
+		t.Errorf("valid completions missing: %v", got)
 	}
 }

@@ -565,8 +565,9 @@ packetcode sugar login</code></pre>
 /provider add openai
 /model
 /model gpt-6.3-astra</code></pre>
-        <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Switching in the TUI persists the active provider and model as the default.</p>
-        <p>Environment variables override stored credentials. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
+        <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Inside a picker, <kbd>Ctrl</kbd>+<kbd>P</kbd> and <kbd>Ctrl</kbd>+<kbd>N</kbd> move up and down. Switching saves the provider and model for both the current session and the next launch.</p>
+        <p>In the model picker, type an exact ID to highlight it or press <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh the catalog. During a direct model lookup, <kbd>Esc</kbd> cancels and pauses queued prompts. Review them with <code>/queue</code>.</p>
+        <p>Environment variables and <code>.env</code> take precedence over keys saved in <code>config.toml</code>. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
 
         <h3 id="subq-savant">SubQ Savant</h3>
         <p>Set <code>PACKETCODE_SUBQ_API_KEY</code> or use <code>/provider add subq</code>, then select <code>/provider subq</code>. The default is <code>subq-savant-1.4</code>. Choose <code>low</code>, <code>high</code> or <code>max</code> with <code>/effort</code>. The default is high. Reasoning counts toward output. Cached input still occupies context.</p>
@@ -1146,8 +1147,8 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/provider [add [slug]|slug]</code></td><td>Open picker, add/update a key, or switch.</td></tr>
               <tr><td><code>/model [id]</code></td><td>Open picker or switch model.</td></tr>
               <tr><td><code>/verbose [on|off]</code></td><td>Toggle live reasoning and detailed tool results.</td></tr>
-              <tr><td><code>/effort [default|low|medium|high|xhigh|max|ultra]</code></td><td>Show or set supported reasoning effort.</td></tr>
-              <tr><td><code>/spawn [--computer name] [--provider slug] [--model id] [--write] &lt;prompt&gt;</code></td><td>Start a local or Packet Computer background agent.</td></tr>
+              <tr><td><code>/effort [default|low|medium|high|xhigh|max|ultra|persistent]</code></td><td>Show or set supported reasoning effort.</td></tr>
+              <tr><td><code>/spawn [--computer name] [--provider slug] [--model id] [--write] [--] &lt;prompt&gt;</code></td><td>Start a local or Packet Computer background agent.</td></tr>
               <tr><td><code>/agents [id]</code>, <code>/jobs [id]</code>, <code>/cancel &lt;id|all&gt;</code></td><td>Inspect or cancel background work.</td></tr>
               <tr><td><code>/jobs resubmit [id]</code></td><td>Re-run a job abandoned by a previous app exit (new job; the original is not resumed).</td></tr>
               <tr><td><code>/computers [status &lt;name&gt;|ssh ...|remove ...]</code></td><td>Manage Packet Computers; use <code>packetcode --computer &lt;name&gt;</code> for a foreground SSH workspace.</td></tr>

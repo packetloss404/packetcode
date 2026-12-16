@@ -394,9 +394,9 @@ Type a prompt and press `Enter`; use `Ctrl+J` or `\` then `Enter` for a portable
 | `Up` / `Down` | Recall prompt history at the first/last input line. |
 | `Shift+Tab` | Cycle Manual → Accept Edits → Auto → Plan, including during an active turn. |
 | `Left` on an empty idle prompt | Open Agent View. |
-| `Ctrl+P` | Open the provider picker. |
+| `Ctrl+P` | Open the provider picker. Inside a picker or completion list, move up one row. |
 | `/model` | Open the model picker; `Alt+M` also works when Alt is reported distinctly. |
-| `Ctrl+C` | Cancel the active turn, clear a draft, or quit from an empty prompt. |
+| `Ctrl+C` | Cancel the active turn, close an idle picker or workspace, clear a draft, or quit from an empty prompt. |
 | `Ctrl+D` | Quit from an empty prompt. |
 | `Ctrl+L` | Clear the visible transcript without deleting the session. |
 
@@ -407,7 +407,7 @@ queue. Use `/queue` to review, `/queue drop <n>` to remove an entry,
 After an automatic summary fails, resuming sends the affected prompt once
 without repeating that summary. Run `/compact --keep 4` first if space is tight.
 
-Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Typing `/` opens slash-command completion.
+Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Type `/` for command completion, or `//model` to send `/model` as prompt text.
 
 ## Permission Modes
 
@@ -501,8 +501,8 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/provider [add [slug]\|slug]` | Open the provider picker, add/update a key, or switch. |
 | `/model [id]` | Open the model picker or switch models. |
 | `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
-| `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra]` | Show or set reasoning effort for models that expose it. |
-| `/spawn [--computer <name>] [--write] <prompt>` | Start a local or remote background agent. |
+| `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra\|persistent]` | Show or set reasoning effort for models that expose it. |
+| `/spawn [--computer <name>] [--provider <slug>] [--model <id>] [--write] [--] <prompt>` | Start a local or remote background agent. |
 | `/agents [id]` | Open Agent View or one transcript. |
 | `/jobs [id]` | List jobs or open one transcript. |
 | `/jobs resubmit [id]` | Re-run a job abandoned by a previous app exit (new job; the original is not resumed). |

@@ -639,9 +639,7 @@ func TestApp_ApplyProviderSwitch_Delegates(t *testing.T) {
 	second := &fakeProvider{slug: "second", name: "Second", models: []provider.Model{{ID: "auto-1"}}}
 	r.reg.Register(second)
 
-	if err := r.app.applyProviderSwitch("second"); err != nil {
-		t.Fatalf("applyProviderSwitch: %v", err)
-	}
+	runSelection(t, r.app, "provider", "second")
 	convContains(t, r.app, "switched provider: second (auto-1)")
 
 	if err := r.app.applyProviderSwitch("ghost"); err == nil {
@@ -675,7 +673,7 @@ func TestApp_SlashProviderStillWorksUnchanged(t *testing.T) {
 // TestApp_SlashModelStillWorksUnchanged — regression for /model.
 func TestApp_SlashModelStillWorksUnchanged(t *testing.T) {
 	r := newTestApp(t)
-	r.app.handleSlashCommand("model", []string{"fake-mini"}, "/model fake-mini")
+	runSelection(t, r.app, "model", "fake-mini")
 	convContains(t, r.app, "switched model: fake/fake-mini")
 }
 

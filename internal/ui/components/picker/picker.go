@@ -2,6 +2,7 @@ package picker
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -41,12 +42,16 @@ type Loader func(ctx context.Context) ([]Item, error)
 // route multiple pickers by switching on it.
 type SelectMsg struct {
 	PickerID string
+	Instance uint64
 	Item     Item
 }
 
 // CloseMsg is emitted when the user hits Esc. PickerID identifies the
 // originating picker for the same reason as SelectMsg.
-type CloseMsg struct{ PickerID string }
+type CloseMsg struct {
+	PickerID string
+	Instance uint64
+}
 
 // itemsLoadedMsg is the internal message the loader tea.Cmd returns.
 // The App routes it back into the picker's Update when the picker is
@@ -100,7 +105,7 @@ type Model struct {
 // a single SelectMsg / CloseMsg handler disambiguate multiple pickers
 // sharing the same App.
 func New(id, title string) Model {
-	return Model{id: id, title: title, instance: nextInstance.Add(1)}
+	return Model{id: id, title: title}
 }
 
 // Open makes the picker visible. If loader is nil the picker is
@@ -108,10 +113,12 @@ func New(id, title string) Model {
 // while keeping any preloaded choices available for selection.
 func (m *Model) Open(loader Loader) tea.Cmd {
 	m.stopLoad()
+	m.instance = nextInstance.Add(1)
 	m.visible = true
 	m.loadErr = nil
 	m.refreshErr = nil
 	m.filter = ""
+	m.section = 0
 	m.cursor = 0
 	m.scrollOffset = 0
 	m.loader = loader
@@ -228,6 +235,10 @@ func (m Model) Visible() bool { return m.visible }
 // which picker is active when intercepting keys before Update.
 func (m Model) ID() string { return m.id }
 
+// Instance identifies one opening, including its queued SelectMsg or
+// CloseMsg after dismissal. Reopening the same model starts a new instance.
+func (m Model) Instance() uint64 { return m.instance }
+
 // CursorID returns the ID of the currently-highlighted row, or ""
 // when the filtered list is empty. Useful for tests and for callers
 // that want to mirror the cursor somewhere else (e.g. a preview).
@@ -281,9 +292,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		focused := m.CursorID()
-		if focused == "" {
-			focused = m.activeID
-		}
 		m.cancel = nil
 		m.loading = false
 		m.refreshing = false
@@ -298,10 +306,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.loadErr = nil
 		m.refreshErr = nil
 		m.items = msg.items
-		m.rebuildFiltered()
-		if !m.focusID(focused) {
-			m.clampCursor()
-		}
+		m.refilter(focused, false)
 		return m, m.nextRefresh()
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -311,36 +316,48 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 // handleKey is Update's KeyMsg branch, factored out for readability.
 func (m Model) handleKey(km tea.KeyMsg) (Model, tea.Cmd) {
-	key := km.String()
-
-	// Error-state retry: only "r" (lowercase) re-fires the loader.
-	if m.loadErr != nil && key == "r" && m.loader != nil {
-		cmd := m.beginLoad()
-		return m, cmd
+	if km.Alt {
+		return m, nil
 	}
 
-	switch key {
-	case "tab", "shift+tab":
+	// Bubble Tea can batch ordinary text, including words like "enter"
+	// and "end". Only physical control keys should navigate or submit.
+	if km.Type == tea.KeyRunes {
+		input := string(km.Runes)
+		if m.loadErr != nil && !km.Paste && input == "r" && m.loader != nil {
+			cmd := m.beginLoad()
+			return m, cmd
+		}
+		if km.Paste {
+			input = strings.TrimSpace(input)
+		}
+		if input != "" && isPrintable(input) {
+			m.editFilter(m.filter + input)
+		}
+		return m, nil
+	}
+
+	switch km.Type {
+	case tea.KeyTab, tea.KeyShiftTab:
 		if len(m.sections) < 2 {
 			return m, nil
 		}
 		step := 1
-		if key == "shift+tab" {
+		if km.Type == tea.KeyShiftTab {
 			step = -1
 		}
 		m.section = (m.section + step + len(m.sections)) % len(m.sections)
 		m.cursor, m.scrollOffset = 0, 0
-		m.rebuildFiltered()
-		m.focusID(m.activeID)
+		m.refilter("", true)
 		return m, nil
-	case "ctrl+r":
+	case tea.KeyCtrlR:
 		cmd := m.beginLoad()
 		return m, cmd
-	case "esc":
+	case tea.KeyEsc:
 		m.Hide()
-		id := m.id
-		return m, func() tea.Msg { return CloseMsg{PickerID: id} }
-	case "enter":
+		closed := CloseMsg{PickerID: m.id, Instance: m.instance}
+		return m, func() tea.Msg { return closed }
+	case tea.KeyEnter:
 		if m.loading || m.loadErr != nil {
 			return m, nil
 		}
@@ -349,21 +366,21 @@ func (m Model) handleKey(km tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		item := m.items[m.filtered[m.cursor]]
 		m.Hide()
-		id := m.id
-		return m, func() tea.Msg { return SelectMsg{PickerID: id, Item: item} }
-	case "up", "ctrl+p", "ctrl+k":
+		selected := SelectMsg{PickerID: m.id, Instance: m.instance, Item: item}
+		return m, func() tea.Msg { return selected }
+	case tea.KeyUp, tea.KeyCtrlP, tea.KeyCtrlK:
 		if m.cursor > 0 {
 			m.cursor--
 			m.ensureCursorVisible()
 		}
 		return m, nil
-	case "down", "ctrl+n", "ctrl+j":
+	case tea.KeyDown, tea.KeyCtrlN, tea.KeyCtrlJ:
 		if m.cursor < len(m.filtered)-1 {
 			m.cursor++
 			m.ensureCursorVisible()
 		}
 		return m, nil
-	case "pgup":
+	case tea.KeyPgUp:
 		step := m.halfPage()
 		m.cursor -= step
 		if m.cursor < 0 {
@@ -371,7 +388,7 @@ func (m Model) handleKey(km tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		m.ensureCursorVisible()
 		return m, nil
-	case "pgdown":
+	case tea.KeyPgDown:
 		step := m.halfPage()
 		m.cursor += step
 		if m.cursor > len(m.filtered)-1 {
@@ -382,55 +399,72 @@ func (m Model) handleKey(km tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		m.ensureCursorVisible()
 		return m, nil
-	case "home":
+	case tea.KeyHome:
 		m.cursor = 0
 		m.ensureCursorVisible()
 		return m, nil
-	case "end":
+	case tea.KeyEnd:
 		m.cursor = len(m.filtered) - 1
 		if m.cursor < 0 {
 			m.cursor = 0
 		}
 		m.ensureCursorVisible()
 		return m, nil
-	case "backspace":
+	case tea.KeyBackspace, tea.KeyCtrlH:
 		if n := len(m.filter); n > 0 {
 			runes := []rune(m.filter)
-			m.filter = string(runes[:len(runes)-1])
-			m.rebuildFiltered()
-			m.clampCursor()
+			m.editFilter(string(runes[:len(runes)-1]))
 		}
 		return m, nil
-	case "ctrl+u":
+	case tea.KeyCtrlU:
 		if m.filter != "" {
-			m.filter = ""
-			m.rebuildFiltered()
-			m.clampCursor()
+			m.editFilter("")
 		}
 		return m, nil
-	case " ", "space":
+	case tea.KeySpace:
 		// Space is a legitimate filter rune when typing "gpt 4".
-		m.filter += " "
-		m.rebuildFiltered()
-		m.clampCursor()
+		m.editFilter(m.filter + " ")
 		return m, nil
-	}
-
-	// Printable rune (no control modifier) → append to filter.
-	if km.Type == tea.KeyRunes && len(km.Runes) > 0 {
-		if isPrintable(km.Runes) {
-			m.filter += string(km.Runes)
-			m.rebuildFiltered()
-			m.clampCursor()
-		}
 	}
 	return m, nil
+}
+
+func (m *Model) editFilter(filter string) {
+	focused := m.CursorID()
+	m.filter = filter
+	m.refilter(focused, true)
+}
+
+// A row number belongs to the old list. Restore focus by ID, preferring an
+// exact typed ID when editing, but never moving a manually focused row on
+// background refresh. If that row disappeared, prefer the active choice.
+func (m *Model) refilter(focused string, editing bool) {
+	m.rebuildFiltered()
+	if !editing && m.focusID(focused) {
+		return
+	}
+	if id := strings.TrimSpace(m.filter); id != "" {
+		if m.focusID(id) {
+			return
+		}
+		for i, idx := range m.filtered {
+			if strings.EqualFold(m.items[idx].ID, id) {
+				m.cursor = i
+				m.ensureCursorVisible()
+				return
+			}
+		}
+	}
+	if (editing && m.focusID(focused)) || m.focusID(m.activeID) {
+		return
+	}
+	m.cursor, m.scrollOffset = 0, 0
 }
 
 // isPrintable returns true when every rune is printable and not a
 // control character. Guards the "any typed rune is filter input"
 // branch from accidentally accepting bell or ESC.
-func isPrintable(rs []rune) bool {
+func isPrintable(rs string) bool {
 	for _, r := range rs {
 		if !unicode.IsPrint(r) {
 			return false
@@ -448,23 +482,6 @@ func (m Model) halfPage() int {
 		return 1
 	}
 	return h / 2
-}
-
-// clampCursor pulls cursor into the [0, len(filtered)-1] range and
-// re-aligns scrollOffset so it remains visible.
-func (m *Model) clampCursor() {
-	if len(m.filtered) == 0 {
-		m.cursor = 0
-		m.scrollOffset = 0
-		return
-	}
-	if m.cursor >= len(m.filtered) {
-		m.cursor = len(m.filtered) - 1
-	}
-	if m.cursor < 0 {
-		m.cursor = 0
-	}
-	m.ensureCursorVisible()
 }
 
 // ensureCursorVisible adjusts scrollOffset so cursor falls inside the

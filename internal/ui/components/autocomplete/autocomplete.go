@@ -18,8 +18,10 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/packetcode/packetcode/internal/ui/components/picker"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 	"github.com/packetcode/packetcode/internal/ui/theme"
 )
 
@@ -130,8 +132,7 @@ func (m Model) SelectedVerb() string {
 	return m.entries[m.filtered[m.cursor]].Verb
 }
 
-// SetWidth stores the current terminal width so View() can clamp the
-// popup into [40, 60] columns.
+// SetWidth stores the available terminal columns for the popup.
 func (m *Model) SetWidth(w int) { m.width = w }
 
 // Update handles navigation keys (arrows / Ctrl+N/P / Ctrl+J/K). Tab,
@@ -142,15 +143,15 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	km, ok := msg.(tea.KeyMsg)
-	if !ok {
+	if !ok || km.Alt {
 		return m, nil
 	}
-	switch km.String() {
-	case "up", "ctrl+p", "ctrl+k":
+	switch km.Type {
+	case tea.KeyUp, tea.KeyCtrlP, tea.KeyCtrlK:
 		if m.cursor > 0 {
 			m.cursor--
 		}
-	case "down", "ctrl+n", "ctrl+j":
+	case tea.KeyDown, tea.KeyCtrlN, tea.KeyCtrlJ:
 		if m.cursor < len(m.filtered)-1 {
 			m.cursor++
 		}
@@ -158,9 +159,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// rebuild recomputes the filtered index using the two-tier prefix-first
-// bucketing. Tier 1: entries whose verb starts with the filter. Tier 2:
-// entries whose verb+desc substring-matches the filter.
+// rebuild prefers literal matches, then case-insensitive exact matches,
+// then prefixes, then substring matches in the name or description.
 func (m *Model) rebuild() {
 	m.filtered = m.filtered[:0]
 	raw := m.filter
@@ -177,9 +177,17 @@ func (m *Model) rebuild() {
 		}
 		return
 	}
-	var tier1, tier2 []int
+	var exact, tier1, tier2 []int
 	for i, e := range m.entries {
+		if e.Verb == raw {
+			m.filtered = append(m.filtered, i)
+			continue
+		}
 		verbNorm := picker.Normalize(e.Verb)
+		if verbNorm == needle {
+			exact = append(exact, i)
+			continue
+		}
 		if strings.HasPrefix(verbNorm, needle) {
 			tier1 = append(tier1, i)
 			continue
@@ -205,6 +213,7 @@ func (m *Model) rebuild() {
 	sort.SliceStable(tier2, func(a, b int) bool {
 		return m.entries[tier2[a]].Verb < m.entries[tier2[b]].Verb
 	})
+	m.filtered = append(m.filtered, exact...)
 	m.filtered = append(m.filtered, tier1...)
 	m.filtered = append(m.filtered, tier2...)
 }
@@ -216,11 +225,7 @@ func (m Model) View() string {
 	if !m.visible || len(m.filtered) == 0 {
 		return ""
 	}
-	outerW := m.clampedWidth()
-	innerW := outerW - 2 // two-column list indent
-	if innerW < 10 {
-		innerW = 10
-	}
+	width := m.clampedWidth()
 
 	const maxRows = 6
 	rowsShown := len(m.filtered)
@@ -233,19 +238,6 @@ func (m Model) View() string {
 		offset = m.cursor - rowsShown + 1
 	}
 
-	usageW := innerW / 2
-	if usageW > 22 {
-		usageW = 22
-	}
-	if usageW < 8 {
-		usageW = 8
-	}
-	// indent (2) + usage (usageW) + space (1) + desc (rest)
-	descW := innerW - 2 - usageW - 1
-	if descW < 4 {
-		descW = 4
-	}
-
 	lines := make([]string, 0, rowsShown+1)
 	for i := 0; i < rowsShown; i++ {
 		idx := offset + i
@@ -253,12 +245,17 @@ func (m Model) View() string {
 			break
 		}
 		e := m.entries[m.filtered[idx]]
-		lines = append(lines, m.renderRow(e, idx == m.cursor, usageW, descW))
+		lines = append(lines, renderRow(e, idx == m.cursor, width))
 	}
 	if len(m.filtered) > maxRows {
-		hidden := len(m.filtered) - maxRows
-		footer := "  " + theme.StyleDim.Render(fmt.Sprintf("+%d more", hidden))
-		lines = append(lines, footer)
+		footer := fmt.Sprintf("  %d/%d", m.cursor+1, len(m.filtered))
+		if below := len(m.filtered) - offset - rowsShown; below > 0 {
+			footer += fmt.Sprintf(" · %d more ↓", below)
+		}
+		if offset > 0 {
+			footer += fmt.Sprintf(" · %d more ↑", offset)
+		}
+		lines = append(lines, theme.StyleDim.Render(ansi.Truncate(footer, width, "…")))
 	}
 
 	return strings.Join(lines, "\n")
@@ -267,46 +264,38 @@ func (m Model) View() string {
 // renderRow renders a single usage/desc line with Claude Code-style flat
 // indentation. The selected row is identified by its background treatment;
 // there is no extra box or marker glyph competing with the input prompt.
-func (m Model) renderRow(e Entry, cursorOn bool, usageW, descW int) string {
-	usage := padOrTrunc(e.Usage, usageW)
-	usageCol := theme.StyleAccent.Render(usage)
-	desc := truncate(e.Desc, descW)
-	descCol := theme.StyleSecondary.Render(desc)
-
-	line := "  " + usageCol + " " + descCol
+func renderRow(e Entry, cursorOn bool, width int) string {
+	indent := min(2, width-1)
+	available := width - indent
+	usageW := available
+	if available >= 24 {
+		usageW = min(22, available/2)
+	}
+	usage := popupText(e.Usage, usageW)
+	line := strings.Repeat(" ", indent) + theme.StyleAccent.Render(usage)
+	if usageW < available {
+		line += strings.Repeat(" ", usageW-ansi.StringWidth(usage)+1) +
+			theme.StyleSecondary.Render(popupText(e.Desc, available-usageW-1))
+	}
 	if cursorOn {
-		return theme.Highlight(line, 2+usageW+1+descW)
+		return theme.Highlight(line, width)
 	}
 	return line
 }
 
-// clampedWidth returns the outer popup width clamped to [40, 60] and
-// never wider than m.width-4. Falls back to 40 when width is unset.
+// Keep a small gutter where possible, shrinking with narrow terminals.
 func (m Model) clampedWidth() int {
 	if m.width <= 0 {
 		return 40
 	}
-	w := m.width - 4
-	if w < 40 {
-		w = 40
-	}
-	if w > 60 {
-		w = 60
-	}
-	return w
+	return min(m.width, max(40, m.width-4), 60)
 }
 
-// padOrTrunc returns s padded with spaces or truncated with an ellipsis
-// so the result has exactly w runes. Used for fixed-width columns.
-func padOrTrunc(s string, w int) string {
-	r := []rune(s)
-	if len(r) > w {
-		if w >= 1 {
-			return string(r[:w-1]) + "…"
-		}
-		return string(r[:w])
-	}
-	return s + strings.Repeat(" ", w-len(r))
+// Descriptions may come from project markdown. Keep each entry to one
+// terminal row and measure display cells rather than bytes or rune count.
+func popupText(s string, width int) string {
+	s = strings.Join(strings.Fields(terminaltext.Clean(s)), " ")
+	return ansi.Truncate(s, width, "…")
 }
 
 // pathBase returns the final slash-separated segment of a path, or the whole
@@ -316,16 +305,4 @@ func pathBase(p string) string {
 		return p[i+1:]
 	}
 	return p
-}
-
-// truncate clips s to at most w runes, adding an ellipsis on overflow.
-func truncate(s string, w int) string {
-	r := []rune(s)
-	if len(r) <= w {
-		return s
-	}
-	if w <= 1 {
-		return string(r[:w])
-	}
-	return string(r[:w-1]) + "…"
 }

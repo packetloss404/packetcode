@@ -32,7 +32,7 @@ func (a *App) handleEffortCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if len(args) != 1 {
-		a.conversation.AppendSystem("effort: usage: /effort [default|low|medium|high|xhigh|max|ultra]")
+		a.conversation.AppendSystem("effort: usage: /effort [default|low|medium|high|xhigh|max|ultra|persistent]")
 		return a, nil
 	}
 	if a.streaming {
@@ -49,13 +49,14 @@ func (a *App) handleEffortCommand(args []string) (tea.Model, tea.Cmd) {
 		effort = ""
 	}
 	if a.deps.Config != nil {
-		if a.deps.Config.Providers == nil {
-			a.deps.Config.Providers = map[string]config.ProviderConfig{}
-		}
-		pc := a.deps.Config.Providers[prov.Slug()]
-		pc.ReasoningEffort = effort
-		a.deps.Config.Providers[prov.Slug()] = pc
-		if err := a.deps.Config.Save(); err != nil {
+		if err := a.deps.Config.SetProviderReasoningEffort(prov.Slug(), effort); err != nil {
+			if a.deps.Config.Providers == nil {
+				a.deps.Config.Providers = map[string]config.ProviderConfig{}
+			}
+			pc := a.deps.Config.Providers[prov.Slug()]
+			pc.ReasoningEffort = effort
+			a.deps.Config.Providers[prov.Slug()] = pc
+			a.refreshTopBar()
 			a.conversation.AppendSystem("effort: active for this session; could not persist: " + err.Error())
 		}
 	}

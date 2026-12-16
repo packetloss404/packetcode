@@ -44,6 +44,15 @@ func TestProviderFactoriesFromConfig_SkipsNonCustomUnknownProvider(t *testing.T)
 	assert.False(t, ok)
 }
 
+func TestRebuiltSubQProviderUsesCurrentEffort(t *testing.T) {
+	cfg := config.Default()
+	cfg.Providers["subq"] = config.ProviderConfig{ReasoningEffort: "low"}
+	factory := providerFactoriesFromConfig(cfg)["subq"]
+	cfg.Providers["subq"] = config.ProviderConfig{ReasoningEffort: "max"}
+	replacement := factory("test-key").(provider.ReasoningEffortController)
+	assert.Equal(t, "max", replacement.ReasoningEffort("subq-savant-1.4"))
+}
+
 func TestProviderFactoriesFromConfig_SugarFollowsTriStateActivation(t *testing.T) {
 	t.Run("fresh install is inactive", func(t *testing.T) {
 		_, ok := providerFactoriesFromConfig(config.Default())["sugar"]

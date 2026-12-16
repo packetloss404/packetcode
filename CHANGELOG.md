@@ -13,6 +13,14 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Pickers prioritize exact model IDs and keep the highlighted row when
+  results refresh. Stale key checks and picker replies are ignored.
+- Switching models updates the saved session and default without saving
+  unrelated overrides. Slow catalog lookups can be cancelled with `Esc`.
+- `/spawn --provider` uses model defaults that belong to the requested
+  provider, even when two catalogs share a model ID.
+- Slash completion respects literal `//` prompts. Commands such as `/quit`,
+  `/clear` and `/cancel` reject extra arguments before acting.
 - Long tasks continue past 25 tool rounds without another prompt. PacketCode
   still stops repeated calls and now catches cycles of repeated tool results.
   It also stops after 25 consecutive rounds where every call failed.

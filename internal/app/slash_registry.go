@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/packetcode/packetcode/internal/config"
@@ -310,16 +309,21 @@ func (r *SlashCommandRegistry) registerSkills(sk *skills.Registry) {
 }
 
 func (r *SlashCommandRegistry) loadDir(dir, source string) {
-	matches, err := filepath.Glob(filepath.Join(dir, "*.md"))
+	// Treat the project and home paths literally. A bracket in either
+	// directory is valid and must not redirect discovery into a sibling.
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return
+	}
 	if err != nil {
 		r.errors = append(r.errors, fmt.Sprintf("%s commands: %s", source, err))
 		return
 	}
-	if len(matches) == 0 {
-		return
-	}
-	sort.Strings(matches)
-	for _, path := range matches {
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
 		cmd, err := loadMarkdownSlashCommand(path, source)
 		if err != nil {
 			r.errors = append(r.errors, fmt.Sprintf("%s command %s: %s", source, filepath.Base(path), err))

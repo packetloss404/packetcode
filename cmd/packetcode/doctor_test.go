@@ -356,6 +356,31 @@ func TestDoctorOllamaNeedsNoAPIKey(t *testing.T) {
 	assertDoctorCheck(t, report, "providers.ollama", doctorOK)
 }
 
+func TestDoctorOllamaWithoutDefaultExplainsInteractiveLookup(t *testing.T) {
+	cfg := config.Default()
+	cfg.Default.Provider = "ollama"
+	report := doctorReport{}
+	addDefaultProviderChecks(&report, cfg)
+	check := assertDoctorCheck(t, report, "config.default_model", doctorWarn)
+	if !strings.Contains(check.Fix, "--model") {
+		t.Fatal("headless model advice missing")
+	}
+}
+
+func TestDoctorOptionalCustomCredentialReportsActualSource(t *testing.T) {
+	cfg := config.Default()
+	const name = "PACKETCODE_OPTIONAL_DEMO_KEY"
+	cfg.Providers["demo"] = config.ProviderConfig{Type: "openai_compatible", APIKeyEnv: name, APIKeyRequired: new(false)}
+	t.Setenv(name, "synthetic")
+	if source, ok := providerCredentialSource(cfg, "demo"); !ok || source != "env:"+name {
+		t.Fatal("optional key source was not reported")
+	}
+	t.Setenv(name, "")
+	if source, ok := providerCredentialSource(cfg, "demo"); !ok || source != "keyless" {
+		t.Fatal("provider should now be keyless")
+	}
+}
+
 func TestDoctorCustomProviderAccepted(t *testing.T) {
 	restore := isolateDoctorEnv(t)
 	defer restore()

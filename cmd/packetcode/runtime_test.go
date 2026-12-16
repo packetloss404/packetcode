@@ -2,12 +2,20 @@ package main
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/mcp"
+	"github.com/packetcode/packetcode/internal/provider/codex"
+	"github.com/packetcode/packetcode/internal/session"
 )
 
 func testRuntimeConfig(t *testing.T) (*config.Config, packetRuntimeConfig) {
@@ -29,6 +37,95 @@ func testRuntimeConfig(t *testing.T) (*config.Config, packetRuntimeConfig) {
 		SystemPrompt:  "test prompt",
 		DisableHooks:  true,
 	}
+}
+
+func TestRuntimeProviderChangeWithoutModelUsesItsOwnDefault(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	_, opts := testRuntimeConfig(t)
+	opts.DefaultProvider = "codex"
+	rt, err := buildPacketRuntime(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Close() })
+	if rt.Model != "codex-test" {
+		t.Fatalf("wrong model for %s: %q", rt.Provider, rt.Model)
+	}
+}
+
+func TestRuntimeCodexWithoutSavedModelUsesSelectableCatalog(t *testing.T) {
+	for _, tc := range []struct{ name, catalog, saved, want string }{
+		{"hidden model skipped", `{"models":[{"slug":"legacy","visibility":"hide","priority":0},{"slug":"choice","visibility":"list","priority":1}]}`, "", "choice"},
+		{"explicit legacy pin", `{"models":[{"slug":"legacy","visibility":"hide"},{"slug":"choice","visibility":"list"}]}`, "legacy", "legacy"},
+		{"local fallback", `{"models":[]}`, "", codex.DefaultModel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useCodexCatalog(t, tc.catalog)
+			cfg, opts := testRuntimeConfig(t)
+			cfg.Providers["codex"] = config.ProviderConfig{DefaultModel: tc.saved}
+			opts.ProviderOverride = "codex"
+			opts.RegisterAllProviders = true
+			rt, err := buildPacketRuntime(t.Context(), opts)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = rt.Close() })
+			require.Equal(t, tc.want, rt.Model)
+			require.Equal(t, "ollama", cfg.Default.Provider)
+			require.Equal(t, tc.saved, cfg.Providers["codex"].DefaultModel)
+		})
+	}
+}
+
+func TestRuntimeOllamaInteractiveDiscoversOnlyWhenModelMissing(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	var tags atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			tags.Add(1)
+			_, _ = io.WriteString(w, `{"models":[{"name":"installed"},{"name":"other"}]}`)
+		case "/api/show":
+			_, _ = io.WriteString(w, `{"capabilities":["tools"]}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("PACKETCODE_OLLAMA_HOST", srv.URL)
+	cfg, opts := testRuntimeConfig(t)
+	cfg.Default = config.DefaultConfig{}
+	delete(cfg.Providers, "ollama")
+	opts.ProviderOverride = "ollama"
+	_, err := buildPacketRuntime(t.Context(), opts)
+	require.ErrorContains(t, err, "no model is configured")
+	require.Zero(t, tags.Load())
+	opts.RegisterAllProviders = true
+	opts.ModelOverride = "pinned"
+	rt, err := buildPacketRuntime(t.Context(), opts)
+	require.NoError(t, err)
+	require.NoError(t, rt.Close())
+	require.Equal(t, "pinned", rt.Model)
+	require.Zero(t, tags.Load())
+	opts.ModelOverride = ""
+	rt, err = buildPacketRuntime(t.Context(), opts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rt.Close() })
+	require.Equal(t, "installed", rt.Model)
+	models, ok := rt.Registry.CachedModels("ollama")
+	require.True(t, ok)
+	require.Len(t, models, 2)
+	require.EqualValues(t, 1, tags.Load())
+}
+
+func TestRuntimeResumedProviderWithoutModelUsesItsOwnDefault(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	_, opts := testRuntimeConfig(t)
+	saved, err := session.NewManager(opts.SessionsDir).New("codex", "")
+	require.NoError(t, err)
+	opts.ResumeID = saved.ID
+	rt, err := buildPacketRuntime(t.Context(), opts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rt.Close() })
+	require.Equal(t, "codex-test", rt.Model)
 }
 
 func TestBuildPacketRuntimeCreatesCompleteLocalSession(t *testing.T) {

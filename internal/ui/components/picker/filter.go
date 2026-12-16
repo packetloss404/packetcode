@@ -34,7 +34,7 @@ func matches(item Item, filter string) bool {
 	if strings.TrimSpace(filter) == "" {
 		return true
 	}
-	needle := normalize(filter)
+	needle := normalize(strings.TrimSpace(filter))
 	haystack := normalize(item.ID + " " + item.Label + " " + item.Detail + " " + item.Status + " " + item.Summary)
 	return strings.Contains(haystack, needle)
 }

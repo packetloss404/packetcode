@@ -17,9 +17,10 @@ var (
 		{"live region", "Shows the current streaming reply or tool call"},
 	}
 	ApprovalKeys = []KeyHelp{
-		{"Y", "Approve"},
-		{"A", "Approve + don't ask again this session"},
-		{"N / Esc", "Reject"},
+		{"↑/↓ · Enter", "Select and confirm an approval choice"},
+		{"1 / Y", "Approve once"},
+		{"2 / A", "Allow the tool for this session, or the exact shell command in any working directory"},
+		{"3 / N / Esc", "Reject"},
 	}
 	InputKeys = []KeyHelp{
 		{"Enter", "Send message"},
@@ -31,6 +32,7 @@ var (
 	// starts with "/" and closes when a space lands after the verb.
 	AutocompleteKeys = []KeyHelp{
 		{"/", "Open popup (when buffer is empty or starts with /)"},
+		{"//", "Send a literal leading slash"},
 		{"↑/↓", "Move cursor"},
 		{"Ctrl+N/P", "Move cursor (down/up)"},
 		{"Ctrl+J/K", "Move cursor (down/up)"},
@@ -38,15 +40,16 @@ var (
 		{"Enter", "Accept when buffer is a bare verb; otherwise submit"},
 		{"Esc", "Dismiss popup (keep typed text)"},
 	}
-	// PickerKeys documents the generic picker modal's bindings. The
-	// provider (Ctrl+P) and model (Alt+M) pickers both honour every
-	// row below.
+	// PickerKeys includes the shortcuts specific to each picker.
 	PickerKeys = []KeyHelp{
-		{"↑/↓", "Move cursor"},
-		{"Ctrl+N/P", "Move cursor (down/up)"},
+		{"↑/↓ · Ctrl+K/J", "Move cursor (up/down)"},
+		{"Ctrl+P/N", "Move cursor (up/down)"},
+		{"Home / End", "Jump to the first or last match"},
 		{"PgUp/PgDn", "Move a half page"},
+		{"Tab / Shift+Tab", "Next or previous section in grouped pickers"},
 		{"Enter", "Select"},
-		{"Ctrl+A", "Set/update provider API key"},
+		{"Ctrl+A", "Set/update provider API key in the provider picker"},
+		{"Ctrl+R", "Refresh the list in a picker with a loader"},
 		{"Esc", "Close"},
 		{"Ctrl+U", "Clear filter"},
 		{"r", "Retry (error state)"},
@@ -56,7 +59,7 @@ var (
 	// into the input bar. Displayed by /help; parsing lives in
 	// internal/app/slashcmd.go and dispatch in App.handleSlashCommand.
 	SlashCommands = []KeyHelp{
-		{"/spawn [--computer <name>] [--write] <prompt>", "Spawn a local or Packet Computer background agent"},
+		{"/spawn [--provider <slug>] [--model <id>] [--computer <name>] [--write] [--] <prompt>", "Spawn a background agent locally or on a Packet Computer"},
 		{"/agents", "List background agents"},
 		{"/agents <id>", "View a background agent transcript"},
 		{"/jobs", "List background jobs"},
@@ -87,13 +90,16 @@ var (
 		{"/compact [--keep N]", "Summarise older messages to reclaim context"},
 		{"/cost", "Show cost breakdown (reset --yes to clear)"},
 		{"/plan [on|off]", "Read-only research mode: propose a plan before editing"},
-		{"/loop [interval] <prompt|/cmd>", "Repeat a prompt/command (interval or self-paced); /loop list, /loop stop"},
+		{"/loop [interval] <prompt>", "Repeat a prompt at an interval or after each turn"},
+		{"/loop <interval> </command>", "Repeat a slash command at an interval"},
+		{"/loop list", "Show active loops"},
+		{"/loop stop [id|all]", "Stop one loop or all loops"},
 		{"/workflows [run [--computer <name>] <name>|validate <name>|list|stop [id|all]|<id>]", "Run, validate, and monitor local or remote multi-agent workflows"},
-		{"/trust [on|off]", "Toggle 'bypass permissions' (auto-approve all tools; not in the Shift+Tab cycle)"},
+		{"/trust [on|off]", "Show or set bypass permissions outside the Shift+Tab cycle"},
 		{"/permissions", "Show or change tool approval policy"},
 		{"/help", "Show this help message"},
 		{"/clear", "Clear the transcript pane"},
-		{"/statusline", "Show or refresh the configured statusline command"},
+		{"/statusline [refresh]", "Show or refresh the configured statusline command"},
 		{"/mcp", "List configured MCP servers"},
 		{"/mcp status <name>", "Show MCP server health details"},
 		{"/mcp tools <name>", "List tools exposed by an MCP server"},

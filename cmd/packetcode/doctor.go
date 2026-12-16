@@ -607,7 +607,11 @@ func addDefaultProviderChecks(r *doctorReport, cfg *config.Config) {
 	}
 	model := strings.TrimSpace(cfg.Default.Model)
 	if model == "" {
-		model = strings.TrimSpace(providerDefaultModel(cfg, active))
+		model = providerDefaultModel(cfg, active)
+	}
+	if model == "" && active == "ollama" {
+		r.add("config.default_model", "config", doctorWarn, "no saved Ollama model", "the terminal tries the first installed model", "Pass --model or set [providers.ollama].default_model for headless use", "docs/configuration.md")
+		return
 	}
 	if model == "" {
 		r.add("config.default_model", "config", doctorFail, "default model missing", active, "Run /model or set [default].model in "+doctorConfigPath(), "docs/configuration.md")
@@ -641,11 +645,6 @@ func providerCredentialSource(cfg *config.Config, slug string) (string, bool) {
 		}
 		return "ChatGPT subscription login (" + path + ")", true
 	}
-	pc, configured := cfg.Providers[slug]
-	requiresAPIKey := cfg.ProviderRequiresAPIKey(slug)
-	if configured && !requiresAPIKey {
-		return "keyless", true
-	}
 	// Asked of the config rather than re-derived, so doctor cannot disagree
 	// with the key the provider will actually use -- reporting a source that
 	// is not the one in force is worse than reporting nothing.
@@ -659,7 +658,12 @@ func providerCredentialSource(cfg *config.Config, slug string) (string, bool) {
 			return "config:" + doctorConfigPath(), true
 		}
 	}
-	_ = pc
+	// api_key_required=false allows an absent key. If one resolves, the
+	// custom client still sends it, so show its source above.
+	_, configured := cfg.Providers[slug]
+	if configured && !cfg.ProviderRequiresAPIKey(slug) {
+		return "keyless", true
+	}
 	if configured || cfg.Default.Provider == slug {
 		return "missing", true
 	}

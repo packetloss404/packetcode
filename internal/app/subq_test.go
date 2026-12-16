@@ -15,7 +15,7 @@ func TestSubQProviderModelAndEffortSwitches(t *testing.T) {
 	t.Setenv("USERPROFILE", r.tmp)
 	p := subq.New("")
 	r.reg.Register(p)
-	require.NoError(t, r.app.applyProviderSwitch("subq"))
+	runSelection(t, r.app, "provider", "subq")
 	_, id := r.reg.Active()
 	assert.Equal(t, subq.DefaultModel, id)
 	r.app.handleSlashCommand("effort", nil, "/effort")
@@ -30,6 +30,6 @@ func TestSubQProviderModelAndEffortSwitches(t *testing.T) {
 	r.app.handleSlashCommand("effort", []string{"default"}, "/effort default")
 	assert.Equal(t, "high", p.ReasoningEffort(subq.LatestModel))
 	assert.Empty(t, r.cfg.Providers["subq"].ReasoningEffort)
-	require.NoError(t, r.app.applyProviderSwitch(r.prov.Slug()))
+	runSelection(t, r.app, "provider", r.prov.Slug())
 	assert.Equal(t, r.prov.Slug(), r.cfg.Default.Provider)
 }

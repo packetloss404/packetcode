@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -141,13 +142,19 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 		rt.Policy = permissions.DefaultPolicy()
 	}
 
-	activeProvider, activeModel := opts.Config.Default.Provider, opts.Config.Default.Model
-	if opts.DefaultProvider != "" {
-		activeProvider = opts.DefaultProvider
+	// Apply each layer as a pair. A model pin only carries forward when
+	// its provider does, including ACP overrides and older saved sessions.
+	activeProvider, activeModel := strings.TrimSpace(opts.Config.Default.Provider), strings.TrimSpace(opts.Config.Default.Model)
+	selectPair := func(slug, model string) {
+		slug, model = strings.TrimSpace(slug), strings.TrimSpace(model)
+		if slug != "" && slug != activeProvider {
+			activeProvider, activeModel = slug, ""
+		}
+		if model != "" {
+			activeModel = model
+		}
 	}
-	if opts.DefaultModel != "" {
-		activeModel = opts.DefaultModel
-	}
+	selectPair(opts.DefaultProvider, opts.DefaultModel)
 	var resumed *session.Session
 	if opts.ResumeID != "" {
 		resolvedID, resolveErr := rt.Sessions.ResolveID(opts.ResumeID)
@@ -161,23 +168,10 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 		if err = session.ValidateWorkspace(resumed, opts.ComputerID, opts.Root, opts.WorkspaceIdentity); err != nil {
 			return nil, fmt.Errorf("resume %s: %w", opts.ResumeID, err)
 		}
-		if resumed.Provider != "" {
-			activeProvider = resumed.Provider
-		}
-		if resumed.Model != "" {
-			activeModel = resumed.Model
-		}
+		selectPair(resumed.Provider, resumed.Model)
 		rt.Resumed = true
 	}
-	if opts.ProviderOverride != "" {
-		if opts.ProviderOverride != activeProvider && opts.ModelOverride == "" {
-			activeModel = providerDefaultModel(opts.Config, opts.ProviderOverride)
-		}
-		activeProvider = opts.ProviderOverride
-	}
-	if opts.ModelOverride != "" {
-		activeModel = opts.ModelOverride
-	}
+	selectPair(opts.ProviderOverride, opts.ModelOverride)
 	if activeProvider == "sugar" && !opts.Config.SugarIsEnabled() && !opts.Config.SugarUsesCustomProvider() {
 		return nil, fmt.Errorf("the Sugar integration is disabled; enable [sugar].enabled or set PACKETCODE_SUGAR_ENABLED=true")
 	}
@@ -196,8 +190,9 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	if activeModel == "" {
 		activeModel = providerDefaultModel(opts.Config, activeProvider)
 	}
-	if activeModel == "" {
-		return nil, fmt.Errorf("no model is configured for provider %q", activeProvider)
+	discoverOllama := activeModel == "" && activeProvider == "ollama" && opts.RegisterAllProviders
+	if activeModel == "" && !discoverOllama {
+		return nil, fmt.Errorf("no model is configured for provider %q, pass --model or set [providers.%s].default_model", activeProvider, activeProvider)
 	}
 
 	if opts.RegisterAllProviders {
@@ -221,6 +216,23 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 	if _, ok := rt.Registry.Get(activeProvider); !ok {
 		return nil, fmt.Errorf("active provider %q is not configured; run packetcode without --provider to set one up", activeProvider)
+	}
+	if discoverOllama {
+		// Only the interactive UI can choose an installed Ollama model.
+		// Headless callers must still name or configure one explicitly.
+		lookup, cancel := context.WithTimeout(ctx, 10*time.Second)
+		models, listErr := rt.Registry.RefreshModels(lookup, activeProvider)
+		cancel()
+		if listErr != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("could not list Ollama models, check the configured server or pass --model")
+		}
+		if len(models) == 0 || strings.TrimSpace(models[0].ID) == "" {
+			return nil, fmt.Errorf("no installed Ollama models, pull a model or pass --model")
+		}
+		activeModel = models[0].ID
 	}
 	if err = rt.Registry.SetActive(activeProvider, activeModel); err != nil {
 		return nil, err

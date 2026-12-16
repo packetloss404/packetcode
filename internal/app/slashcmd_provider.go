@@ -1,6 +1,9 @@
 package app
 
 import (
+	"errors"
+	"strings"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -24,12 +27,26 @@ func (a *App) handleProviderCommand(args []string) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 	}
-	if _, ok := a.deps.Registry.Get(args[0]); !ok && a.deps.Factories != nil {
-		if _, known := a.deps.Factories[args[0]]; known && !a.providerHasKey(args[0]) {
-			return a, a.openProviderKeyPrompt(args[0])
-		}
+	if len(args) != 1 {
+		a.conversation.AppendSystem("provider: usage: /provider [add [slug]|slug]")
+		return a, nil
 	}
-	if err := a.applyProviderSwitch(args[0]); err != nil {
+	return a.chooseProvider(args[0])
+}
+
+func (a *App) chooseProvider(slug string) (tea.Model, tea.Cmd) {
+	if _, ok := a.deps.Registry.Get(slug); !ok && a.deps.Factories[slug] != nil && !a.streaming {
+		if !a.providerHasKey(slug) {
+			return a, a.openProviderKeyPrompt(slug)
+		}
+		a.deps.Registry.Register(a.deps.Factories[slug](a.deps.Config.GetProviderKey(slug)))
+	}
+	err := a.applyProviderSwitch(slug)
+	if errors.Is(err, errCatalogNeeded) {
+		prov, _ := a.deps.Registry.Get(slug)
+		return a, a.beginCatalogSwitch(prov, "")
+	}
+	if err != nil {
 		a.conversation.AppendSystem("provider: " + err.Error())
 	}
 	return a, nil
@@ -43,7 +60,16 @@ func (a *App) handleModelCommand(args []string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
 		return a, a.openModelPicker()
 	}
-	if err := a.applyModelSwitch(args[0]); err != nil {
+	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
+		a.conversation.AppendSystem("model: usage: /model [id]")
+		return a, nil
+	}
+	err := a.applyModelSwitch(args[0])
+	if errors.Is(err, errCatalogNeeded) {
+		prov, _ := a.deps.Registry.Active()
+		return a, a.beginCatalogSwitch(prov, args[0])
+	}
+	if err != nil {
 		a.conversation.AppendSystem("model: " + err.Error())
 	}
 	return a, nil

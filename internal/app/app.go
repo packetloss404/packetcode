@@ -329,10 +329,9 @@ type App struct {
 	// message per run id (the engine may fan out several terminal snapshots).
 	workflowTerminalSeen map[string]bool
 
-	providerKeyValidationSeq    uint64
-	providerKeyValidationActive bool
-	providerKeyValidationSlug   string
-	providerKeyValidationKey    string
+	keyValidation       *keyValidation
+	modelPickerProvider string
+	catalogSwitch       *catalogSwitch
 }
 
 // isCancellation reports whether err is (or wraps) a context cancellation
@@ -463,6 +462,16 @@ func New(deps Deps) (*App, error) {
 	}
 
 	if deps.Jobs != nil {
+		if cfg := deps.Config; cfg != nil {
+			for slug, pc := range cfg.Providers {
+				if pc.DefaultModel != "" {
+					deps.Jobs.SetProviderDefaultModel(slug, pc.DefaultModel)
+				}
+			}
+			if cfg.Default.Provider != "" && cfg.Default.Model != "" {
+				deps.Jobs.SetProviderDefaultModel(cfg.Default.Provider, cfg.Default.Model)
+			}
+		}
 		// Fan every snapshot transition from the manager into Update.
 		// The callback runs off the Bubble Tea thread; sendMsg is set
 		// by the host after tea.NewProgram (see main.go).
@@ -733,7 +742,13 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		))
 		return a, nil
 
+	case catalogSwitchDone:
+		return a.handleCatalogSwitchDone(msg)
+
 	case picker.SelectMsg:
+		if msg.Instance != a.picker.Instance() || msg.PickerID != a.picker.ID() {
+			return a, nil
+		}
 		switch msg.PickerID {
 		case "provider":
 			// Selecting a provider that has no key yet opens the key
@@ -743,13 +758,13 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !a.providerHasKey(msg.Item.ID) {
 				return a, a.openProviderKeyPrompt(msg.Item.ID)
 			}
-			if err := a.applyProviderSwitch(msg.Item.ID); err != nil {
-				a.conversation.AppendSystem("provider: " + err.Error())
-			}
+			return a.chooseProvider(msg.Item.ID)
 		case "model":
-			if err := a.applyModelSwitch(msg.Item.ID); err != nil {
-				a.conversation.AppendSystem("model: " + err.Error())
+			current, _ := a.deps.Registry.Active()
+			if current == nil || current.Slug() != a.modelPickerProvider {
+				return a, nil
 			}
+			return a.handleModelCommand([]string{msg.Item.ID})
 		case "session":
 			// Selecting the session already loaded would tear down and rebuild
 			// the one the user is sitting in, losing nothing but achieving
@@ -769,9 +784,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handlePromptSubmit(msg)
 
 	case prompt.CancelMsg:
-		a.prompt.Hide()
-		a.providerKeyValidationSeq++
-		a.providerKeyValidationActive = false
+		if msg.Revision == a.prompt.Revision() {
+			a.cancelKeyValidation()
+		}
 		return a, nil
 
 	case agentview.CloseMsg:
@@ -900,14 +915,16 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, cmd)
 	} else {
 		var cmd tea.Cmd
+		before := a.input.Value()
 		a.input, cmd = a.input.Update(msg)
 		cmds = append(cmds, cmd)
 		a.conversation, cmd = a.conversation.Update(msg)
 		cmds = append(cmds, cmd)
-		// The input may have mutated on this path (printable-rune
-		// messages arrive as generic tea.Msg, not KeyMsg). Refresh so
-		// the popup tracks what's in the buffer.
-		a.refreshAutocomplete()
+		// An asynchronous paste can change the draft. Cursor blinks and
+		// spinner ticks must not reset a selection or reopen a dismissed menu.
+		if a.input.Value() != before {
+			a.refreshAutocomplete()
+		}
 	}
 	if a.spinner.Active() {
 		var cmd tea.Cmd
@@ -918,49 +935,29 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	// Autocomplete popup takes precedence over BOTH the global
-	// shortcuts and the modal-visible guards for the keys that
-	// coordinate with its selection (Esc / Tab / Enter / arrows /
-	// Ctrl+N/P/J/K). Ctrl+P in particular collides with the provider
-	// picker's global shortcut — while the popup is up, the user is
-	// obviously navigating the popup, so route it there first. Any
-	// other key falls through so the input still receives it and the
-	// popup tracks the edit.
-	if a.autocomplete.Visible() {
-		switch msg.String() {
-		case "esc":
+	// Bubble Tea can group ordinary characters into a single KeyRunes.
+	// Bracket these like paste so a literal word cannot trigger a modal
+	// shortcut (including "enter" in the agent task composer).
+	if msg.Type == tea.KeyRunes && !msg.Alt && len(msg.Runes) > 1 {
+		msg.Paste = true
+	}
+
+	// Only a visible selection owns navigation and acceptance keys. A
+	// modal, an empty result set or a literal "enter" must not pick a row.
+	if !msg.Alt && a.autocomplete.Visible() && a.autocomplete.Count() > 0 && !a.modalOwnsKeyboard() {
+		switch msg.Type {
+		case tea.KeyEsc:
 			a.autocomplete.Close()
 			return a, nil
-		case "tab":
-			if verb := a.autocomplete.SelectedVerb(); verb != "" {
-				if a.autocomplete.Kind() == autocomplete.KindFile {
-					return a, a.acceptMentionAutocomplete(verb)
-				}
-				return a, a.acceptAutocomplete(verb)
-			}
-			return a, nil
-		case "enter":
+		case tea.KeyTab, tea.KeyEnter:
 			verb := a.autocomplete.SelectedVerb()
 			if a.autocomplete.Kind() == autocomplete.KindFile {
-				// File mentions: Enter accepts whenever a row is
-				// highlighted (the token is mid-buffer, so there is no
-				// "bare verb" restriction — accepting splices the path and
-				// leaves the rest of the line intact).
-				if verb != "" {
-					return a, a.acceptMentionAutocomplete(verb)
-				}
-				// No match → fall through to the normal submit path.
-			} else {
-				text := a.input.Value()
-				bufferIsBareVerb := strings.HasPrefix(text, "/") &&
-					!strings.ContainsAny(text, " \t\n")
-				if verb != "" && bufferIsBareVerb {
-					return a, a.acceptAutocomplete(verb)
-				}
+				return a, a.acceptMentionAutocomplete(verb)
 			}
-			// Fall through to the input's SubmitMsg path (no matches,
-			// or buffer already contains args — let the user send it).
-		case "up", "down", "ctrl+n", "ctrl+p", "ctrl+k", "ctrl+j":
+			if bareSlashVerb(a.input.Value()) {
+				return a, a.acceptAutocomplete(verb)
+			}
+		case tea.KeyUp, tea.KeyDown, tea.KeyCtrlN, tea.KeyCtrlP, tea.KeyCtrlK, tea.KeyCtrlJ:
 			var cmd tea.Cmd
 			a.autocomplete, cmd = a.autocomplete.Update(msg)
 			return a, cmd
@@ -971,13 +968,29 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// of the approval prompt so manual → accept-edits/auto can release an
 	// approval that is already waiting. Other modal workspaces retain ownership
 	// of their keyboard shortcuts.
-	if msg.String() == "shift+tab" && !a.prompt.Visible() && !a.picker.Visible() && !a.jobsPanel.Visible() && !a.agentView.Visible() && !a.workflowView.Visible() {
+	shortcut := msg.String()
+	if shortcut == "shift+tab" && !a.prompt.Visible() && !a.picker.Visible() && !a.jobsPanel.Visible() && !a.agentView.Visible() && !a.workflowView.Visible() {
 		a.cyclePermissionMode()
 		return a, nil
 	}
 
-	switch msg.String() {
+	if a.catalogSwitch != nil && (shortcut == "ctrl+c" || shortcut == "esc" && !a.modalOwnsKeyboard()) {
+		a.finishCatalogSwitch()
+		a.conversation.AppendSystem("model lookup cancelled")
+		if shortcut == "ctrl+c" {
+			a.clearQueuedInputs()
+		} else {
+			a.pauseQueuedInputs()
+		}
+		return a, nil
+	}
+
+	switch shortcut {
 	case "ctrl+p":
+		if a.picker.Visible() && !a.approval.Visible() && !a.prompt.Visible() {
+			// The picker uses Ctrl+P and Ctrl+N to navigate its rows.
+			break
+		}
 		if a.modalOwnsKeyboard() {
 			return a, nil
 		}
@@ -1017,6 +1030,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		if a.prompt.Visible() {
+			a.cancelKeyValidation()
 			a.prompt.Hide()
 			return a, nil
 		}
@@ -1028,7 +1042,32 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.showPendingApproval()
 			return a, nil
 		}
-		if !a.picker.Visible() && !a.jobsPanel.Visible() && !a.agentView.Visible() && !a.workflowView.Visible() && a.input.Value() != "" {
+		if a.picker.Visible() {
+			a.picker.Hide()
+			return a, nil
+		}
+		// Close only the foremost idle workspace. A second Ctrl+C can
+		// clear a draft or quit once the prompt owns the keyboard again.
+		if a.jobsPanel.Visible() {
+			a.jobsPanel.Hide()
+			return a, nil
+		}
+		if a.agentView.Visible() {
+			if a.agentDispatchFocused {
+				a.agentDispatchFocused = false
+				a.input.Reset()
+				a.input.Blur()
+			} else {
+				a.agentView.Hide()
+				a.input.Focus()
+			}
+			return a, nil
+		}
+		if a.workflowView.Visible() {
+			a.workflowView.Hide()
+			return a, nil
+		}
+		if a.input.Value() != "" {
 			a.input.Reset()
 			a.autocomplete.Close()
 			return a, nil
@@ -1048,6 +1087,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if a.prompt.Visible() {
 		var cmd tea.Cmd
 		a.prompt, cmd = a.prompt.Update(msg)
+		if a.keyValidation != nil && a.prompt.Revision() != a.keyValidation.revision {
+			a.cancelKeyValidation()
+		}
 		return a, cmd
 	}
 	if a.approval.Visible() {
@@ -1059,7 +1101,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Intercept ctrl+a on the provider picker to jump into the
 		// API-key-entry flow for the focused row. Everything else falls
 		// through to the picker's own Update.
-		if msg.String() == "ctrl+a" && a.picker.ID() == "provider" {
+		if shortcut == "ctrl+a" && a.picker.ID() == "provider" {
 			if slug := a.picker.CursorID(); slug != "" {
 				return a, a.openProviderKeyPrompt(slug)
 			}
@@ -1159,21 +1201,26 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // block the input anyway), when the buffer no longer starts with "/",
 // or when whitespace landed after the verb.
 func (a *App) refreshAutocomplete() {
-	if a.approval.Visible() || a.picker.Visible() || a.jobsPanel.Visible() || a.agentView.Visible() || a.workflowView.Visible() {
+	if a.modalOwnsKeyboard() {
 		a.autocomplete.Close()
 		return
 	}
 	text := a.input.Value()
 
-	// Slash completer: the whole buffer is a bare "/verb" with no
-	// whitespace yet. These are the pre-existing conditions — unchanged.
-	if strings.HasPrefix(text, "/") && !strings.ContainsAny(text, " \t\n") {
+	// A second slash escapes a literal prompt, even if it spells a command.
+	if bareSlashVerb(text) {
 		// Restore the slash entry set if we'd swapped in the file index.
 		if a.autocomplete.Kind() == autocomplete.KindFile {
 			a.autocomplete.SetEntries(a.slashEntries)
 		}
 		a.autocomplete.SetKind(autocomplete.KindSlash)
 		filter := strings.TrimPrefix(text, "/")
+		// Exact hidden aliases remain dispatchable without the popup
+		// rewriting them to a longer command that shares their prefix.
+		if cmd, ok := a.slashRegistry().Lookup(filter); ok && cmd.Hidden {
+			a.autocomplete.Close()
+			return
+		}
 		a.autocomplete.SetWidth(a.width)
 		if a.autocomplete.Visible() {
 			a.autocomplete.SetFilter(filter)
@@ -1308,7 +1355,7 @@ func (a *App) View() string {
 	}
 
 	aboveInput := ""
-	if overlay == "" && a.autocomplete.Visible() {
+	if !a.modalOwnsKeyboard() && a.autocomplete.Visible() {
 		aboveInput = a.autocomplete.View()
 	}
 

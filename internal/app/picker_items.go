@@ -50,19 +50,11 @@ func providerItems(regs []provider.Provider, cfg *config.Config, activeSlug stri
 			keyStatus = "ChatGPT login"
 		}
 		if cfg != nil {
-			if pc, ok := cfg.Providers[slug]; ok {
-				if !cfg.ProviderRequiresAPIKey(slug) && !config.IsKeylessProvider(slug) {
+			defModel = cfg.Providers[slug].DefaultModel
+			if !config.IsKeylessProvider(slug) {
+				if !cfg.ProviderRequiresAPIKey(slug) {
 					keyStatus = "keyless"
 				}
-				if pc.DefaultModel != "" {
-					defModel = pc.DefaultModel
-				}
-				if cfg.ProviderRequiresAPIKey(slug) {
-					keyStatus = providerKeyStatus(cfg, slug, keyStatus)
-				}
-			}
-			// Env-var-only key case when the provider has no config entry.
-			if keyStatus == "(no key)" && !config.IsKeylessProvider(slug) {
 				keyStatus = providerKeyStatus(cfg, slug, keyStatus)
 			}
 		}
@@ -113,7 +105,14 @@ func modelItems(ms []provider.Model, activeID string, prov provider.Provider) []
 		if m.SupportsTools {
 			tools = "tools"
 		}
-		pricing := "free"
+		// A missing rate on a remote model is not a promise of free use.
+		pricing := "price unknown"
+		switch prov.Slug() {
+		case "codex":
+			pricing = "ChatGPT plan"
+		case "ollama":
+			pricing = "Ollama"
+		}
 		if m.InputPer1M > 0 || m.OutputPer1M > 0 {
 			pricing = fmt.Sprintf("$%g/$%g per 1M in/out", m.InputPer1M, m.OutputPer1M)
 		}

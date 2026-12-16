@@ -320,7 +320,7 @@ func (a *App) handleSpawnCommand(args []string) (tea.Model, tea.Cmd) {
 		AllowWrite:  opts.AllowWrite,
 	})
 	if spawnErr != nil {
-		a.conversation.AppendSystem(fmt.Sprintf("spawn failed: %s", spawnErr.Error()))
+		a.conversation.AppendSystem("spawn failed: " + a.deps.Config.OutputFilter().Text(spawnErr.Error()))
 		return a, nil
 	}
 	prov := snap.Provider
@@ -553,6 +553,10 @@ func (a *App) handleCancelCommand(args []string) (tea.Model, tea.Cmd) {
 	}
 	if len(args) == 0 {
 		a.conversation.AppendSystem("cancel: missing job id (or 'all')")
+		return a, nil
+	}
+	if len(args) != 1 {
+		a.conversation.AppendSystem("usage: /cancel <id|all>")
 		return a, nil
 	}
 	target := args[0]

@@ -390,6 +390,28 @@ func (m *Manager) cacheWriteMultiplier() float64 {
 	return provider.CacheWriteMultiplier
 }
 
+// SetProviderModel keeps /resume aligned with the pair selected in the TUI.
+// The previous model's occupancy is stale. Keep all history, usage samples
+// and cumulative billing totals. The next request will re-estimate its fit.
+func (m *Manager) SetProviderModel(slug, model string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.current
+	if s == nil {
+		return fmt.Errorf("switch model: no current session")
+	}
+	if s.Provider == slug && s.Model == model {
+		return nil
+	}
+	s.Provider, s.Model = slug, model
+	s.TokenUsage.ContextTokens = 0
+	s.TokenUsage.ContextEstimated = false
+	s.TokenUsage.ContextCacheCreation = 0
+	s.TokenUsage.ContextCacheRead = 0
+	s.UpdatedAt = time.Now().UTC()
+	return writeSessionFile(m.dir, s)
+}
+
 // SetContextTokens immediately updates the live context occupancy without
 // changing cumulative billing totals.
 func (m *Manager) SetContextTokens(tokens int) error {

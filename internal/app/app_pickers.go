@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -18,6 +19,11 @@ import (
 // registered — we never want to show an empty modal.
 func (a *App) openProviderPicker() tea.Cmd {
 	a.autocomplete.Close()
+	if a.catalogSwitch != nil {
+		a.conversation.AppendSystem("Waiting for model discovery. Press Esc to cancel it.")
+		return nil
+	}
+	a.picker.Hide()
 	provs := a.pickerProviders()
 	if len(provs) == 0 {
 		a.conversation.AppendSystem("provider picker: no providers configured")
@@ -54,7 +60,7 @@ func (a *App) pickerProviders() []provider.Provider {
 		if _, ok := seen[slug]; ok {
 			continue
 		}
-		if factory, ok := a.deps.Factories[slug]; ok {
+		if factory := a.deps.Factories[slug]; factory != nil {
 			out = append(out, factory(""))
 		}
 	}
@@ -104,11 +110,17 @@ func (a *App) factoryDisplaySlugs(seen map[string]struct{}) []string {
 // on every open, then once a minute while visible. Discovery never blocks input.
 func (a *App) openModelPicker() tea.Cmd {
 	a.autocomplete.Close()
+	if a.catalogSwitch != nil {
+		a.conversation.AppendSystem("Waiting for model discovery. Press Esc to cancel it.")
+		return nil
+	}
+	a.picker.Hide()
 	prov, active := a.deps.Registry.Active()
 	if prov == nil {
 		a.conversation.AppendSystem("model picker: no active provider")
 		return nil
 	}
+	a.modelPickerProvider = prov.Slug()
 	a.picker = picker.New("model", "Select model")
 	a.picker.SetSubtitle(prov.Name() + " · Choose a model for this provider.")
 	a.picker.SetHelp("Ctrl+R refresh")
@@ -126,12 +138,13 @@ func (a *App) openModelPicker() tea.Cmd {
 	}
 	slug := prov.Slug()
 	registry := a.deps.Registry
+	key := a.deps.Config.GetProviderKey(slug)
 	loader := func(ctx context.Context) ([]picker.Item, error) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		models, err := registry.RefreshModels(ctx, slug)
 		if err != nil {
-			return nil, err
+			return nil, errors.New(safeProviderError(err, key))
 		}
 		return modelItems(models, active, prov), nil
 	}

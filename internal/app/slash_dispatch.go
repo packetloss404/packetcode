@@ -17,6 +17,15 @@ import (
 func (a *App) handleSlashCommand(cmd string, args []string, original string) (tea.Model, tea.Cmd) {
 	a.input.Reset()
 
+	// Extra text must not accidentally discard work or undo an edit.
+	if len(args) > 0 {
+		switch cmd {
+		case "exit", "quit", "clear", "undo":
+			a.conversation.AppendSystem("usage: /" + cmd)
+			return a, nil
+		}
+	}
+
 	switch cmd {
 	case "spawn":
 		return a.handleSpawnCommand(args)

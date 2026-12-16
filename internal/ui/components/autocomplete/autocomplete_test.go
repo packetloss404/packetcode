@@ -283,10 +283,10 @@ func TestAutocomplete_ViewMoreFooterWhenOverflow(t *testing.T) {
 
 func TestAutocomplete_WidthClamp(t *testing.T) {
 	m := New(testEntries())
-	// Terminal too narrow → clamp floor is 40.
+	// A narrow terminal should never wrap the popup.
 	m.SetWidth(10)
-	if got := m.clampedWidth(); got != 40 {
-		t.Fatalf("clampedWidth(10) = %d, want 40", got)
+	if got := m.clampedWidth(); got != 10 {
+		t.Fatalf("clampedWidth(10) = %d, want 10", got)
 	}
 	// Terminal wide → clamp ceiling is 60.
 	m.SetWidth(200)

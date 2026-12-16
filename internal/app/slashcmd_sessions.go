@@ -43,18 +43,23 @@ func (a *App) resumeSessionByID(fullID, label string) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem(label + ": resumed session has no provider/model metadata")
 		return a, nil
 	}
+	previousProvider, previousModel := a.deps.Registry.Active()
 	if err := a.deps.Registry.SetActive(s.Provider, s.Model); err != nil {
 		a.restorePreviousSession(prev)
 		a.conversation.AppendSystem(label + ": " + err.Error())
 		return a, nil
 	}
 	if err := a.rebindSessionScopedTools(s.ID); err != nil {
+		if previousProvider != nil {
+			_ = a.deps.Registry.SetActive(previousProvider.Slug(), previousModel)
+		}
 		a.restorePreviousSession(prev)
 		a.conversation.AppendSystem(label + ": " + err.Error())
 		return a, nil
 	}
 	a.refreshTopBar()
 	a.showResumedSession(s)
+	a.announceModelNotices()
 	return a, a.renderStatusLine(false)
 }
 

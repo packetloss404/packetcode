@@ -731,7 +731,7 @@ func (c *Config) GetProviderKey(slug string) string {
 // ProviderKeyWithOrigin is GetProviderKey plus where the value came from.
 func (c *Config) ProviderKeyWithOrigin(slug string) (string, KeyOrigin) {
 	envKey := c.ProviderAPIKeyEnvName(slug)
-	if v := os.Getenv(envKey); v != "" {
+	if v := os.Getenv(envKey); strings.TrimSpace(v) != "" {
 		return v, KeyOrigin{Source: KeySourceEnv, Name: envKey}
 	}
 	if c != nil {
@@ -740,7 +740,7 @@ func (c *Config) ProviderKeyWithOrigin(slug string) (string, KeyOrigin) {
 		}
 	}
 	if c != nil {
-		if p, ok := c.Providers[slug]; ok && p.APIKey != "" {
+		if p, ok := c.Providers[slug]; ok && strings.TrimSpace(p.APIKey) != "" {
 			return p.APIKey, KeyOrigin{Source: KeySourceConfig}
 		}
 	}

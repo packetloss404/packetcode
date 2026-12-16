@@ -461,29 +461,29 @@ func TestApp_ProviderKeyValidationIgnoresStaleSameSlugResult(t *testing.T) {
 	}
 	_ = r.app.openProviderKeyPrompt("second")
 
-	_, firstCmd := r.app.handlePromptSubmit(prompt.SubmitMsg{
-		PromptID: providerKeyPromptID,
-		Context:  "second",
-		Value:    "sk-first",
-	})
+	submit := func() tea.Cmd {
+		enter := routeKey(t, r.app, "enter")
+		if enter == nil {
+			t.Fatal("prompt did not submit")
+		}
+		_, cmd := r.app.handlePromptSubmit(enter().(prompt.SubmitMsg))
+		return cmd
+	}
+	r.app.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("sk-first")})
+	firstCmd := submit()
 	if firstCmd == nil {
-		t.Fatalf("first submit should start validation")
+		t.Fatal("first submit should start validation")
 	}
-	_, dupCmd := r.app.handlePromptSubmit(prompt.SubmitMsg{
-		PromptID: providerKeyPromptID,
-		Context:  "second",
-		Value:    "sk-first",
-	})
-	if dupCmd != nil {
-		t.Fatalf("duplicate submit while validating should not launch another validation")
+	if submit() != nil {
+		t.Fatal("duplicate submit started a second validation")
 	}
-	_, secondCmd := r.app.handlePromptSubmit(prompt.SubmitMsg{
-		PromptID: providerKeyPromptID,
-		Context:  "second",
-		Value:    "sk-second",
-	})
+	for range "sk-first" {
+		r.app.handleKey(tea.KeyMsg{Type: tea.KeyBackspace})
+	}
+	r.app.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("sk-second")})
+	secondCmd := submit()
 	if secondCmd == nil {
-		t.Fatalf("changed key submit should start a fresh validation")
+		t.Fatal("edits should allow a new submission")
 	}
 
 	firstMsg, ok := firstCmd().(providerKeyValidatedMsg)
@@ -526,7 +526,7 @@ func TestApp_Provider_FallbackToListModels(t *testing.T) {
 	second := &fakeProvider{slug: "second", name: "Second", models: []provider.Model{{ID: "auto-1"}}}
 	r.reg.Register(second)
 
-	r.app.handleSlashCommand("provider", []string{"second"}, "/provider second")
+	runSelection(t, r.app, "provider", "second")
 	convContains(t, r.app, "switched provider: second (auto-1)")
 }
 
@@ -542,7 +542,7 @@ func TestApp_Provider_NoModelFallback(t *testing.T) {
 	second := &fakeProvider{slug: "second", name: "Second", models: nil}
 	r.reg.Register(second)
 
-	r.app.handleSlashCommand("provider", []string{"second"}, "/provider second")
+	runSelection(t, r.app, "provider", "second")
 	convContains(t, r.app, "provider: second has no default model")
 }
 
@@ -562,7 +562,7 @@ func TestApp_Model_List(t *testing.T) {
 
 func TestApp_Model_Switch(t *testing.T) {
 	r := newTestApp(t)
-	r.app.handleSlashCommand("model", []string{"fake-mini"}, "/model fake-mini")
+	runSelection(t, r.app, "model", "fake-mini")
 	convContains(t, r.app, "switched model: fake/fake-mini")
 	if _, m := r.reg.Active(); m != "fake-mini" {
 		t.Fatalf("active model = %q, want fake-mini", m)
@@ -575,7 +575,7 @@ func TestApp_Model_Switch(t *testing.T) {
 // of a real model.
 func TestApp_Model_Switch_RejectsUnknownID(t *testing.T) {
 	r := newTestApp(t)
-	r.app.handleSlashCommand("model", []string{"fake-mega"}, "/model fake-mega")
+	runSelection(t, r.app, "model", "fake-mega")
 	convContains(t, r.app, `unknown model "fake-mega"`)
 	// Active model must not have changed.
 	if _, m := r.reg.Active(); m != "fake-model" {
@@ -587,7 +587,7 @@ func TestApp_Model_Switch_RejectsUnknownID(t *testing.T) {
 // hint fires when the user types a prefix/suffix of a real model ID.
 func TestApp_Model_Switch_SuggestsNearMatches(t *testing.T) {
 	r := newTestApp(t)
-	r.app.handleSlashCommand("model", []string{"mini"}, "/model mini")
+	runSelection(t, r.app, "model", "mini")
 	convContains(t, r.app, "did you mean")
 	convContains(t, r.app, "fake-mini")
 }
@@ -601,7 +601,7 @@ func TestApp_Model_Switch_SkipsValidationOnListError(t *testing.T) {
 	// to error.
 	r.reg.InvalidateCachedModels("fake")
 	r.prov.listErr = errors.New("boom")
-	r.app.handleSlashCommand("model", []string{"gpt-definitely-fake"}, "/model gpt-definitely-fake")
+	runSelection(t, r.app, "model", "gpt-definitely-fake")
 	convContains(t, r.app, "switched model: fake/gpt-definitely-fake")
 }
 

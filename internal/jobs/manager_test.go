@@ -18,6 +18,7 @@ import (
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/redact"
 	"github.com/packetcode/packetcode/internal/testwait"
 	"github.com/packetcode/packetcode/internal/tools"
 )
@@ -246,13 +247,16 @@ func TestManager_SpawnValidatesAndCachesUncachedModel(t *testing.T) {
 }
 
 func TestManager_SpawnRejectsWhenModelCatalogFails(t *testing.T) {
-	prov := &scriptedProvider{turns: scriptedHello(), listErr: errors.New("catalog down")}
-	mgr, _ := newTestManager(t, prov)
+	prov := &scriptedProvider{turns: scriptedHello(), listErr: errors.New("catalog down for test-credential")}
+	mgr, _ := newTestManager(t, prov, func(c *Config) {
+		c.OutputFilter = redact.New("test-credential")
+	})
 
 	_, perr := mgr.Spawn(SpawnRequest{Prompt: "x"})
 	require.NotNil(t, perr)
 	assert.Equal(t, "unknown_model", perr.Code)
 	assert.Contains(t, perr.Reason, "catalog down")
+	assert.NotContains(t, perr.Reason, "test-credential")
 	assert.Empty(t, mgr.List(), "unvalidated model must not enqueue a job")
 }
 
@@ -1199,4 +1203,34 @@ func readDirOrEmpty(dir string) ([]os.DirEntry, error) {
 		return nil, err
 	}
 	return es, nil
+}
+
+type alternateProvider struct{ *scriptedProvider }
+
+func (*alternateProvider) Slug() string { return "other" }
+
+func TestSpawnDoesNotMixProviderDefaults(t *testing.T) {
+	mgr, _ := newTestManager(t, &scriptedProvider{}, func(c *Config) {
+		c.DefaultProvider = "other"
+		c.DefaultModel = "other-model"
+	})
+	mgr.cfg.Registry.Register(&alternateProvider{&scriptedProvider{models: []provider.Model{{ID: "other-model"}, {ID: "scripted-model"}}}})
+	b, err := mgr.resolveProviderModel(SpawnRequest{Provider: "scripted"})
+	require.Nil(t, err)
+	require.Equal(t, "scripted-model", b.model)
+	b, err = mgr.resolveProviderModel(SpawnRequest{})
+	require.Nil(t, err)
+	require.Equal(t, "other-model", b.model)
+	b, err = mgr.resolveProviderModel(SpawnRequest{Provider: "other", Model: "scripted-model"})
+	require.Nil(t, err)
+	require.Equal(t, "scripted-model", b.model)
+}
+
+func TestSpawnNeedsModelWhenProviderHasNoDefault(t *testing.T) {
+	mgr, _ := newTestManager(t, &scriptedProvider{})
+	mgr.cfg.Registry.Register(&alternateProvider{&scriptedProvider{}})
+	_, err := mgr.resolveProviderModel(SpawnRequest{Provider: "other"})
+	require.NotNil(t, err)
+	require.Equal(t, "unknown_model", err.Code)
+	require.Contains(t, err.Reason, "--model")
 }

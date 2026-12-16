@@ -111,15 +111,25 @@ func TestMCPConfigFlatten_EnvCopied(t *testing.T) {
 
 func TestShouldRunSetup_RespectsProviderOverride(t *testing.T) {
 	cfg := config.Default()
-	if shouldRunSetup(cfg, "openai") {
+	if shouldRunSetup(cfg, "openai", "") {
 		t.Fatalf("explicit provider override should skip first-run setup")
 	}
 }
 
-func TestShouldRunSetup_DefaultProviderMissingKey(t *testing.T) {
+func TestShouldRunSetup_ResumeBypassesUnrelatedDefault(t *testing.T) {
 	cfg := config.Default()
 	cfg.Default.Provider = "openai"
-	if !shouldRunSetup(cfg, "") {
+	t.Setenv("PACKETCODE_OPENAI_API_KEY", "")
+	if shouldRunSetup(cfg, "", "previous-session") {
+		t.Fatal("resume must use the saved session's provider")
+	}
+}
+
+func TestShouldRunSetup_DefaultProviderMissingKey(t *testing.T) {
+	t.Setenv("PACKETCODE_OPENAI_API_KEY", "")
+	cfg := config.Default()
+	cfg.Default.Provider = "openai"
+	if !shouldRunSetup(cfg, "", "") {
 		t.Fatalf("saved default without key should run setup")
 	}
 }
@@ -128,7 +138,7 @@ func TestShouldRunSetup_DefaultProviderConfigured(t *testing.T) {
 	cfg := config.Default()
 	cfg.Default.Provider = "openai"
 	cfg.Providers["openai"] = config.ProviderConfig{APIKey: "sk-test"}
-	if shouldRunSetup(cfg, "") {
+	if shouldRunSetup(cfg, "", "") {
 		t.Fatalf("saved default with a present key should skip setup")
 	}
 }
@@ -136,7 +146,7 @@ func TestShouldRunSetup_DefaultProviderConfigured(t *testing.T) {
 func TestShouldRunSetup_OllamaNeedsNoKey(t *testing.T) {
 	cfg := config.Default()
 	cfg.Default.Provider = "ollama"
-	if shouldRunSetup(cfg, "") {
+	if shouldRunSetup(cfg, "", "") {
 		t.Fatalf("ollama should skip setup without an API key")
 	}
 }

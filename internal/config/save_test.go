@@ -24,6 +24,99 @@ func readConfigFixture(t *testing.T, path string) string {
 	return string(data)
 }
 
+func TestSetupSelectionSavesOnlyTheExplicitSettings(t *testing.T) {
+	path := writeConfigFixture(t, `# gateway
+[providers.demo]
+type = "openai_compatible"
+base_url = "https://gateway.invalid/v1"
+api_key = "stored-fallback" # preserve this
+api_key_env = "PACKETCODE_SYNTHETIC_DEMO_KEY"
+
+[[providers.demo.models]]
+id = "chosen"
+context_window = 42000
+`)
+	t.Setenv(HomeEnv, filepath.Dir(path))
+	t.Setenv("PACKETCODE_SYNTHETIC_DEMO_KEY", "inherited")
+	cfg, err := Load()
+	require.NoError(t, err)
+	cfg.Behavior.TrustMode = true
+	require.NoError(t, cfg.SetSetupSelection("demo", "chosen", ""))
+	stored := readConfigFixture(t, path)
+	require.NotContains(t, stored, "inherited")
+	require.NotContains(t, stored, "trust_mode")
+	require.Contains(t, stored, `api_key = "stored-fallback" # preserve this`)
+	require.Equal(t, "inherited", cfg.GetProviderKey("demo"))
+	reloaded, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, DefaultConfig{Provider: "demo", Model: "chosen"}, reloaded.Default)
+	require.Equal(t, reloaded.Default, cfg.Default)
+	require.Equal(t, "chosen", reloaded.Providers["demo"].DefaultModel)
+	require.Equal(t, "stored-fallback", reloaded.Providers["demo"].APIKey)
+	require.Len(t, reloaded.Providers["demo"].Models, 1)
+	require.Equal(t, 42000, reloaded.Providers["demo"].Models[0].ContextWindow)
+}
+
+func TestSetupSelectionCreatesNewConfigWithoutTemporaryPermissions(t *testing.T) {
+	t.Setenv(HomeEnv, t.TempDir())
+	cfg := Default()
+	cfg.Behavior.TrustMode = true
+	cfg.Permissions.Profile = "read-only"
+	require.NoError(t, cfg.SetSetupSelection("openai", "model-a", "typed-key"))
+	loaded, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, DefaultConfig{Provider: "openai", Model: "model-a"}, loaded.Default)
+	require.Equal(t, "typed-key", loaded.Providers["openai"].APIKey)
+	require.Equal(t, loaded.Providers["openai"], cfg.Providers["openai"])
+	require.False(t, loaded.Behavior.TrustMode)
+	require.Equal(t, Default().Permissions.Profile, loaded.Permissions.Profile)
+	require.True(t, cfg.Behavior.TrustMode)
+}
+
+func TestSetupSelectionFailedWriteIsAtomic(t *testing.T) {
+	original := "providers = { demo = {api_key = \"old\"} }\n"
+	path := writeConfigFixture(t, original)
+	t.Setenv(HomeEnv, filepath.Dir(path))
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Error(t, cfg.SetSetupSelection("demo", "new-model", "new-key"))
+	require.Equal(t, DefaultConfig{}, cfg.Default)
+	require.Equal(t, ProviderConfig{APIKey: "old"}, cfg.Providers["demo"])
+	require.Equal(t, original, readConfigFixture(t, path))
+}
+
+func TestProviderKeyFailureKeepsWorkingKeyAndCanRetry(t *testing.T) {
+	original := "[providers.demo]\napi_key = \"old\"\n"
+	path := writeConfigFixture(t, original)
+	cfg, err := LoadFrom(path)
+	require.NoError(t, err)
+	// A malformed edit after startup prevents the patch from landing.
+	require.NoError(t, os.WriteFile(path, []byte("[providers.demo\n"), 0600))
+	require.Error(t, cfg.setProviderKeyIn(path, "demo", "new"))
+	assert.Equal(t, "old", cfg.Providers["demo"].APIKey)
+	require.NoError(t, os.WriteFile(path, []byte(original), 0600))
+	require.NoError(t, cfg.setProviderKeyIn(path, "demo", "new"))
+	assert.Equal(t, "new", cfg.Providers["demo"].APIKey)
+	assert.Equal(t, strings.Replace(original, "old", "new", 1), readConfigFixture(t, path))
+}
+
+func TestSavingSelectedPairRepairsDiskWithoutPersistingRunOverrides(t *testing.T) {
+	path := writeConfigFixture(t, "[default]\nprovider = \"demo\"\nmodel = \"old\"\n\n[providers.demo]\ndefault_model = \"old\"\n")
+	cfg, err := LoadFrom(path)
+	require.NoError(t, err)
+	// The local switch already took effect despite an earlier save failure.
+	cfg.Default.Model = "new"
+	cfg.Providers["demo"] = ProviderConfig{DefaultModel: "new"}
+	cfg.Behavior.TrustMode = true
+	require.NoError(t, cfg.setActiveModelIn(path, "demo", "new"))
+	loaded, err := LoadFrom(path)
+	require.NoError(t, err)
+	assert.Equal(t, "new", loaded.Default.Model)
+	assert.Equal(t, "new", loaded.Providers["demo"].DefaultModel)
+	assert.False(t, loaded.Behavior.TrustMode)
+	assert.True(t, cfg.Behavior.TrustMode)
+}
+
 // The failure this prevents is permanent and silent: run an older build once,
 // let anything call a save path, and every setting written by a newer build is
 // gone. LoadFrom already names those keys as compat problems; saving must

@@ -23,6 +23,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
 // SetupResult is what RunSetup hands back to main(). The mutated config
@@ -60,12 +61,23 @@ func RunSetup(in io.Reader, out io.Writer, cfg *config.Config, factories Factory
 			return nil, err
 		}
 
-		key, err := promptKey(reader, out, cfg, slug, in)
-		if err != nil {
-			return nil, err
+		var key, enteredKey string
+		if source := credentialOverride(cfg, slug); source != "" && !config.IsKeylessProvider(slug) {
+			key = cfg.GetProviderKey(slug)
+			fmt.Fprintf(out, "  Using %s. The key stays outside config.toml.\n", terminaltext.Clean(source))
+		} else if !config.IsKeylessProvider(slug) && !setupProviderRequiresKey(cfg, slug) && cfg.GetProviderKey(slug) != "" {
+			// A custom gateway may accept anonymous requests but still
+			// use a supplied key. Validate the same client as runtime.
+			key = cfg.GetProviderKey(slug)
+			fmt.Fprintln(out, "  Using the optional key from config.toml.")
+		} else {
+			enteredKey, err = promptKey(reader, out, cfg, slug, in)
+			if err != nil {
+				return nil, err
+			}
+			key = enteredKey
 		}
-
-		fmt.Fprintf(out, "  Validating key... ")
+		fmt.Fprint(out, "  Validating provider... ")
 		factory := factories[slug]
 		if factory == nil {
 			return nil, fmt.Errorf("provider %q is not available in this build", slug)
@@ -76,7 +88,7 @@ func RunSetup(in io.Reader, out io.Writer, cfg *config.Config, factories Factory
 		cancel()
 		if validateErr != nil {
 			fmt.Fprintln(out, "✗")
-			fmt.Fprintf(out, "  %s\n", validateErr)
+			fmt.Fprintf(out, "  %s\n", safeProviderError(validateErr, key))
 			fmt.Fprintln(out, "  Try again? (y/N)")
 			ans, _ := reader.ReadString('\n')
 			if strings.TrimSpace(strings.ToLower(ans)) != "y" {
@@ -91,8 +103,9 @@ func RunSetup(in io.Reader, out io.Writer, cfg *config.Config, factories Factory
 		models, err := prov.ListModels(ctx)
 		cancel()
 		if err != nil {
-			fmt.Fprintf(out, "  Could not list models: %s\n", err)
-			return nil, err
+			safe := safeProviderError(err, key)
+			fmt.Fprintf(out, "  Could not list models: %s\n", safe)
+			return nil, errors.New(safe)
 		}
 		if len(models) == 0 {
 			return nil, errors.New("provider returned no models")
@@ -103,21 +116,13 @@ func RunSetup(in io.Reader, out io.Writer, cfg *config.Config, factories Factory
 			return nil, err
 		}
 
-		// Persist.
-		if cfg.Providers == nil {
-			cfg.Providers = map[string]config.ProviderConfig{}
-		}
-		pc := cfg.Providers[slug]
-		pc.APIKey = key
-		pc.DefaultModel = modelID
-		cfg.Providers[slug] = pc
-		cfg.Default.Provider = slug
-		cfg.Default.Model = modelID
-		if err := cfg.Save(); err != nil {
-			return nil, fmt.Errorf("save config: %w", err)
+		// Save the explicit selection without copying inherited secrets
+		// or temporary runtime flags to the user's config.
+		if err := cfg.SetSetupSelection(slug, modelID, enteredKey); err != nil {
+			return nil, fmt.Errorf("save config: %s", safeProviderError(err, key))
 		}
 
-		fmt.Fprintf(out, "\n  ✓ Saved. Active: %s / %s\n\n", slug, modelID)
+		fmt.Fprintf(out, "\n  ✓ Saved. Active: %s / %s\n\n", slug, terminaltext.Clean(modelID))
 		return &SetupResult{Slug: slug, Model: modelID}, nil
 	}
 }
@@ -272,10 +277,10 @@ func renderSetupModels(out io.Writer, models []provider.Model, total int) {
 		m := models[i]
 		if m.Catalog.Kind != "" {
 			row := sugarModelItem(m)
-			fmt.Fprintf(out, "    %d) %s  %s\n       %s\n", i+1, row.Label, row.Status, row.Detail)
+			fmt.Fprintf(out, "    %d) %s  %s\n       %s\n", i+1, terminaltext.Clean(row.Label), row.Status, row.Detail)
 			continue
 		}
-		fmt.Fprintf(out, "    %d) %s", i+1, m.ID)
+		fmt.Fprintf(out, "    %d) %s", i+1, terminaltext.Clean(m.ID))
 		if m.ContextWindow > 0 {
 			fmt.Fprintf(out, "  (%d ctx)", m.ContextWindow)
 		}

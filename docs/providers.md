@@ -318,7 +318,10 @@ A `.env` that cannot be read is reported on stderr at startup rather than
 ignored: a key you put in a file and that did nothing is worth one line.
 
 Add `.env` to your `.gitignore`. packetcode never writes one; `Ctrl+A` in the
-provider picker writes to `config.toml`.
+provider picker writes to `config.toml`. If an environment variable or `.env`
+already supplies the key, the saved key is a fallback. The picker reports
+which source remains active. First-run setup can use an inherited key
+without copying it into `config.toml`.
 
 ## Switch Providers
 
@@ -330,7 +333,20 @@ provider picker writes to `config.toml`.
 | Open model picker | `/model`; `Alt+M` when Alt is reported distinctly |
 | Switch model directly | `/model <id>` |
 
-When switching providers, packetcode uses that provider's saved `default_model`. If no default model is saved, it falls back to the first model returned by the provider's model list. The chosen provider/model is persisted as the new default.
+The picker uses the saved model for the selected provider. If there is no
+saved model, it uses the first available catalog entry. A successful switch
+updates the current session and the default for the next launch. Changing
+the model or `/effort` leaves unrelated command-line overrides temporary.
+
+The model picker shows cached entries while refreshing. Type an exact ID
+to highlight it, use `Ctrl+P` or `Ctrl+N` to move, and press `Enter` to
+switch. `Ctrl+R` refreshes the list. A direct switch that needs discovery
+can be cancelled with `Esc`. Check `/queue` before resuming paused prompts.
+
+At startup, Codex can use the first visible entry in its local catalog.
+Interactive Ollama sessions can discover installed models when no model
+is configured. For headless Ollama runs, pass `--model` or set
+`[providers.ollama].default_model`.
 
 ## Config Example
 

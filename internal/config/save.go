@@ -89,16 +89,20 @@ func (c *Config) UpdateIn(path string, mutate func(*Config)) error {
 	if mutate == nil {
 		return nil
 	}
+	existing, err := readConfigFile(path)
+	if err != nil {
+		return err
+	}
+	return c.updateSettings(path, existing, mutate)
+}
+
+func (c *Config) updateSettings(path, existing string, mutate func(*Config)) error {
 	before, err := configSettings(c)
 	if err != nil {
 		return err
 	}
 	mutate(c)
 	after, err := configSettings(c)
-	if err != nil {
-		return err
-	}
-	existing, err := readConfigFile(path)
 	if err != nil {
 		return err
 	}
@@ -313,19 +317,54 @@ func verifyTOMLPatch(before, after string, edits []tomlEdit) error {
 	return nil
 }
 
-// The named settings below are the migration target for the four places that
-// call Save today. Each says what it is changing, so the file it writes to
-// changes by exactly that much -- no round trip, and no dependence on what
-// else happened to the in-memory Config first.
+// Apply a provider selection to the current disk settings first, then make
+// the same assignment in memory. A failed write must leave a working key
+// intact. A retry must also work if a model switch already took effect in
+// this session. Starting from disk keeps command-line overrides out of a
+// new config, as well as preserving unrelated edits to an existing one.
+func (c *Config) saveProviderSettings(path string, assign func(*Config)) error {
+	if path == "" {
+		var err error
+		path, err = ConfigPath()
+		if err != nil {
+			return fmt.Errorf("resolve config path: %w", err)
+		}
+	}
+	existing, err := readConfigFile(path)
+	if err != nil {
+		return err
+	}
+	stored := Default()
+	if _, err = toml.Decode(existing, stored); err != nil {
+		return fmt.Errorf("parse config %s before saving: %w", path, err)
+	}
+	if err := stored.updateSettings(path, existing, assign); err != nil {
+		return err
+	}
+	assign(c)
+	return nil
+}
+
+// SetSetupSelection saves the first provider/model selection and any key
+// entered by the user together. For keyless providers or inherited keys,
+// pass an empty enteredKey to leave the stored credential alone.
+func (c *Config) SetSetupSelection(slug, modelID, enteredKey string) error {
+	return c.saveProviderSettings("", func(cfg *Config) {
+		activeModelEdit(slug, modelID)(cfg)
+		if enteredKey != "" {
+			providerKeyEdit(slug, enteredKey)(cfg)
+		}
+	})
+}
 
 // SetProviderKey records an API key for the named provider and persists it,
 // leaving every other setting in the file alone.
 func (c *Config) SetProviderKey(slug, apiKey string) error {
-	return c.Update(providerKeyEdit(slug, apiKey))
+	return c.setProviderKeyIn("", slug, apiKey)
 }
 
 func (c *Config) setProviderKeyIn(path, slug, apiKey string) error {
-	return c.UpdateIn(path, providerKeyEdit(slug, apiKey))
+	return c.saveProviderSettings(path, providerKeyEdit(slug, apiKey))
 }
 
 func providerKeyEdit(slug, apiKey string) func(*Config) {
@@ -337,11 +376,11 @@ func providerKeyEdit(slug, apiKey string) func(*Config) {
 // SetProviderReasoningEffort records the reasoning effort for a provider and
 // persists it. An empty effort clears the setting rather than storing a blank.
 func (c *Config) SetProviderReasoningEffort(slug, effort string) error {
-	return c.Update(providerEffortEdit(slug, effort))
+	return c.setProviderReasoningEffortIn("", slug, effort)
 }
 
 func (c *Config) setProviderReasoningEffortIn(path, slug, effort string) error {
-	return c.UpdateIn(path, providerEffortEdit(slug, effort))
+	return c.saveProviderSettings(path, providerEffortEdit(slug, effort))
 }
 
 func providerEffortEdit(slug, effort string) func(*Config) {
@@ -353,11 +392,11 @@ func providerEffortEdit(slug, effort string) func(*Config) {
 // SetActiveModel records the provider/model pair packetcode should open on,
 // and the provider's own default model so switching back lands here again.
 func (c *Config) SetActiveModel(slug, modelID string) error {
-	return c.Update(activeModelEdit(slug, modelID))
+	return c.setActiveModelIn("", slug, modelID)
 }
 
 func (c *Config) setActiveModelIn(path, slug, modelID string) error {
-	return c.UpdateIn(path, activeModelEdit(slug, modelID))
+	return c.saveProviderSettings(path, activeModelEdit(slug, modelID))
 }
 
 func activeModelEdit(slug, modelID string) func(*Config) {

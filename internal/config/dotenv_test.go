@@ -188,6 +188,23 @@ func TestProviderKeyWithOrigin_Precedence(t *testing.T) {
 	}
 }
 
+func TestProviderKeyWithOrigin_WhitespaceIsNotAKey(t *testing.T) {
+	isolateHome(t)
+	cfg := Default()
+	env := cfg.ProviderAPIKeyEnvName("demo")
+	t.Setenv(env, " \t ")
+	cfg.Providers["demo"] = ProviderConfig{APIKey: "  "}
+	key, origin := cfg.ProviderKeyWithOrigin("demo")
+	if key != "" || origin.Source != KeySourceNone {
+		t.Fatalf("blank key considered usable: %+v", origin)
+	}
+	cfg.SetDotEnv(&DotEnv{values: map[string]string{env: "project-key"}, origin: map[string]string{env: "/fixture/.env"}})
+	key, origin = cfg.ProviderKeyWithOrigin("demo")
+	if key != "project-key" || origin.Source != KeySourceDotEnv {
+		t.Fatalf("blank real env hid .env: %+v", origin)
+	}
+}
+
 // An empty value in .env is not a key. Treating "" as set would shadow a real
 // key in config.toml with nothing.
 func TestProviderKeyWithOrigin_EmptyDotEnvValueDoesNotShadowConfig(t *testing.T) {

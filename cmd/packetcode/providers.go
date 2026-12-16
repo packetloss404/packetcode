@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -88,7 +89,9 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 				p := subq.New(key)
 				// providerConfigProblems reports invalid values. Keep the
 				// vendor default until a valid effort is selected.
-				_ = p.SetReasoningEffort(subq.DefaultModel, pc.ReasoningEffort)
+				if cfg != nil {
+					_ = p.SetReasoningEffort(subq.DefaultModel, cfg.Providers[subq.Slug].ReasoningEffort)
+				}
 				return p
 			}
 		}
@@ -187,10 +190,21 @@ func usesCustomProvider(cfg *config.Config, slug string) bool {
 
 func providerDefaultModel(cfg *config.Config, slug string) string {
 	pc := cfg.Providers[slug]
-	if slug == subq.Slug && !pc.IsOpenAICompatible() && strings.TrimSpace(pc.DefaultModel) == "" {
+	if model := strings.TrimSpace(pc.DefaultModel); model != "" {
+		return model
+	}
+	if slug == subq.Slug && !pc.IsOpenAICompatible() {
 		return subq.DefaultModel
 	}
-	return pc.DefaultModel
+	if slug == "codex" {
+		// Codex discovery is local (account catalog, then the bundled list).
+		// Match the picker instead of forcing a legacy or hidden model.
+		models, err := codex.New(codexAuthPath(cfg)).ListModels(context.Background())
+		if err == nil && len(models) > 0 {
+			return models[0].ID
+		}
+	}
+	return ""
 }
 
 func sugarBaseURL(cfg *config.Config) string {

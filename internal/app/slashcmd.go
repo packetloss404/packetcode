@@ -5,15 +5,15 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/packetcode/packetcode/internal/agent"
 )
 
 // ParseSlashCommand inspects a raw input line and, if it starts with "/"
 // and names a recognised verb, returns the command name (without the
-// leading slash) and its whitespace-split arguments. ok=false means the
-// input is not a slash command and should be treated as a normal user
-// prompt.
+// leading slash) and its whitespace-split arguments. Unknown commands
+// return ok=false and are handled separately from escaped // prompts.
 func ParseSlashCommand(text string) (cmd string, args []string, ok bool) {
 	return NewBuiltinSlashRegistry().Parse(text)
 }
@@ -24,11 +24,18 @@ func parseSlashCommandFields(text string) (cmd string, args []string, ok bool) {
 		return "", nil, false
 	}
 	body := strings.TrimPrefix(trimmed, "/")
-	if body == "" {
+	// A leading slash and a later word on another line must never dispatch
+	// a command such as /exit. The verb must touch its slash.
+	if body == "" || strings.IndexFunc(body, unicode.IsSpace) == 0 {
 		return "", nil, false
 	}
 	fields := strings.Fields(body)
 	return fields[0], fields[1:], true
+}
+
+func bareSlashVerb(text string) bool {
+	return strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "//") &&
+		strings.IndexFunc(text, unicode.IsSpace) < 0
 }
 
 func slashCommandText(text string) bool {
@@ -61,8 +68,8 @@ func slashCommandArguments(text, cmd string) string {
 //	--computer <name>
 //	--write
 //
-// After the last flag value, every remaining token (joined by single
-// spaces) forms the prompt. An empty prompt is a user error.
+// After the optional -- separator or the first non-flag token, preserve
+// prompt tokens even if they look like flags.
 func ParseSpawnFlags(args []string) (provSlug, modelID string, allowWrite bool, prompt string, err error) {
 	opts, err := ParseSpawnOptions(args)
 	return opts.Provider, opts.Model, opts.AllowWrite, opts.Prompt, err
@@ -81,7 +88,8 @@ type SpawnOptions struct {
 
 // ParseSpawnOptions parses /spawn flags, including an optional Packet
 // Computer name. Flags must precede the prompt; once prompt text starts,
-// later flag-looking tokens are preserved verbatim.
+// later flag-looking tokens are preserved verbatim. Use -- to end options
+// explicitly when a prompt itself starts with a long option.
 func ParseSpawnOptions(args []string) (SpawnOptions, error) {
 	var opts SpawnOptions
 	var rest []string
@@ -89,28 +97,32 @@ func ParseSpawnOptions(args []string) (SpawnOptions, error) {
 	for i < len(args) {
 		a := args[i]
 		switch a {
-		case "--provider":
-			if i+1 >= len(args) {
-				return SpawnOptions{}, errors.New("--provider requires a value")
+		case "--provider", "--model", "--computer":
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "--") {
+				return SpawnOptions{}, fmt.Errorf("%s requires a value", a)
 			}
-			opts.Provider = args[i+1]
-			i += 2
-		case "--model":
-			if i+1 >= len(args) {
-				return SpawnOptions{}, errors.New("--model requires a value")
+			switch a {
+			case "--provider":
+				opts.Provider = args[i+1]
+			case "--model":
+				opts.Model = args[i+1]
+			case "--computer":
+				opts.Computer = args[i+1]
 			}
-			opts.Model = args[i+1]
-			i += 2
-		case "--computer":
-			if i+1 >= len(args) {
-				return SpawnOptions{}, errors.New("--computer requires a value")
-			}
-			opts.Computer = args[i+1]
 			i += 2
 		case "--write":
 			opts.AllowWrite = true
 			i++
+		case "--":
+			rest = args[i+1:]
+			i = len(args)
 		default:
+			// A typo in the requested model or destination must not
+			// start a paid job on the default model or local machine.
+			// Separators (---) and unsplit Agent View drafts remain prose.
+			if strings.HasPrefix(a, "--") && !strings.HasPrefix(a, "---") && strings.IndexFunc(a, unicode.IsSpace) < 0 {
+				return SpawnOptions{}, fmt.Errorf("unknown spawn option %q, use -- before a literal prompt", a)
+			}
 			// First non-flag token starts the prompt. Everything after
 			// it is also part of the prompt, even if it looks like a
 			// flag — matches the spec's "flag-then-prompt" simplicity.

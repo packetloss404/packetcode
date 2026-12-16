@@ -8,21 +8,52 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/redact"
 	"github.com/packetcode/packetcode/internal/ui/components/prompt"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
 // providerKeyPromptID routes prompt.SubmitMsg back into the provider-
 // key flow. Any other prompt use case must pick a distinct id.
 const providerKeyPromptID = "provider-key"
 
-// providerKeyValidatedMsg is posted by the background validation
-// goroutine spawned from handlePromptSubmit. The App handler then
-// persists the key, re-seeds the registry, and reopens the picker.
+// Each submission belongs to a single revision of the masked field. A new
+// prompt, an edit or a cancellation invalidates even an already buffered reply.
+type keyValidation struct {
+	revision uint64
+	cancel   context.CancelFunc
+}
+
 type providerKeyValidatedMsg struct {
-	slug string
-	key  string
-	seq  uint64
-	err  error
+	pending   *keyValidation
+	slug, key string
+	validated provider.Provider
+	err       error
+}
+
+func (a *App) cancelKeyValidation() {
+	if a.keyValidation != nil {
+		a.keyValidation.cancel()
+		a.keyValidation = nil
+	}
+}
+
+// An upstream service can include the submitted key in an error response.
+func safeProviderError(err error, key string) string {
+	return terminaltext.Clean(redact.New(key).Text(err.Error()))
+}
+
+func credentialOverride(cfg *config.Config, slug string) string {
+	_, origin := cfg.ProviderKeyWithOrigin(slug)
+	switch origin.Source {
+	case config.KeySourceEnv:
+		return origin.Name
+	case config.KeySourceDotEnv:
+		return origin.Name + " in .env"
+	}
+	return ""
 }
 
 // providerHasKey reports whether the named provider already has a
@@ -43,12 +74,13 @@ func (a *App) providerHasKey(slug string) bool {
 // picker) and the missing-factory case (cannot rebuild → cannot set
 // a new key, so we explain instead of opening a dead-end prompt).
 func (a *App) openProviderKeyPrompt(slug string) tea.Cmd {
+	if a.streaming {
+		a.conversation.AppendSystem("provider: wait for the active turn to finish before updating a key")
+		return nil
+	}
 	a.picker.Hide()
-	a.providerKeyValidationSeq++
-	a.providerKeyValidationActive = false
-	a.providerKeyValidationSlug = ""
-	a.providerKeyValidationKey = ""
-	if !a.providerRequiresKey(slug) {
+	a.cancelKeyValidation()
+	if config.IsKeylessProvider(slug) {
 		a.conversation.AppendSystem(fmt.Sprintf("provider: %s is keyless — no API key required", slug))
 		return a.openProviderPicker()
 	}
@@ -56,14 +88,17 @@ func (a *App) openProviderKeyPrompt(slug string) tea.Cmd {
 		a.conversation.AppendSystem("provider: cannot set key — factories not wired")
 		return nil
 	}
-	if _, ok := a.deps.Factories[slug]; !ok {
+	if a.deps.Factories[slug] == nil {
 		a.conversation.AppendSystem(fmt.Sprintf("provider: unknown slug %q", slug))
 		return nil
 	}
 	a.prompt = prompt.New(providerKeyPromptID)
 	a.prompt.Resize(a.width, a.height)
 	title := fmt.Sprintf("Set API key — %s", slug)
-	desc := fmt.Sprintf("Paste your %s API key. It will be validated and saved to ~/.packetcode/config.toml.", slug)
+	desc := fmt.Sprintf("Paste your %s API key to validate and save in config.toml.", slug)
+	if source := credentialOverride(a.deps.Config, slug); source != "" {
+		desc = "Saving a fallback key. " + source + " still takes precedence."
+	}
 	a.prompt.Open(slug, title, desc, true)
 	return nil
 }
@@ -75,85 +110,83 @@ func (a *App) providerRequiresKey(slug string) bool {
 // handlePromptSubmit dispatches prompt.SubmitMsg. Currently only the
 // provider-key flow uses the prompt; other ids are ignored defensively.
 func (a *App) handlePromptSubmit(msg prompt.SubmitMsg) (tea.Model, tea.Cmd) {
-	if msg.PromptID != providerKeyPromptID {
-		a.prompt.Hide()
+	if msg.PromptID != providerKeyPromptID || !a.prompt.Visible() || msg.Context != a.prompt.Context() || msg.Revision != a.prompt.Revision() {
 		return a, nil
 	}
+	if a.keyValidation != nil && a.keyValidation.revision == msg.Revision {
+		return a, nil
+	}
+	a.cancelKeyValidation()
 	key := strings.TrimSpace(msg.Value)
 	if key == "" {
 		a.prompt.SetError("API key cannot be empty")
 		return a, nil
 	}
 	slug := msg.Context
-	factory, ok := a.deps.Factories[slug]
-	if !ok {
+	factory := a.deps.Factories[slug]
+	if factory == nil {
 		a.prompt.SetError(fmt.Sprintf("unknown provider %q", slug))
 		return a, nil
 	}
-	if a.providerKeyValidationActive &&
-		a.providerKeyValidationSlug == slug &&
-		a.providerKeyValidationKey == key {
-		a.prompt.SetError("validating...")
+	if a.streaming {
+		a.prompt.SetError("Wait for the active turn to finish before changing credentials.")
 		return a, nil
 	}
-	a.providerKeyValidationSeq++
-	seq := a.providerKeyValidationSeq
-	a.providerKeyValidationActive = true
-	a.providerKeyValidationSlug = slug
-	a.providerKeyValidationKey = key
-	// Kick validation off on a background goroutine so the TUI stays
-	// responsive — OpenAI's /v1/models ping can take a few seconds on a
-	// cold network. We leave the prompt visible with no error text so
-	// the user sees they're waiting; the returned tea.Cmd resolves to
-	// providerKeyValidatedMsg.
+	// Factories can consult the current configuration. Build on the UI
+	// thread and let the command do only the provider I/O.
+	prov := factory(key)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	pending := &keyValidation{revision: msg.Revision, cancel: cancel}
+	a.keyValidation = pending
 	a.prompt.SetError("validating…")
 	return a, func() tea.Msg {
-		prov := factory(key)
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		err := prov.ValidateKey(ctx, key)
-		return providerKeyValidatedMsg{slug: slug, key: key, seq: seq, err: err}
+		if err == nil {
+			err = ctx.Err()
+		}
+		return providerKeyValidatedMsg{pending: pending, slug: slug, key: key, validated: prov, err: err}
 	}
 }
 
-// handleProviderKeyValidated finalises the flow once the background
-// ValidateKey resolves. On success: persist to config, re-seed the
-// registry with a fresh Provider instance carrying the new key, close
-// the prompt, and reopen the provider picker so the user sees the row
-// update to "key present". On failure: keep the prompt open with the error
-// so the user can retry or paste a different key.
 func (a *App) handleProviderKeyValidated(msg providerKeyValidatedMsg) (tea.Model, tea.Cmd) {
-	if msg.seq != a.providerKeyValidationSeq ||
-		!a.providerKeyValidationActive ||
-		a.providerKeyValidationSlug != msg.slug ||
-		a.providerKeyValidationKey != msg.key ||
-		!a.prompt.Visible() ||
-		a.prompt.Context() != msg.slug {
-		// User cancelled or moved on before validation returned. Drop
-		// the result silently.
+	if msg.pending == nil || msg.pending != a.keyValidation {
 		return a, nil
 	}
-	a.providerKeyValidationActive = false
+	a.cancelKeyValidation()
+	if !a.prompt.Visible() || a.prompt.Revision() != msg.pending.revision || a.prompt.Context() != msg.slug {
+		return a, nil
+	}
 	if msg.err != nil {
-		a.prompt.SetError("invalid key: " + msg.err.Error())
+		a.prompt.SetError("validation failed: " + safeProviderError(msg.err, msg.key))
 		return a, nil
 	}
-	if a.deps.Config == nil {
+	if a.streaming {
+		a.prompt.SetError("Wait for the active turn to finish before changing credentials.")
+		return a, nil
+	}
+	cfg := a.deps.Config
+	if cfg == nil {
 		a.prompt.SetError("no config loaded — cannot save key")
 		return a, nil
 	}
-	if err := a.deps.Config.SetProviderKey(msg.slug, msg.key); err != nil {
-		a.prompt.SetError("save failed: " + err.Error())
+	if err := cfg.SetProviderKey(msg.slug, msg.key); err != nil {
+		a.prompt.SetError("save failed: " + safeProviderError(err, msg.key))
 		return a, nil
 	}
-	// Replace the provider in the registry with a fresh instance that
-	// carries the new key. Register() is upsert-by-slug, so this works
-	// whether the slug was previously registered or not.
-	factory := a.deps.Factories[msg.slug]
-	newProv := factory(msg.key)
-	a.deps.Registry.Register(newProv)
-	a.deps.Registry.InvalidateCachedModels(msg.slug)
-	a.conversation.AppendSystem(fmt.Sprintf("provider: %s key saved ✓", msg.slug))
+	if source := credentialOverride(cfg, msg.slug); source != "" {
+		// The same precedence must apply here, in the picker and on restart.
+		if _, ok := a.deps.Registry.Get(msg.slug); !ok {
+			a.deps.Registry.Register(a.deps.Factories[msg.slug](cfg.GetProviderKey(msg.slug)))
+		}
+		a.conversation.AppendSystem(fmt.Sprintf("provider: %s fallback key saved. Still using %s.", msg.slug, source))
+	} else {
+		a.deps.Registry.Register(msg.validated)
+		a.conversation.AppendSystem(fmt.Sprintf("provider: %s key saved ✓", msg.slug))
+	}
 	a.prompt.Hide()
-	return a, a.openProviderPicker()
+	cmd := a.openProviderPicker()
+	// Keep the updated row focused, leaving the active marker unchanged.
+	a.picker.SetActive(msg.slug)
+	return a, cmd
 }

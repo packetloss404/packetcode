@@ -201,8 +201,14 @@ func (m *Model) setCursorByteOffset(offset int) {
 // Update runs the textarea's own logic and intercepts Enter to fire SubmitMsg.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	if km, ok := msg.(tea.KeyMsg); ok && m.focused {
-		switch km.String() {
-		case "enter":
+		// Bubble Tea can deliver several plain characters in one event.
+		// Its paste flag keeps literal key names out of the textarea's
+		// string-based keymap while preserving the actual runes.
+		if km.Type == tea.KeyRunes && !km.Alt && len(km.Runes) > 1 {
+			km.Paste = true
+			msg = km
+		}
+		if km.Type == tea.KeyEnter && !km.Alt {
 			text := m.ta.Value()
 			cursor := m.CursorByteOffset()
 			if cursor > 0 && cursor <= len(text) && text[cursor-1] == '\\' {
