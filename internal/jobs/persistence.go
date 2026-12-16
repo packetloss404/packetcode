@@ -54,6 +54,7 @@ type persistedJob struct {
 	Reason            string            `json:"reason,omitempty"`
 	AbandonCause      string            `json:"abandon_cause,omitempty"`
 	CancelRequest     string            `json:"cancel_request,omitempty"`
+	UsageUnconfirmed  bool              `json:"usage_unconfirmed,omitempty"`
 	InputTokens       int               `json:"input_tokens"`
 	OutputTokens      int               `json:"output_tokens"`
 	CostUSD           float64           `json:"cost_usd"`
@@ -101,6 +102,7 @@ func toPersisted(j *Job) persistedJob {
 		Reason:            j.Reason,
 		AbandonCause:      persistedAbandonCause(j),
 		CancelRequest:     string(normalizeCancelRequest(j.CancelRequest)),
+		UsageUnconfirmed:  j.UsageUnconfirmed,
 		InputTokens:       j.InputTokens,
 		OutputTokens:      j.OutputTokens,
 		CostUSD:           j.CostUSD,
@@ -194,6 +196,7 @@ func fromPersisted(p persistedJob) *Job {
 		Reason:            p.Reason,
 		AbandonCause:      abandonCauseFromPersisted(p),
 		CancelRequest:     normalizeCancelRequest(CancelRequest(p.CancelRequest)),
+		UsageUnconfirmed:  p.UsageUnconfirmed,
 		InputTokens:       p.InputTokens,
 		OutputTokens:      p.OutputTokens,
 		CostUSD:           p.CostUSD,

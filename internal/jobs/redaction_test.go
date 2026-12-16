@@ -48,7 +48,7 @@ func TestJobRecordMasksProviderSummaryAndFailure(t *testing.T) {
 		events := []provider.StreamEvent{
 			{Type: provider.EventTextDelta, TextDelta: "working synthetic-"},
 			{Type: provider.EventTextDelta, TextDelta: "job%2fcredential"},
-			{Type: provider.EventDone},
+			{Type: provider.EventDone, Usage: &provider.Usage{InputTokens: 1, OutputTokens: 1}},
 		}
 		if failure {
 			events[2] = provider.StreamEvent{Type: provider.EventError, Error: errors.New("denied " + base64.StdEncoding.EncodeToString([]byte(key)))}

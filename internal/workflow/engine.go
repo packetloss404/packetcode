@@ -309,7 +309,7 @@ func (e *Engine) runStep(
 		}
 		attempt := e.runWorkAttempt(
 			ctx, run, st, inputs, steps, attemptNumber, lastVerifyReason,
-			spawned, maxAgents, progress,
+			spawned, maxAgents, tokenBudget > 0, progress,
 		)
 		sr.Attempts = append(sr.Attempts, attempt)
 		sr.Agents = append([]jobs.Result(nil), attempt.Agents...)
@@ -346,7 +346,7 @@ func (e *Engine) runStep(
 		}
 		verifierResult, verifierID, verifierErr := e.runVerifier(
 			ctx, run, st, inputs, steps, workEvidence, workspaceForVerifier(attempt.Agents), attemptNumber,
-			spawned, maxAgents,
+			spawned, maxAgents, tokenBudget > 0,
 			func(id string) {
 				sr.Attempts[len(sr.Attempts)-1].VerifierJobID = id
 				publish()
@@ -378,6 +378,11 @@ func (e *Engine) runStep(
 		sr.VerifyReason = reason
 		publish()
 
+		if verifierResult.UsageUnconfirmed && tokenBudget > 0 {
+			sr.Err = fmt.Errorf("step %q: verifier usage unconfirmed, stopping budgeted workflow", st.Name)
+			publish()
+			return sr
+		}
 		if verdict == VerificationPassed {
 			return sr
 		}
@@ -413,6 +418,7 @@ func (e *Engine) runWorkAttempt(
 	previousVerifyReason string,
 	spawned *int,
 	maxAgents int,
+	requireUsage bool,
 	onProgress func(AttemptResult),
 ) AttemptResult {
 	mode := normalizeMode(st.Mode)
@@ -458,6 +464,7 @@ func (e *Engine) runWorkAttempt(
 			)
 		}
 		snap, spawnErr := e.jobs.Spawn(jobs.SpawnRequest{
+			RequireUsage: requireUsage,
 			Prompt:       prompt,
 			Provider:     st.Agent.Provider,
 			Model:        st.Agent.Model,
@@ -512,6 +519,7 @@ func (e *Engine) runVerifier(
 	attemptNumber int,
 	spawned *int,
 	maxAgents int,
+	requireUsage bool,
 	onStarted func(string),
 ) (jobs.Result, string, error) {
 	if st.Verify == nil {
@@ -530,6 +538,7 @@ func (e *Engine) runVerifier(
 	prompt += fmt.Sprintf("\n\nCompleted work for attempt %d:\n%s\n\n%s%s",
 		attemptNumber, workSummary, workspace.Framing, verifierContractInstruction(st.Verify.PassContract))
 	snap, spawnErr := e.jobs.Spawn(jobs.SpawnRequest{
+		RequireUsage: requireUsage,
 		Prompt:       prompt,
 		Provider:     st.Verify.Provider,
 		Model:        st.Verify.Model,

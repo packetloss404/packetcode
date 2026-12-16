@@ -18,6 +18,37 @@ packetcode supports these provider slugs:
 | `ollama` | No | Uses a reachable Ollama server. |
 | custom slug | Optional | Uses a user-configured OpenAI-compatible `/v1` endpoint. |
 
+## Generation reliability
+
+PacketCode checks the complete tool batch before proposing any call. A
+partial stream or a provider error can still incur charges. PacketCode
+records valid terminal usage even when the provider truncates the reply.
+It marks missing usage as unconfirmed. Budgeted jobs and workflows stop
+before another generation if a receipt is missing.
+
+The shared generation transport retries a failed dial or an explicit
+rate-limit or overload rejection within `provider_max_retries`. A dropped
+connection after sending, a gateway timeout or a server error can mean
+the provider already processed the request. Check provider activity before
+retrying manually. The client does not follow generation redirects.
+
+## Anthropic output limits
+
+The native Anthropic provider uses advertised model limits when available,
+then the local catalog. The output fallback for an unknown model is 8,192
+tokens. PacketCode also caps output at the estimated space remaining after
+the input, including system text, tools and history. The estimate can differ
+from the provider's token count. A truncated reply fails without running
+partial calls, and the error reports the requested ceiling.
+
+For a smaller per-request ceiling, set a positive integer in the user config.
+Omit the setting or use zero for the model default.
+
+```toml
+[providers.anthropic]
+max_tokens = 32000
+```
+
 ## Native input token counts
 
 Set `native_token_count = true` under `[behavior]` in your user config to

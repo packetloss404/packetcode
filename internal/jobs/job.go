@@ -184,30 +184,31 @@ func normalizeResultStatus(s ResultStatus) ResultStatus {
 type Job struct {
 	boundProvider provider.Provider // runtime only, never persisted
 
-	ID            string   // 8-char short id, also the subsession suffix
-	SessionID     string   // full id of the job's underlying session.Session
-	ParentJobID   string   // "" when spawned from the main session
-	Prompt        string   // initial user message
-	Provider      string   // slug; may differ from main session
-	Model         string   // model id under that provider
-	modelNotices  []string // UI only, never included in persisted results or agent context
-	State         State
-	CreatedAt     time.Time
-	StartedAt     time.Time
-	FinishedAt    time.Time
-	UpdatedAt     time.Time
-	Summary       string        // short result summary surfaced into main convo
-	Error         string        // populated on StateFailed and on StateAbandoned
-	Reason        string        // free-form; "previous app exit" / "app shutdown" / etc.
-	AbandonCause  AbandonCause  // why the outcome is unknown; set with StateAbandoned
-	CancelRequest CancelRequest // durable record that a stop was asked for
-	LastActivity  string        // concise activity label for dashboards
-	LastMessage   string        // latest human-visible text/result snippet
-	NeedsInput    bool          // true while a job is blocked on user action
-	NeedsApproval bool          // true while a job is blocked on tool approval
-	Seq           int64         // monotonic snapshot sequence for stale-update guards
-	InputTokens   int
-	OutputTokens  int
+	ID               string   // 8-char short id, also the subsession suffix
+	SessionID        string   // full id of the job's underlying session.Session
+	ParentJobID      string   // "" when spawned from the main session
+	Prompt           string   // initial user message
+	Provider         string   // slug; may differ from main session
+	Model            string   // model id under that provider
+	modelNotices     []string // UI only, never included in persisted results or agent context
+	State            State
+	CreatedAt        time.Time
+	StartedAt        time.Time
+	FinishedAt       time.Time
+	UpdatedAt        time.Time
+	Summary          string        // short result summary surfaced into main convo
+	Error            string        // populated on StateFailed and on StateAbandoned
+	Reason           string        // free-form; "previous app exit" / "app shutdown" / etc.
+	AbandonCause     AbandonCause  // why the outcome is unknown; set with StateAbandoned
+	CancelRequest    CancelRequest // durable record that a stop was asked for
+	LastActivity     string        // concise activity label for dashboards
+	LastMessage      string        // latest human-visible text/result snippet
+	NeedsInput       bool          // true while a job is blocked on user action
+	NeedsApproval    bool          // true while a job is blocked on tool approval
+	Seq              int64         // monotonic snapshot sequence for stale-update guards
+	UsageUnconfirmed bool
+	InputTokens      int
+	OutputTokens     int
 	// Cache counts are subsets of InputTokens, kept so the cost estimate
 	// can price them at the cached rate.
 	CacheReadTokens     int

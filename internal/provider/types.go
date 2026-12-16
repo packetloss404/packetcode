@@ -103,7 +103,7 @@ type ToolCall struct {
 // true for the MVP; the field exists for future non-streaming use cases
 // (validation pings, summarization).
 type ChatRequest struct {
-	// MaxTokens is an explicit Savant output reservation. Zero leaves it unset.
+	// MaxTokens is an explicit output reservation for Savant or Anthropic. Zero uses the provider default.
 	MaxTokens int `json:"-"`
 	Model     string
 	Messages  []Message

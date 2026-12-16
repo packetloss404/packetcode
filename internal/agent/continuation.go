@@ -1,0 +1,119 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/subq"
+	"github.com/packetcode/packetcode/internal/session"
+)
+
+// A summary is a separate generation. Check both boundaries so it cannot
+// silently spend the last of a job's budget and still trigger a follow-up.
+func (a *Agent) checkBudget(cur *session.Session) error {
+	if a.needsReceipt() && cur.TokenUsage.UnconfirmedRequests > 0 {
+		return ErrUnconfirmedUsage
+	}
+	used := cur.TokenUsage.TotalInput + cur.TokenUsage.TotalOutput
+	if a.tokenBudget > 0 && used >= a.tokenBudget {
+		return fmt.Errorf("token budget exhausted at turn boundary: used %d tokens (budget %d)", used, a.tokenBudget)
+	}
+	return nil
+}
+
+// prepareContinuation runs only between completed tool batches. It never
+// resubmits the user prompt, runs hooks again, or resets the loop detector.
+func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEvent) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	cur := a.session.Current()
+	if cur == nil {
+		return errors.New("session closed during tool execution")
+	}
+	if err := a.checkBudget(cur); err != nil {
+		return err
+	}
+	prov, model := a.registry.Active()
+	if prov == nil {
+		return errors.New("no active provider")
+	}
+	window := prov.ContextWindow(model)
+	if window <= 0 {
+		return nil
+	}
+	cm := a.contextMgr
+	used := a.continuationTokens(prov, model, cur, cur.TokenUsage.ContextTokens)
+	if int64(used)*100 < int64(window)*int64(cm.Threshold()) {
+		return nil
+	}
+	keep := DefaultCompactKeep
+	// At capacity try a shorter tail, preserving at least the latest
+	// complete tool group. Never summarize a previous summary by itself.
+	if used >= window {
+		keep = 1
+	}
+	body := cur.Messages
+	if len(body) > 0 && body[0].Role == provider.RoleSystem {
+		body = body[1:]
+	}
+	if compactTailStart(body, len(body)-keep) <= 1 {
+		if _, savant := prov.(*subq.Provider); savant {
+			// Preserve Savant's native admission check and recovery advice.
+			return nil
+		}
+		if used >= window {
+			return fmt.Errorf("tool follow-up needs approximately %d tokens (window %d), reduce the tool output or switch models", used, window)
+		}
+		return nil
+	}
+	after, usage, err := cm.CompactSession(ctx, prov, model, cur.ID, cur.Messages, keep)
+	if usage != nil || err == nil || errors.Is(err, ErrUnconfirmedUsage) {
+		err = errors.Join(err, a.recordTurnUsage(prov, model, cur.ID, usage, session.RequestContext{Unconfirmed: usage == nil}, events))
+	}
+	if err != nil {
+		return fmt.Errorf("automatic context compaction: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	active := a.session.Current()
+	if active == nil || active.ID != cur.ID {
+		return errors.New("session changed during automatic context compaction")
+	}
+	if err := a.checkBudget(active); err != nil {
+		return err
+	}
+	active.Messages = after
+	next := a.continuationTokens(prov, model, active, 0)
+	if next >= window {
+		return fmt.Errorf("tool follow-up still needs approximately %d tokens after compaction (window %d), try a larger context", next, window)
+	}
+	if err := a.session.ReplaceMessagesAfterCompaction(after); err != nil {
+		return fmt.Errorf("save automatic compaction: %w", err)
+	}
+	return a.session.SetContextTokens(next)
+}
+
+func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *session.Session, previous int) int {
+	// The latest receipt includes the assistant response but predates its
+	// tool results. Savant omits reasoning on replay, so re-project it.
+	native, savant := prov.(*subq.Provider)
+	if previous > 0 && !savant {
+		start := len(cur.Messages)
+		for start > 0 && cur.Messages[start-1].Role == provider.RoleTool {
+			start--
+		}
+		return previous + a.contextMgr.EstimateTokens(cur.Messages[start:])
+	}
+	req := a.chatRequest(prov, model, a.messagesFor(cur))
+	req.SessionID = cur.ID
+	if savant {
+		if n, err := native.EstimateInput(req); err == nil {
+			return n
+		}
+	}
+	return a.contextMgr.EstimateRequest("", req.Messages, req.Tools).Total
+}

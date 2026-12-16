@@ -5,6 +5,23 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Fixed
+
+- Long tasks continue past 25 tool rounds without another prompt. PacketCode
+  still stops repeated calls and now catches cycles of repeated tool results.
+  It also stops after 25 consecutive rounds where every call failed.
+- Validate each tool batch before execution. Reject interrupted or failed
+  streams and retain reported usage on truncated replies. Avoid replaying
+  generation requests when delivery is uncertain.
+- Stop budgeted jobs and workflows when usage is unconfirmed. Check context
+  between tool rounds, charge summaries and preserve recent tool exchanges.
+- Remove the two-minute summary deadline. Resuming a prompt after a failed
+  automatic summary skips that summary once.
+- Let queued children use a waiting parent's worker slot. Require an interval
+  for slash-command loops and check stop decisions only in the final answer.
+- Use Anthropic's per-model output limit within estimated remaining context.
+  Set `[providers.anthropic] max_tokens` to impose a lower ceiling.
+
 ### Security
 
 - Mask known credentials in hook and status-line output, background job

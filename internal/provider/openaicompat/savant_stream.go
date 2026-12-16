@@ -14,18 +14,9 @@ import (
 )
 
 const SavantWindow = 4_000_000
-const maxSavantToolBytes = 4 << 20
-
-type savantCall struct {
-	id         string
-	name, args strings.Builder
-}
 
 type savantStream struct {
-	sink         *provider.StreamSink
-	offered      map[string]bool
-	calls        map[int]*savantCall
-	size         int
+	toolBatch
 	finish       string
 	answer       bool
 	invalid      error
@@ -56,7 +47,7 @@ func (s *savantStream) observe(raw json.RawMessage) {
 }
 
 func savantUsage(raw json.RawMessage) (provider.Usage, bool) {
-	record := savantObject(raw)
+	record := uniqueObject(raw)
 	var u provider.Usage
 	if record == nil {
 		return u, false
@@ -78,7 +69,7 @@ func savantUsage(raw json.RawMessage) (provider.Usage, bool) {
 		if !ok {
 			return true
 		}
-		details := savantObject(data)
+		details := uniqueObject(data)
 		if details == nil {
 			return false
 		}
@@ -89,73 +80,8 @@ func savantUsage(raw json.RawMessage) (provider.Usage, bool) {
 	return u, valid
 }
 
-func (s *savantStream) append(raw json.RawMessage) bool {
-	tc := savantObject(raw)
-	var index *int
-	if json.Unmarshal(tc["index"], &index) != nil || index == nil || *index < 0 || *index >= 1024 {
-		return false
-	}
-	var fn map[string]json.RawMessage
-	if function, ok := tc["function"]; ok {
-		fn = savantObject(function)
-		if fn == nil {
-			return false
-		}
-	}
-	var id, kind, name, args string
-	decode := func(v json.RawMessage, dst *string) bool {
-		return len(v) == 0 || string(v) != "null" && json.Unmarshal(v, dst) == nil
-	}
-	if !decode(tc["type"], &kind) || tc["type"] != nil && kind != "function" {
-		return false
-	}
-	if !decode(tc["id"], &id) || tc["id"] != nil && strings.TrimSpace(id) == "" {
-		return false
-	}
-	if !decode(fn["name"], &name) || !decode(fn["arguments"], &args) {
-		return false
-	}
-	s.size += len(name) + len(args) + len(id)
-	if s.size > maxSavantToolBytes {
-		return false
-	}
-	call := s.calls[*index]
-	if call == nil {
-		call = &savantCall{}
-		s.calls[*index] = call
-	}
-	if id != "" {
-		if call.id != "" && call.id != id {
-			return false
-		}
-		call.id = id
-	}
-	call.name.WriteString(name)
-	call.args.WriteString(args)
-	return true
-}
-
-func (s *savantStream) batch() ([]provider.ToolCall, error) {
-	var calls []provider.ToolCall
-	ids := make(map[string]bool)
-	for i := 0; i < len(s.calls); i++ {
-		c := s.calls[i]
-		if c == nil || c.id == "" || ids[c.id] || !s.offered[c.name.String()] || strings.TrimSpace(c.name.String()) == "" {
-			return nil, errors.New("invalid tool call identity, index or unavailable function")
-		}
-		ids[c.id] = true
-		call := provider.ToolCall{ID: c.id, Name: c.name.String(), Arguments: c.args.String()}
-		args := strings.TrimSpace(call.Arguments)
-		if !strings.HasPrefix(args, "{") || !json.Valid([]byte(args)) || !s.sink.SafeToolCall(call) {
-			return nil, errors.New("invalid tool arguments or unsafe tool call")
-		}
-		calls = append(calls, call)
-	}
-	return calls, nil
-}
-
 func (s *savantStream) frame(data string) bool {
-	chunk := savantObject([]byte(data))
+	chunk := uniqueObject([]byte(data))
 	if chunk == nil || !utf8.ValidString(data) {
 		s.reject("parse SSE chunk: invalid SubQ JSON")
 		return true
@@ -180,7 +106,7 @@ func (s *savantStream) frame(data string) bool {
 		s.reject("invalid SubQ choice or delta after finish")
 		return true
 	}
-	choice := savantObject(choices[0])
+	choice := uniqueObject(choices[0])
 	// A sole choice can omit its redundant index. Tool indices are mandatory.
 	if choice == nil || choice["index"] != nil && string(choice["index"]) != "0" {
 		s.reject("invalid SubQ choice index")
@@ -192,7 +118,7 @@ func (s *savantStream) frame(data string) bool {
 		ReasoningContent string            `json:"reasoning_content"`
 		Calls            []json.RawMessage `json:"tool_calls"`
 	}
-	if delta, ok := choice["delta"]; ok && (savantObject(delta) == nil || json.Unmarshal(delta, &d) != nil) {
+	if delta, ok := choice["delta"]; ok && (uniqueObject(delta) == nil || json.Unmarshal(delta, &d) != nil) {
 		s.reject("invalid SubQ delta")
 		return true
 	}
@@ -255,24 +181,14 @@ func (s *savantStream) complete(ctx context.Context) {
 		s.sink.Send(provider.StreamEvent{Type: provider.EventError, Error: s.invalid, Usage: s.receipt})
 		return
 	}
-	for i, call := range calls {
-		if !s.sink.Send(provider.StreamEvent{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{Index: i, ID: call.ID, Name: call.Name}}) ||
-			!s.sink.Send(provider.StreamEvent{Type: provider.EventToolCallDelta, ToolCall: &provider.ToolCallDelta{Index: i, ArgumentsDelta: call.Arguments}}) ||
-			!s.sink.Send(provider.StreamEvent{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{Index: i}}) {
-			return
-		}
-	}
-	s.sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: s.receipt})
+	s.publish(calls, s.receipt)
 }
 
 func parseSavant(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, tools []provider.ToolDefinition, credentials ...string) {
 	defer close(ch)
 	defer body.Close()
 	defer guard.Stop()
-	s := savantStream{sink: provider.NewStreamSink(ctx, ch, credentials...), offered: make(map[string]bool), calls: make(map[int]*savantCall)}
-	for _, tool := range tools {
-		s.offered[tool.Name] = true
-	}
+	s := savantStream{toolBatch: newToolBatch(provider.NewStreamSink(ctx, ch, credentials...), tools, true)}
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	dataLine := false

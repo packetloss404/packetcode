@@ -77,6 +77,7 @@ func (t *CollectAgentResultsTool) Execute(ctx context.Context, raw json.RawMessa
 	}
 	jobIDs := compactJobIDs(p.JobIDs)
 
+	defer yieldForJobWait(ctx)()
 	resultCh := make(chan collectOutcome, 1)
 	go func() {
 		results, ok := t.Spawner.CollectResults(JobCollectRequest{

@@ -50,8 +50,13 @@ func packetcodeConduitShadowConfig(cfg *config.Config) agent.ConduitShadowConfig
 
 func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 	factories := app.FactoryMap{
-		"openai":     func(key string) provider.Provider { return openai.New(key) },
-		"anthropic":  func(key string) provider.Provider { return anthropic.New(key) },
+		"openai": func(key string) provider.Provider { return openai.New(key) },
+		"anthropic": func(key string) provider.Provider {
+			if cfg != nil {
+				return anthropic.NewWithMaxTokens(key, cfg.Providers["anthropic"].MaxTokens)
+			}
+			return anthropic.New(key)
+		},
 		"gemini":     func(key string) provider.Provider { return gemini.New(key) },
 		"minimax":    func(key string) provider.Provider { return minimax.New(key) },
 		"deepseek":   func(key string) provider.Provider { return deepseek.New(key) },
@@ -219,6 +224,9 @@ func providerConfigProblems(cfg *config.Config) []string {
 		return nil
 	}
 	var problems []string
+	if pc := cfg.Providers["anthropic"]; !pc.IsOpenAICompatible() && pc.MaxTokens < 0 {
+		problems = append(problems, "[providers.anthropic] max_tokens must be non-negative, using the model default")
+	}
 	effort := strings.TrimSpace(cfg.Providers["codex"].ReasoningEffort)
 	if effort != "" && !codex.New(codexAuthPath(cfg)).OffersReasoningEffort(effort) {
 		problems = append(problems, fmt.Sprintf("[providers.codex] reasoning_effort %q is not offered by any Codex model; each model uses its own default", effort))

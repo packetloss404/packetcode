@@ -426,6 +426,7 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 			prompt += "\n\nYou are a background sub-agent. Be concise and direct. Do not ask the user clarifying questions — make reasonable assumptions and act. Your final assistant message becomes your delivered result."
 			return prompt + "\n\nfetch is not available to background agents; ask the foreground agent if a page is needed."
 		},
+		AutoCompactThreshold: cfg.Behavior.AutoCompactThreshold,
 		LoopDetection: agent.LoopDetectionSettings(
 			cfg.Behavior.LoopDetectionDisabled,
 			cfg.Behavior.LoopDetectionWindow,

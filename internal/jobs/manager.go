@@ -72,12 +72,13 @@ type Config struct {
 	SystemPromptFor func(parentDepth int) string
 
 	// Caps. Zero values fall back to spec defaults.
-	MaxConcurrent int // default 4
-	MaxDepth      int // default 2
-	MaxTotal      int // default 32
-	TokenBudget   int // input+output tokens per job; zero disables
-	SugarCache    agent.SugarCacheConfig
-	ConduitShadow agent.ConduitShadowConfig
+	MaxConcurrent        int // default 4
+	MaxDepth             int // default 2
+	MaxTotal             int // default 32
+	AutoCompactThreshold int
+	TokenBudget          int // input+output tokens per job; zero disables
+	SugarCache           agent.SugarCacheConfig
+	ConduitShadow        agent.ConduitShadowConfig
 
 	// DefaultProvider/Model override the main registry's Active() when
 	// the SpawnRequest doesn't specify its own. Either-or-both may be
@@ -140,6 +141,7 @@ type Config struct {
 // describe the spawning context; AllowWrite opts the new job into
 // destructive tools (write_file/patch_file/execute_command).
 type SpawnRequest struct {
+	RequireUsage bool // aggregate workflow budget requires receipts even without a job budget
 	Prompt       string
 	ParentJobID  string
 	ParentDepth  int
@@ -187,6 +189,7 @@ func (e *SpawnError) Error() string {
 // back to its parent and that DrainResults yields to the App for inline
 // notification.
 type Result struct {
+	UsageUnconfirmed  bool
 	JobID             string
 	Provider          string
 	Model             string
@@ -977,6 +980,7 @@ func resultFromJob(j *Job) Result {
 		AbandonCause:      snapshotAbandonCause(j),
 		Status:            normalizeResultStatus(j.ResultStatus),
 		DurationMS:        dur,
+		UsageUnconfirmed:  j.UsageUnconfirmed,
 		InputTokens:       j.InputTokens,
 		OutputTokens:      j.OutputTokens,
 		CostUSD:           j.CostUSD,

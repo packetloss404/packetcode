@@ -1,6 +1,24 @@
 package tools
 
-import "time"
+import (
+	"context"
+	"time"
+)
+
+type workerWaitKey struct{}
+
+// WithJobWait lets a background worker lend its execution slot to queued
+// jobs during synchronous waits. Foreground tools do not own a slot.
+func WithJobWait(ctx context.Context, yield func() func()) context.Context {
+	return context.WithValue(ctx, workerWaitKey{}, yield)
+}
+
+func yieldForJobWait(ctx context.Context) func() {
+	if yield, ok := ctx.Value(workerWaitKey{}).(func() func()); ok {
+		return yield()
+	}
+	return func() {}
+}
 
 // JobSpawner is the narrow contract the spawn_agent tool needs. It lives
 // in internal/tools (not internal/jobs) to avoid an import cycle: the

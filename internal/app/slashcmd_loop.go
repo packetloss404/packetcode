@@ -14,7 +14,7 @@ import (
 //   - interval: "/loop 5m <body>" re-runs <body> every 5m.
 //   - self-paced: "/loop <body>" re-runs <body> after each turn finishes, until
 //     the model signals done (emits LOOP_DONE) or the iteration cap is hit.
-// The body may be a prompt or a /command (e.g. /loop 10m /cost), and because it
+// Interval bodies may also be commands (e.g. /loop 10m /cost). A prompt
 // runs as a normal turn it can fan out background agents via spawn_agent, or run
 // a workflow, with no special handling here.
 
@@ -86,6 +86,12 @@ func (a *App) handleLoopCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	if mode == loopSelfPaced {
+		if _, _, command := a.slashRegistry().Parse(body); command {
+			a.conversation.AppendSystem("loop: slash commands require an interval, e.g. /loop 5m /cost")
+			return a, nil
+		}
+	}
 	a.loopSeq++
 	ls := &loopState{
 		id:       fmt.Sprintf("loop%d", a.loopSeq),
@@ -136,8 +142,7 @@ func (a *App) runLoopBody(ls *loopState) tea.Cmd {
 	ls.iterations++
 	body := ls.body
 
-	// A /command body: dispatch it directly (doesn't invoke the agent loop,
-	// so self-paced re-running is driven here, not by agentDoneMsg).
+	// Command bodies have no turn completion callback. The interval drives them.
 	if cmd, cargs, ok := a.slashRegistry().Parse(body); ok {
 		before := len(a.queuedInputs)
 		_, teacmd := a.handleSlashCommand(cmd, cargs, body)
@@ -155,7 +160,7 @@ func (a *App) runLoopBody(ls *loopState) tea.Cmd {
 	opt := turnOptions{text: body, emitUser: true, sourceLoopID: ls.id}
 	if ls.mode == loopSelfPaced {
 		opt.loopID = ls.id
-		opt.text = body + "\n\n[Loop iteration " + fmt.Sprint(ls.iterations) + ". If the task is complete and no further iterations are needed, end your reply with " + loopDecisionOpen + `{"version":1,"decision":"stop","reason":"brief reason"}` + loopDecisionClose + ". The legacy " + loopDoneSentinel + " sentinel is also accepted.]"
+		opt.text = body + "\n\n[Loop iteration " + fmt.Sprint(ls.iterations) + ". If the task is complete and no further iterations are needed, end your reply with " + loopDecisionOpen + `{"version":1,"decision":"stop","reason":"brief reason"}` + loopDecisionClose + ". The legacy " + loopDoneSentinel + " sentinel is also accepted alone on the final line.]"
 	}
 	// The transcript shows the body the user asked to loop, not the body plus
 	// the machine-readable stop protocol appended to it.
@@ -180,14 +185,17 @@ func (a *App) onLoopTurnDone() tea.Cmd {
 	if !ok || ls.stopped {
 		return nil
 	}
-	if stop, reason, ok := parseLoopDecision(a.lastAgentText); ok && stop {
+	stop, reason, structured := parseLoopDecision(a.lastAgentText)
+	if structured && stop {
 		if reason == "" {
 			reason = "model returned a structured stop decision"
 		}
 		a.finishLoop(ls, reason)
 		return nil
 	}
-	if strings.Contains(a.lastAgentText, loopDoneSentinel) {
+	answer := strings.TrimSpace(a.lastAgentText)
+	lastLine := answer[strings.LastIndexByte(answer, '\n')+1:]
+	if !structured && strings.TrimSpace(lastLine) == loopDoneSentinel {
 		a.finishLoop(ls, "model emitted the legacy done sentinel")
 		return nil
 	}
@@ -218,7 +226,7 @@ func parseLoopDecision(text string) (stop bool, reason string, ok bool) {
 	}
 	payloadStart := open + len(loopDecisionOpen)
 	closeRel := strings.Index(text[payloadStart:], loopDecisionClose)
-	if closeRel < 0 {
+	if closeRel < 0 || strings.TrimSpace(text[payloadStart+closeRel+len(loopDecisionClose):]) != "" {
 		return false, "", false
 	}
 	var decision loopDecision

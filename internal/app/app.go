@@ -102,6 +102,8 @@ type queuedInput struct {
 	SourceLoopID string // identifies interval iterations too, for removing queued work
 	SkillGrant   *skills.Skill
 	At           time.Time
+	// Only this prompt has already triggered an automatic summary.
+	CompactSessionID string
 }
 
 // Label is what a human should be shown for this entry. Never Text: for a
@@ -285,14 +287,13 @@ type App struct {
 	// means "turn is live"; cancelTurn==nil plus streaming==true means
 	// "cancel requested, waiting for goroutine drain" — in that window a
 	// second Ctrl+C is a no-op (not a quit). Single-writer from Update.
-	cancelTurn          context.CancelFunc
-	startedAt           time.Time
-	operationLabel      string
-	operationStarted    time.Time
-	queuedInputs        []queuedInput
-	queuePaused         bool // failures retain pending prompts until /queue resume
-	skipAutoCompactOnce bool
-	preflight           *pendingPreflight
+	cancelTurn       context.CancelFunc
+	startedAt        time.Time
+	operationLabel   string
+	operationStarted time.Time
+	queuedInputs     []queuedInput
+	queuePaused      bool // failures retain pending prompts until /queue resume
+	preflight        *pendingPreflight
 
 	// /loop state. loops holds active loops by id; activeLoopID names the loop
 	// that owns the currently-running self-paced turn (so agentDoneMsg can
@@ -373,23 +374,30 @@ func New(deps Deps) (*App, error) {
 	approver := newUIApprover()
 	approver.SetPermissionPolicy(policy)
 
+	// Context manager threshold comes from config; fall back to the
+	// library default (80%) when no config is wired (tests).
+	threshold := 0
+	if deps.Config != nil {
+		threshold = deps.Config.Behavior.AutoCompactThreshold
+	}
 	var a *agent.Agent
 	if deps.AgentFactory != nil {
 		a = deps.AgentFactory(approver)
 	}
 	if a == nil {
 		a = agent.New(agent.Config{
-			LoopDetection: agentLoopDetection(deps.Config),
-			Registry:      deps.Registry,
-			Tools:         deps.Tools,
-			Session:       deps.Sessions,
-			CostTracker:   deps.CostTracker,
-			Approver:      approver,
-			Policy:        policy,
-			SystemPrompt:  deps.SystemPrompt,
-			Hooks:         deps.Hooks,
-			SugarCache:    sugarCacheAgentConfig(deps.Config),
-			ConduitShadow: conduitShadowAgentConfig(deps.Config),
+			AutoCompactThreshold: threshold,
+			LoopDetection:        agentLoopDetection(deps.Config),
+			Registry:             deps.Registry,
+			Tools:                deps.Tools,
+			Session:              deps.Sessions,
+			CostTracker:          deps.CostTracker,
+			Approver:             approver,
+			Policy:               policy,
+			SystemPrompt:         deps.SystemPrompt,
+			Hooks:                deps.Hooks,
+			SugarCache:           sugarCacheAgentConfig(deps.Config),
+			ConduitShadow:        conduitShadowAgentConfig(deps.Config),
 		})
 	}
 
@@ -400,12 +408,6 @@ func New(deps Deps) (*App, error) {
 		conv.SetVersion("v1")
 	}
 
-	// Context manager threshold comes from config; fall back to the
-	// library default (80%) when no config is wired (tests).
-	threshold := 0
-	if deps.Config != nil {
-		threshold = deps.Config.Behavior.AutoCompactThreshold
-	}
 	ctxMgr := agent.NewContextManager(threshold)
 
 	var statusRunner *statusline.Runner

@@ -410,6 +410,7 @@ func (rt *packetRuntime) RegisterMCPTools(diagnostics io.Writer, prefix string) 
 
 func (rt *packetRuntime) NewAgent(approver agent.Approver) *agent.Agent {
 	return agent.New(agent.Config{
+		AutoCompactThreshold: rt.Config.Behavior.AutoCompactThreshold,
 		LoopDetection: agent.LoopDetectionSettings(
 			rt.Config.Behavior.LoopDetectionDisabled,
 			rt.Config.Behavior.LoopDetectionWindow,

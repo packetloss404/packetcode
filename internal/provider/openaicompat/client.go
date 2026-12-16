@@ -46,7 +46,7 @@ type Client struct {
 	ExtraChatFields ExtraChatFieldsFunc
 	// StrictStream opts into Savant's SSE contract: preserve mixed text and
 	// tool deltas, read separate reasoning and require an explicit [DONE].
-	// Other endpoints can finish on a usage chunk or clean EOF.
+	// Other endpoints can also finish on a finish reason or final text usage.
 	StrictStream bool
 	// InterleavedThinking enables <think>-block handling for backends whose
 	// models stream their reasoning chain inline in `content` (MiniMax M2.x/M3).
@@ -385,7 +385,7 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	}
 	if err != nil {
 		if halt := provider.StreamHaltError(ctx, sctx); halt != nil {
-			if c.StrictStream && errors.Is(err, ErrSavantUncertain) {
+			if errors.Is(err, provider.ErrDeliveryUncertain) || errors.Is(err, ErrSavantUncertain) {
 				err = errors.Join(halt, err)
 			} else {
 				err = halt
@@ -411,7 +411,7 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	if c.InterleavedThinking {
 		filter = &thinkFilter{}
 	}
-	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, provider.RequestCredentials(resp.Request)...)
+	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, req.Tools, provider.RequestCredentials(resp.Request)...)
 	return ch, nil
 }
 
@@ -476,37 +476,36 @@ type chatStreamDelta struct {
 	// OpenAI-compatible backends instead of inline <think> blocks. It is
 	// surfaced for display only: we did not receive it as part of `content`,
 	// so we do not synthesise a <think> wrapper to echo back.
-	ReasoningContent string               `json:"reasoning_content,omitempty"`
-	ToolCalls        []chatStreamToolCall `json:"tool_calls,omitempty"`
-}
-
-type chatStreamToolCall struct {
-	Index    int    `json:"index"`
-	ID       string `json:"id,omitempty"`
-	Type     string `json:"type,omitempty"`
-	Function struct {
-		Name      string `json:"name,omitempty"`
-		Arguments string `json:"arguments,omitempty"`
-	} `json:"function,omitempty"`
+	ReasoningContent string            `json:"reasoning_content,omitempty"`
+	ToolCalls        []json.RawMessage `json:"tool_calls,omitempty"`
 }
 
 type chatUsage struct {
-	PromptTokens            int `json:"prompt_tokens"`
-	CompletionTokens        int `json:"completion_tokens"`
-	TotalTokens             int `json:"total_tokens"`
+	PromptTokens        *int `json:"prompt_tokens"`
+	CompletionTokens    *int `json:"completion_tokens"`
+	PromptTokensDetails *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
 	CompletionTokensDetails *struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
-	} `json:"completion_tokens_details,omitempty"`
-	// PromptTokensDetails carries the cached-input subset. OpenAI-compatible
-	// prompt_tokens already counts cached input, so cached_tokens is reported
-	// for billing and diagnostics only — never added to PromptTokens. The
-	// pointer stays nil for backends that omit the object, which keeps
-	// "not reported" distinguishable from a genuine zero at the parse site.
-	PromptTokensDetails *chatPromptTokensDetails `json:"prompt_tokens_details,omitempty"`
+	} `json:"completion_tokens_details"`
 }
 
-type chatPromptTokensDetails struct {
-	CachedTokens int `json:"cached_tokens"`
+func (u *chatUsage) receipt() *provider.Usage {
+	if u == nil || u.PromptTokens == nil || u.CompletionTokens == nil {
+		return nil
+	}
+	usage := &provider.Usage{InputTokens: *u.PromptTokens, OutputTokens: *u.CompletionTokens}
+	if d := u.PromptTokensDetails; d != nil {
+		usage.CacheReadInputTokens = d.CachedTokens
+	}
+	if d := u.CompletionTokensDetails; d != nil {
+		usage.ReasoningTokens = d.ReasoningTokens
+	}
+	if usage.CacheReadInputTokens < 0 || usage.CacheReadInputTokens > usage.InputTokens || usage.ReasoningTokens < 0 || usage.ReasoningTokens > usage.OutputTokens {
+		return nil
+	}
+	return usage
 }
 
 // parseSSE reads OpenAI-style SSE frames and translates them into
@@ -520,7 +519,7 @@ type chatPromptTokensDetails struct {
 // path surfaces the friendlier "turn cancelled" rendering.
 // filter is non-nil only for interleaved-thinking backends; it splits inline
 // <think> blocks out of the content stream.
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, credentials ...string) {
+func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, tools []provider.ToolDefinition, credentials ...string) {
 	defer close(ch)
 	defer body.Close()
 	defer guard.Stop()
@@ -569,155 +568,106 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 		return sink.Text(visible)
 	}
 
-	// activeCalls tracks which indices we've already emitted Start for.
-	activeCalls := map[int]bool{}
+	batch := newToolBatch(sink, tools, false)
+	var finish string
+	var receipt *provider.Usage
+	var failure error
+	var marker, finalUsage bool
 	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-
+	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for scanner.Scan() {
 		if err := provider.StreamHaltError(ctx, sctx); err != nil {
-			if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: err}) {
-				return
-			}
+			sink.Fail(err)
 			return
 		}
-		line := scanner.Text()
-		if line == "" {
+		data, ok := strings.CutPrefix(scanner.Text(), "data:")
+		if !ok {
 			continue
 		}
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		guard.Tick()
+		data = strings.TrimSpace(data)
 		if data == "[DONE]" {
-			if !flushFilter() {
-				return
-			}
-			// End any tool calls still open (defensive — most providers
-			// emit finish_reason before [DONE]).
-			for idx := range activeCalls {
-				if !sink.Send(provider.StreamEvent{
-					Type:     provider.EventToolCallEnd,
-					ToolCall: &provider.ToolCallDelta{Index: idx},
-				}) {
-					return
-				}
-			}
-			sink.Done()
-			return
+			marker = true
+			break
 		}
-
 		var chunk chatStreamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("parse SSE chunk: %w", err)}) {
-				return
-			}
+			sink.Fail(fmt.Errorf("parse SSE chunk: %w", err))
 			return
 		}
-
-		for _, choice := range chunk.Choices {
-			hasToolCalls := len(choice.Delta.ToolCalls) > 0
-			if choice.Delta.ReasoningContent != "" {
-				if !sink.Send(provider.StreamEvent{
-					Type:      provider.EventReasoningDelta,
-					TextDelta: choice.Delta.ReasoningContent,
-				}) {
-					return
-				}
-			}
-			if !emitContent(choice.Delta.Content, hasToolCalls) {
-				return
-			}
-			for _, tc := range choice.Delta.ToolCalls {
-				if !activeCalls[tc.Index] {
-					if !sink.Send(provider.StreamEvent{
-						Type: provider.EventToolCallStart,
-						ToolCall: &provider.ToolCallDelta{
-							Index: tc.Index,
-							ID:    tc.ID,
-							Name:  tc.Function.Name,
-						},
-					}) {
-						return
-					}
-					activeCalls[tc.Index] = true
-				}
-				if tc.Function.Arguments != "" || tc.Function.Name != "" || tc.ID != "" {
-					if !sink.Send(provider.StreamEvent{
-						Type: provider.EventToolCallDelta,
-						ToolCall: &provider.ToolCallDelta{
-							Index:          tc.Index,
-							ID:             tc.ID,
-							Name:           tc.Function.Name,
-							ArgumentsDelta: tc.Function.Arguments,
-						},
-					}) {
-						return
-					}
-				}
-			}
-			if choice.FinishReason != nil {
-				reason := *choice.FinishReason
-				if reason == "length" || reason == "content_filter" {
-					if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("tool call stream stopped with finish_reason %q", reason)}) {
-						return
-					}
-					return
-				}
-				if reason != "tool_calls" && len(activeCalls) > 0 {
-					if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("tool call stream stopped with finish_reason %q", reason)}) {
-						return
-					}
-					return
-				}
-				for idx := range activeCalls {
-					if !sink.Send(provider.StreamEvent{
-						Type:     provider.EventToolCallEnd,
-						ToolCall: &provider.ToolCallDelta{Index: idx},
-					}) {
-						return
-					}
-					delete(activeCalls, idx)
-				}
-			}
-		}
-
+		// Some gateways include running usage on each chunk. It is never
+		// a reason to stop reading or release a pending tool call.
+		finalUsage = chunk.Usage != nil
 		if chunk.Usage != nil {
-			if !flushFilter() {
-				return
+			receipt = chunk.Usage.receipt()
+		} else if len(chunk.Choices) == 1 {
+			// A later generation delta invalidates an earlier running
+			// count. A separate empty finish frame does not.
+			delta := chunk.Choices[0].Delta
+			if delta.Content != "" || delta.ReasoningContent != "" || len(delta.ToolCalls) > 0 {
+				receipt = nil
 			}
-			usage := provider.Usage{
-				InputTokens:  chunk.Usage.PromptTokens,
-				OutputTokens: chunk.Usage.CompletionTokens,
-			}
-			if d := chunk.Usage.PromptTokensDetails; d != nil {
-				usage.CacheReadInputTokens = d.CachedTokens
-			}
-			if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: &usage}) {
-				return
-			}
+		}
+		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
+			sink.Send(provider.StreamEvent{Type: provider.EventError, Error: errors.New("provider reported a stream error"), Usage: receipt})
 			return
+		}
+		if failure != nil || len(chunk.Choices) == 0 {
+			continue
+		}
+		if len(chunk.Choices) != 1 || chunk.Choices[0].Index != 0 || finish != "" {
+			failure = errors.New("unexpected choice or data after finish")
+			continue
+		}
+		choice := chunk.Choices[0]
+		if !sink.Reasoning(choice.Delta.ReasoningContent) || !emitContent(choice.Delta.Content, len(choice.Delta.ToolCalls) > 0) {
+			return
+		}
+		for _, raw := range choice.Delta.ToolCalls {
+			if !batch.append(raw) {
+				failure = errors.New("invalid tool call fragment")
+				break
+			}
+		}
+		if choice.FinishReason != nil {
+			finish = *choice.FinishReason
+			switch finish {
+			case "tool_calls":
+				if len(batch.calls) == 0 {
+					failure = errors.New("tool finish without a call")
+				}
+			case "stop", "":
+			default:
+				failure = fmt.Errorf("generation stopped with finish_reason %q", finish)
+			}
 		}
 	}
-	if halt := provider.StreamHaltError(ctx, sctx); halt != nil {
-		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: halt})
+	if err := provider.StreamHaltError(ctx, sctx); err != nil {
+		sink.Fail(err)
 		return
 	}
 	if err := scanner.Err(); err != nil {
-		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: err})
+		sink.Fail(err)
 		return
 	}
-	if len(activeCalls) > 0 {
-		if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("tool call stream ended before completion")}) {
-			return
-		}
+	// Accept the compatible text-only EOF convention when the endpoint
+	// supplied a finish or final usage. Tools always require their finish.
+	calls, err := batch.batch()
+	switch {
+	case failure != nil:
+	case err != nil:
+		failure = err
+	case len(calls) > 0 && finish != "tool_calls":
+		failure = errors.New("tool call stream ended before completion")
+	case !marker && finish == "" && (!finalUsage || receipt == nil):
+		failure = errors.New("provider stream ended before completion")
+	}
+	if failure != nil {
+		sink.Send(provider.StreamEvent{Type: provider.EventError, Error: failure, Usage: receipt})
 		return
 	}
 	if !flushFilter() {
 		return
 	}
-	if !sink.Send(provider.StreamEvent{Type: provider.EventDone}) {
-		return
-	}
+	batch.publish(calls, receipt)
 }

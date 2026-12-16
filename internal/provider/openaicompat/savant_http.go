@@ -20,34 +20,8 @@ import (
 // start. Cache affinity never constitutes an idempotency key.
 var ErrSavantUncertain = errors.New("SubQ delivery uncertain, check provider activity before retrying")
 
-// Map decoding and struct decoding both silently accept duplicate fields.
-// Refuse ambiguity where the result authorizes another POST or a charge.
-func savantObject(data []byte) map[string]json.RawMessage {
-	d := json.NewDecoder(bytes.NewReader(data))
-	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
-		return nil
-	}
-	out := map[string]json.RawMessage{}
-	for d.More() {
-		tok, err := d.Token()
-		key, ok := tok.(string)
-		var raw json.RawMessage
-		if err != nil || !ok || out[key] != nil || d.Decode(&raw) != nil {
-			return nil
-		}
-		out[key] = raw
-	}
-	if end, err := d.Token(); err != nil || end != json.Delim('}') {
-		return nil
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil
-	}
-	return out
-}
-
 func usageOptionRejected(root map[string]json.RawMessage) bool {
-	fields := savantObject(root["error"])
+	fields := uniqueObject(root["error"])
 	var code, param string
 	return json.Unmarshal(fields["code"], &code) == nil && code == "unsupported_parameter" &&
 		json.Unmarshal(fields["param"], &param) == nil && (param == "stream_options" || param == "stream_options.include_usage")
@@ -97,7 +71,7 @@ func (c *Client) sendSavant(ctx context.Context, payload []byte, body chatReques
 		if readErr != nil || len(data) > maxError {
 			return resp, nil
 		}
-		root := savantObject(data)
+		root := uniqueObject(data)
 		if root["choices"] != nil || root["usage"] != nil {
 			return nil, ErrSavantUncertain
 		}

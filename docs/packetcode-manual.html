@@ -682,7 +682,8 @@ action = "ask"</code></pre>
         <h3 id="compaction">Compact long conversations</h3>
         <pre><code>/compact
 /compact --keep 15</code></pre>
-        <p>Compaction makes a real request to the active model, records that request's usage, summarizes older history, and preserves the chosen recent tail plus complete tool-call/result groups. The default keeps 10 recent messages. Automatic compaction runs before an over-threshold turn when enough older history exists. <kbd>Ctrl</kbd>+<kbd>C</kbd> cancels an in-progress compaction.</p>
+        <p>Budgeted jobs and workflows stop when provider usage is unconfirmed. Parents release their worker slot while waiting on children. A generation with uncertain delivery is never automatically replayed. Anthropic output follows model limits and estimated remaining space. Set <code>max_tokens</code> under <code>[providers.anthropic]</code> to lower the ceiling.</p>
+        <p>Compaction makes a real request to the active model, records that request's usage, summarizes older history, and preserves the chosen recent tail plus complete tool-call/result groups. The default keeps 10 recent messages. Automatic compaction checks the threshold before prompts and between tool rounds. At capacity it can keep a shorter tail. If an automatic summary fails, <code>/queue resume</code> skips the summary once for that prompt. <kbd>Ctrl</kbd>+<kbd>C</kbd> cancels an in-progress compaction.</p>
         <p>Older oversized tool results may be shortened only in the model-facing copy; complete persisted transcript content remains available.</p>
 
         <h3 id="cost-and-undo">Cost, clear, transcript, and undo</h3>
@@ -808,8 +809,8 @@ max = 2</code></pre>
 /loop list
 /loop stop &lt;loop-id&gt;
 /loop stop all</code></pre>
-        <p>Self-paced loops ask the model for a versioned <code>packetcode-loop-decision</code> JSON block, retain <code>LOOP_DONE</code> for compatibility, and stop after 25 iterations regardless. Interval loops run immediately and then on the interval (minimum one second). Ticks skip while foreground work is active or the prompt queue is paused. Stopping a loop removes its queued iterations; Ctrl+C stops self-paced continuation.</p>
-        <p>That scheduler ceiling is separate from the shared no-progress detector: foreground, background, and ACP runs stop earlier when the same tool executes repeatedly with identical arguments and identical results. The diagnostic names the call; changing output counts as progress.</p>
+        <p>Self-paced loops check the final answer for a trailing <code>packetcode-loop-decision</code> block or <code>LOOP_DONE</code> alone on the last line. They stop after 25 iterations. Slash commands require an interval. Interval loops run immediately and then on the interval (minimum one second). Ticks skip while foreground work is active or the prompt queue is paused. Stopping a loop removes its queued iterations; Ctrl+C stops self-paced continuation.</p>
+        <p>Within a single prompt, PacketCode continues past 25 tool rounds automatically. Approvals, cancellation and token budgets still apply. By default, six identical rounds in the last ten stop a stalled task. A separate safeguard stops cycles when 25 consecutive rounds each repeat a combination of tools, executed arguments and results from the preceding 25 rounds. The agent also stops after 25 consecutive rounds without a successful call.</p>
         <div class="callout limit">
           <span class="callout-title">Current orchestration limits</span>
           <p>Explicit multi-stage pipelines beyond ordered phases/steps are not shipped. Workflow verification and bounded retries are process-local orchestration; loops are also process-local schedulers, not durable daemons.</p>

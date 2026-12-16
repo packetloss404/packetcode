@@ -63,6 +63,11 @@ func (f *fakeProvider) ChatCompletion(ctx context.Context, req provider.ChatRequ
 	ch := make(chan provider.StreamEvent, 4)
 	go func() {
 		defer close(ch)
+		if strings.Contains(prompt, "NO_RECEIPT") {
+			ch <- provider.StreamEvent{Type: provider.EventTextDelta, TextDelta: "finished without usage"}
+			ch <- provider.StreamEvent{Type: provider.EventDone}
+			return
+		}
 		if f.holdOpen || strings.Contains(prompt, "HOLD") {
 			select {
 			case ch <- provider.StreamEvent{Type: provider.EventTextDelta, TextDelta: "(running)"}:
@@ -862,6 +867,7 @@ func emitToolCall(ch chan provider.StreamEvent, name, args string) {
 	ch <- provider.StreamEvent{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{Index: 0, ID: "c1", Name: name}}
 	ch <- provider.StreamEvent{Type: provider.EventToolCallDelta, ToolCall: &provider.ToolCallDelta{Index: 0, ArgumentsDelta: args}}
 	ch <- provider.StreamEvent{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{Index: 0}}
+	ch <- provider.StreamEvent{Type: provider.EventDone, Usage: &provider.Usage{InputTokens: 5, OutputTokens: 2}}
 }
 
 func countToolMessages(req provider.ChatRequest) int {
@@ -966,4 +972,24 @@ func workflowToolRegistry(root string) *tools.Registry {
 	reg.Register(tools.NewReadFileTool(root))
 	reg.Register(tools.NewWriteFileTool(root, nil))
 	return reg
+}
+
+func TestWorkflowBudgetRequiresConfirmedUsage(t *testing.T) {
+	for _, verify := range []bool{false, true} {
+		prov := &fakeProvider{}
+		e := NewEngine(newTestManager(t, prov))
+		e.SetTokenBudget(1000)
+		step := Step{Name: "first", Mode: StepSingle, Agent: AgentSpec{Prompt: "NO_RECEIPT"}}
+		expected := 1
+		if verify {
+			step = verifiedStep("NO_RECEIPT", 1)
+			expected = 2
+		}
+		wf := Workflow{Name: "budgeted", Phases: []Phase{{Name: "p", Steps: []Step{step, {Name: "second", Mode: StepSingle, Agent: AgentSpec{Prompt: "must not run"}}}}}}
+		run, err := e.Start(t.Context(), wf)
+		require.NoError(t, err)
+		snap := waitRun(t, e, run.ID, RunFailed, 5*time.Second)
+		require.Contains(t, snap.Err, "unconfirmed")
+		require.EqualValues(t, expected, atomic.LoadInt32(&prov.spawns))
+	}
 }

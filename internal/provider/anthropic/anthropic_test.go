@@ -75,7 +75,7 @@ func TestProvider_ListModels_MetadataAndDefaultFirst(t *testing.T) {
 }
 
 func TestToWireRequest_RoleAndToolMapping(t *testing.T) {
-	wr, err := toWireRequest(provider.ChatRequest{
+	wr, err := New("").toWireRequest(provider.ChatRequest{
 		Model: DefaultModel,
 		Messages: []provider.Message{
 			{Role: provider.RoleSystem, Content: "you are helpful"},
@@ -97,7 +97,7 @@ func TestToWireRequest_RoleAndToolMapping(t *testing.T) {
 	require.NotNil(t, wr.System[0].CacheControl)
 	assert.Equal(t, "ephemeral", wr.System[0].CacheControl.Type)
 	assert.True(t, wr.Stream)
-	assert.Equal(t, defaultMaxTokens, wr.MaxTokens)
+	assert.Equal(t, 128_000, wr.MaxTokens)
 	require.NotNil(t, wr.CacheControl)
 	assert.Equal(t, "ephemeral", wr.CacheControl.Type)
 	require.Len(t, wr.Messages, 3)
@@ -116,8 +116,8 @@ func TestToWireRequest_RoleAndToolMapping(t *testing.T) {
 
 func TestToProviderUsageIncludesCachedInputInTotal(t *testing.T) {
 	got := toProviderUsage(&anthropicUsage{
-		InputTokens:              25,
-		OutputTokens:             4,
+		InputTokens:              new(25),
+		OutputTokens:             new(4),
 		CacheCreationInputTokens: 100,
 		CacheReadInputTokens:     900,
 	})
@@ -367,15 +367,61 @@ func TestProvider_ChatCompletion_MaxTokensStopIsAnError(t *testing.T) {
 		}
 	}
 	require.Error(t, gotErr)
-	assert.Contains(t, gotErr.Error(), "max_tokens")
+	assert.Contains(t, gotErr.Error(), "max_tokens (128000)")
 	assert.Contains(t, gotErr.Error(), "tool call")
 	assert.False(t, done, "a truncated reply must not also be reported as done")
 }
 
 // end_turn is the normal case and must stay silent.
 func TestStopReasonError_EndTurnIsNotAnError(t *testing.T) {
-	assert.NoError(t, stopReasonError("end_turn", false))
-	assert.NoError(t, stopReasonError("tool_use", true))
-	assert.NoError(t, stopReasonError("", false))
-	assert.Error(t, stopReasonError("refusal", false))
+	assert.NoError(t, stopReasonError("end_turn", false, defaultMaxTokens))
+	assert.NoError(t, stopReasonError("tool_use", true, defaultMaxTokens))
+	assert.NoError(t, stopReasonError("", false, defaultMaxTokens))
+	assert.Error(t, stopReasonError("refusal", false, defaultMaxTokens))
+	assert.ErrorContains(t, stopReasonError("model_context_window_exceeded", false, defaultMaxTokens), "context window")
+}
+
+func TestOutputReservation(t *testing.T) {
+	for _, tc := range []struct {
+		model                     string
+		configured, request, want int
+	}{
+		{DefaultModel, 0, 0, 128000},
+		{"claude-haiku-4-5", 0, 0, 64000},
+		{"claude-unknown", 0, 0, 8192},
+		{DefaultModel, 21000, 0, 21000},
+		{DefaultModel, 21000, 12500, 12500},
+		{DefaultModel, 21000, 41000, 21000},
+		{"claude-haiku-4-5", 200000, 200000, 64000},
+	} {
+		p := NewWithMaxTokens("", tc.configured)
+		wr, err := p.toWireRequest(provider.ChatRequest{Model: tc.model, MaxTokens: tc.request})
+		require.NoError(t, err)
+		require.Equal(t, tc.want, wr.MaxTokens)
+	}
+	_, err := New("").toWireRequest(provider.ChatRequest{Model: DefaultModel, MaxTokens: -1})
+	require.ErrorContains(t, err, "negative")
+}
+
+func TestOutputReservationRespectsDiscoveryAndContext(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[{"id":"claude-opus-4-8","max_input_tokens":2000,"max_tokens":1500}]}`)
+	}))
+	defer server.Close()
+	p := NewWithBaseURL(server.URL, "")
+	_, err := p.ListModels(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 2000, p.ContextWindow(DefaultModel))
+	req := provider.ChatRequest{Model: DefaultModel}
+	wire, err := p.toWireRequest(req)
+	require.NoError(t, err)
+	require.Equal(t, 1500, wire.MaxTokens)
+	req.Messages = []provider.Message{{Role: provider.RoleUser, Content: strings.Repeat("a", 3000)}}
+	wire, err = p.toWireRequest(req)
+	require.NoError(t, err)
+	require.Positive(t, wire.MaxTokens)
+	require.Less(t, wire.MaxTokens, 1000)
+	req.Messages[0].Content = strings.Repeat("b", 6000)
+	_, err = p.toWireRequest(req)
+	require.ErrorContains(t, err, "no room")
 }

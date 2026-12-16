@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -32,6 +33,18 @@ type Provider struct {
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
+	maxTokens  int
+	mu         sync.RWMutex
+	discovered map[string]modelLimits
+}
+
+type modelLimits struct{ input, output int }
+
+// NewWithMaxTokens applies an optional per-generation ceiling.
+func NewWithMaxTokens(apiKey string, ceiling int) *Provider {
+	p := New(apiKey)
+	p.maxTokens = max(0, ceiling)
+	return p
 }
 
 func New(apiKey string) *Provider {
@@ -108,11 +121,13 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 
 	out := make([]provider.Model, 0, len(parsed.Data))
+	discovered := make(map[string]modelLimits, len(parsed.Data))
 	for _, m := range parsed.Data {
+		discovered[m.ID] = modelLimits{input: m.MaxInputTokens, output: m.MaxTokens}
 		in, outRate := p.Pricing(m.ID)
 		ctxWindow := m.MaxInputTokens
-		if ctxWindow == 0 {
-			ctxWindow = p.ContextWindow(m.ID)
+		if ctxWindow <= 0 {
+			ctxWindow = catalogWindow(m.ID)
 		}
 		supportsTools := m.Capabilities.Tools
 		if !supportsTools {
@@ -131,6 +146,9 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 			OutputPer1M:   outRate,
 		})
 	}
+	p.mu.Lock()
+	p.discovered = discovered
+	p.mu.Unlock()
 	return prioritizeDefaultModel(out), nil
 }
 
@@ -139,7 +157,7 @@ func (p *Provider) SupportsInputTokenCount(modelID string) bool {
 }
 
 func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
-	wire, err := toWireRequest(req)
+	wire, err := wireInput(req)
 	if err != nil {
 		return 0, provider.ErrTokenCountUnavailable
 	}
@@ -155,7 +173,7 @@ func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatReques
 }
 
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
-	wire, err := toWireRequest(req)
+	wire, err := p.toWireRequest(req)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +212,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 	}
 
 	ch := make(chan provider.StreamEvent, 8)
-	go parseSSE(ctx, sctx, guard, resp.Body, ch, provider.RequestCredentials(resp.Request)...)
+	go parseSSE(ctx, sctx, guard, resp.Body, ch, wire.MaxTokens, provider.RequestCredentials(resp.Request)...)
 	return ch, nil
 }
 
@@ -217,6 +235,26 @@ func (p *Provider) Pricing(modelID string) (float64, float64) {
 }
 
 func (p *Provider) ContextWindow(modelID string) int {
+	return p.limits(modelID).input
+}
+
+func (p *Provider) limits(modelID string) modelLimits {
+	p.mu.RLock()
+	limits := p.discovered[modelID]
+	p.mu.RUnlock()
+	if limits.input <= 0 {
+		limits.input = catalogWindow(modelID)
+	}
+	if limits.output <= 0 {
+		limits.output = pricingTable[modelID].MaxOutput
+	}
+	if limits.output <= 0 {
+		limits.output = defaultMaxTokens
+	}
+	return limits
+}
+
+func catalogWindow(modelID string) int {
 	if entry, ok := pricingTable[modelID]; ok {
 		return entry.ContextWindow
 	}
@@ -297,10 +335,40 @@ type wireTool struct {
 	CacheControl *wireCacheControl `json:"cache_control,omitempty"`
 }
 
-func toWireRequest(req provider.ChatRequest) (wireRequest, error) {
+func (p *Provider) toWireRequest(req provider.ChatRequest) (wireRequest, error) {
+	wr, err := wireInput(req)
+	if err != nil {
+		return wr, err
+	}
+	if req.MaxTokens < 0 {
+		return wr, fmt.Errorf("max_tokens cannot be negative")
+	}
+	limits := p.limits(req.Model)
+	wr.MaxTokens = limits.output
+	for _, ceiling := range []int{p.maxTokens, req.MaxTokens} {
+		if ceiling > 0 {
+			wr.MaxTokens = min(wr.MaxTokens, ceiling)
+		}
+	}
+	if limits.input > 0 {
+		// Estimate the actual serialized blocks, including tool schemas,
+		// using PacketCode's local three-byte heuristic. Never bill this.
+		input, err := json.Marshal(wr)
+		if err != nil {
+			return wr, err
+		}
+		remaining := limits.input - (len(input)+2)/3
+		if remaining <= 0 {
+			return wr, fmt.Errorf("estimated input leaves no room for output in the %d token context window", limits.input)
+		}
+		wr.MaxTokens = min(wr.MaxTokens, remaining)
+	}
+	return wr, nil
+}
+
+func wireInput(req provider.ChatRequest) (wireRequest, error) {
 	wr := wireRequest{
 		Model:        req.Model,
-		MaxTokens:    defaultMaxTokens,
 		Stream:       true,
 		CacheControl: &wireCacheControl{Type: "ephemeral"},
 	}
@@ -435,10 +503,10 @@ type streamEvent struct {
 }
 
 type anthropicUsage struct {
-	InputTokens              int `json:"input_tokens"`
-	OutputTokens             int `json:"output_tokens"`
-	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+	InputTokens              *int `json:"input_tokens"`
+	OutputTokens             *int `json:"output_tokens"`
+	CacheCreationInputTokens int  `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int  `json:"cache_read_input_tokens"`
 }
 
 // stopReasonError turns a terminal stop reason that means "this reply is not
@@ -446,13 +514,15 @@ type anthropicUsage struct {
 // ollama, and responses adapters. toolOpen reports whether a tool_use block
 // was still being streamed, which is the case where a cut-off is most
 // damaging: the partial JSON would otherwise be handed to the tool.
-func stopReasonError(reason string, toolOpen bool) error {
+func stopReasonError(reason string, toolOpen bool, maxTokens int) error {
 	switch reason {
 	case "max_tokens":
 		if toolOpen {
-			return fmt.Errorf("response truncated at max_tokens (%d) while streaming a tool call; the call was not executed", defaultMaxTokens)
+			return fmt.Errorf("response truncated at max_tokens (%d) while streaming a tool call; the call was not executed", maxTokens)
 		}
-		return fmt.Errorf("response truncated at max_tokens (%d)", defaultMaxTokens)
+		return fmt.Errorf("response truncated at max_tokens (%d)", maxTokens)
+	case "model_context_window_exceeded":
+		return fmt.Errorf("anthropic response truncated at the model context window")
 	case "refusal":
 		return fmt.Errorf("anthropic declined to continue this response (stop_reason refusal)")
 	}
@@ -464,7 +534,7 @@ type activeToolBlock struct {
 	name string
 }
 
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, credentials ...string) {
+func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, maxTokens int, credentials ...string) {
 	// Every event goes through the sink, which observes cancellation. Bare
 	// sends could block forever on a full buffer if the consumer ever stopped
 	// draining, stranding this goroutine with the response body and the stall
@@ -578,8 +648,12 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 				delete(tools, ev.Index)
 			}
 		case "message_stop":
-			if err := stopReasonError(stopReason, len(tools) > 0); err != nil {
+			if err := stopReasonError(stopReason, len(tools) > 0, maxTokens); err != nil {
 				sink.Send(provider.StreamEvent{Type: provider.EventError, Error: err, Usage: toProviderUsage(rawUsage)})
+				return false
+			}
+			if len(tools) > 0 {
+				sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("anthropic stream ended with an incomplete tool call"), Usage: toProviderUsage(rawUsage)})
 				return false
 			}
 			if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: toProviderUsage(rawUsage)}) {
@@ -642,8 +716,10 @@ func mergeAnthropicUsage(dst, src *anthropicUsage) *anthropicUsage {
 	if dst == nil {
 		dst = &anthropicUsage{}
 	}
-	dst.OutputTokens = src.OutputTokens
-	if src.InputTokens != 0 {
+	if src.OutputTokens != nil {
+		dst.OutputTokens = src.OutputTokens
+	}
+	if src.InputTokens != nil {
 		dst.InputTokens = src.InputTokens
 	}
 	if src.CacheCreationInputTokens != 0 {
@@ -656,12 +732,12 @@ func mergeAnthropicUsage(dst, src *anthropicUsage) *anthropicUsage {
 }
 
 func toProviderUsage(u *anthropicUsage) *provider.Usage {
-	if u == nil {
+	if u == nil || u.InputTokens == nil || u.OutputTokens == nil || *u.InputTokens < 0 || *u.OutputTokens < 0 || u.CacheCreationInputTokens < 0 || u.CacheReadInputTokens < 0 {
 		return nil
 	}
 	return &provider.Usage{
-		InputTokens:              u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
-		OutputTokens:             u.OutputTokens,
+		InputTokens:              *u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
+		OutputTokens:             *u.OutputTokens,
 		CacheCreationInputTokens: u.CacheCreationInputTokens,
 		CacheReadInputTokens:     u.CacheReadInputTokens,
 	}

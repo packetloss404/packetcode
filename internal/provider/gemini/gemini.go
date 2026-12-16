@@ -361,9 +361,9 @@ type streamChunk struct {
 		Index        int         `json:"index"`
 	} `json:"candidates"`
 	UsageMetadata *struct {
-		PromptTokenCount     int `json:"promptTokenCount"`
-		CandidatesTokenCount int `json:"candidatesTokenCount"`
-		TotalTokenCount      int `json:"totalTokenCount"`
+		PromptTokenCount     *int `json:"promptTokenCount"`
+		CandidatesTokenCount *int `json:"candidatesTokenCount"`
+		TotalTokenCount      int  `json:"totalTokenCount"`
 		// CachedContentTokenCount is the part of promptTokenCount served from
 		// cached content. Gemini already counts it in promptTokenCount, so it
 		// is reported as a subset and never added to the input total.
@@ -486,6 +486,7 @@ func parseGeminiSSE(ctx, sctx context.Context, guard *provider.StallGuard, body 
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 
 	var lastUsage *provider.Usage
+	var completed bool
 	toolCallIdx := 0
 
 	for scanner.Scan() {
@@ -513,21 +514,30 @@ func parseGeminiSSE(ctx, sctx context.Context, guard *provider.StallGuard, body 
 			return
 		}
 
+		if u := chunk.UsageMetadata; u != nil {
+			lastUsage = nil
+			if u.PromptTokenCount != nil && u.CandidatesTokenCount != nil && *u.PromptTokenCount >= u.CachedContentTokenCount && u.CachedContentTokenCount >= 0 && *u.CandidatesTokenCount >= 0 {
+				lastUsage = &provider.Usage{InputTokens: *u.PromptTokenCount, OutputTokens: *u.CandidatesTokenCount, CacheReadInputTokens: u.CachedContentTokenCount}
+			}
+		}
 		if chunk.PromptFeedback != nil && chunk.PromptFeedback.BlockReason != "" {
-			if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("gemini blocked the prompt: %s", chunk.PromptFeedback.BlockReason)}) {
+			if !sink.Send(provider.StreamEvent{Type: provider.EventError, Usage: lastUsage, Error: fmt.Errorf("gemini blocked the prompt: %s", chunk.PromptFeedback.BlockReason)}) {
 				return
 			}
 			return
 		}
 		for _, cand := range chunk.Candidates {
+			if cand.FinishReason == "STOP" {
+				completed = true
+			}
 			if isBlockedFinish(cand.FinishReason) {
-				if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("gemini stopped with finishReason %s", cand.FinishReason)}) {
+				if !sink.Send(provider.StreamEvent{Type: provider.EventError, Usage: lastUsage, Error: fmt.Errorf("gemini stopped with finishReason %s", cand.FinishReason)}) {
 					return
 				}
 				return
 			}
 			if isMalformedFunctionCallFinish(cand.FinishReason) {
-				if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("gemini returned %s", cand.FinishReason)}) {
+				if !sink.Send(provider.StreamEvent{Type: provider.EventError, Usage: lastUsage, Error: fmt.Errorf("gemini returned %s", cand.FinishReason)}) {
 					return
 				}
 				return
@@ -589,13 +599,6 @@ func parseGeminiSSE(ctx, sctx context.Context, guard *provider.StallGuard, body 
 			}
 		}
 
-		if chunk.UsageMetadata != nil {
-			lastUsage = &provider.Usage{
-				InputTokens:          chunk.UsageMetadata.PromptTokenCount,
-				OutputTokens:         chunk.UsageMetadata.CandidatesTokenCount,
-				CacheReadInputTokens: chunk.UsageMetadata.CachedContentTokenCount,
-			}
-		}
 	}
 	if err := scanner.Err(); err != nil {
 		if ctx.Err() == nil && sctx.Err() != nil {
@@ -607,6 +610,10 @@ func parseGeminiSSE(ctx, sctx context.Context, guard *provider.StallGuard, body 
 		if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: err}) {
 			return
 		}
+		return
+	}
+	if !completed {
+		sink.Fail(fmt.Errorf("gemini stream ended before completion (missing STOP)"))
 		return
 	}
 	if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: lastUsage}) {

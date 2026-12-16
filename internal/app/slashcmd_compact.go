@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
-	"github.com/packetcode/packetcode/internal/provider/subq"
 	"github.com/packetcode/packetcode/internal/session"
 )
 
@@ -55,7 +53,7 @@ func (a *App) handleCompactCommand(args []string) (tea.Model, tea.Cmd) {
 	beforeTok := a.contextMgr.EstimateTokens(before)
 	a.conversation.AppendSystem(fmt.Sprintf("compacting context... (~%d tokens)", beforeTok))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	a.streaming = true
 	a.cancelTurn = cancel
 	a.setOperation("compacting")
@@ -77,7 +75,7 @@ func runCompact(
 	before = append([]provider.Message(nil), before...)
 	return func() tea.Msg {
 		after, usage, err := contextMgr.CompactSession(ctx, prov, modelID, sessionID, before, keep)
-		_, native := prov.(*subq.Provider)
+
 		return compactDoneMsg{
 			sessionID:   sessionID,
 			beforeTok:   beforeTok,
@@ -86,7 +84,7 @@ func runCompact(
 			usage:       usage,
 			prov:        prov,
 			modelID:     modelID,
-			unconfirmed: native && usage == nil && (errors.Is(err, agent.ErrUnconfirmedUsage) || err == nil && contextMgr.CanCompact(before, keep)),
+			unconfirmed: usage == nil && (errors.Is(err, agent.ErrUnconfirmedUsage) || err == nil && contextMgr.CanCompact(before, keep)),
 			err:         err,
 		}
 	}
@@ -114,11 +112,15 @@ func (a *App) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		msg.err = errors.Join(msg.err, err)
 	}
 	if msg.err != nil {
-		a.skipAutoCompactOnce = false
-		if isCancellation(msg.err) {
+		if errors.Is(msg.err, context.DeadlineExceeded) {
+			a.conversation.AppendSystem("compact: provider deadline exceeded")
+		} else if errors.Is(msg.err, context.Canceled) {
 			a.conversation.AppendSystem("compact cancelled")
 		} else {
 			a.conversation.AppendSystem("compact: " + msg.err.Error())
+		}
+		if len(a.queuedInputs) > 0 && a.queuedInputs[0].CompactSessionID == msg.sessionID && msg.sessionID != "" {
+			a.conversation.AppendSystem("/queue resume sends this prompt without repeating the summary. Use /compact --keep 4 first to shrink the history, or /queue drop 1 to discard the prompt.")
 		}
 		a.pauseQueuedInputs()
 		return a, nil
@@ -126,13 +128,11 @@ func (a *App) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 
 	if cur := a.deps.Sessions.Current(); cur == nil || cur.ID != msg.sessionID {
 		a.conversation.AppendSystem("compact: session changed before save; discarded result")
-		a.skipAutoCompactOnce = false
 		a.pauseQueuedInputs()
 		return a, nil
 	}
 	if saveErr := a.deps.Sessions.ReplaceMessagesAfterCompaction(msg.after); saveErr != nil {
 		a.conversation.AppendSystem("compact: save failed: " + saveErr.Error())
-		a.skipAutoCompactOnce = false
 		a.pauseQueuedInputs()
 		return a, nil
 	}

@@ -395,6 +395,8 @@ Prompts submitted during an active turn or compaction queue in order. A failed
 turn or compaction pauses pending prompts, and new prompts join that paused
 queue. Use `/queue` to review, `/queue drop <n>` to remove an entry,
 `/queue resume` while idle to continue, or `/queue clear` to start fresh.
+After an automatic summary fails, resuming sends the affected prompt once
+without repeating that summary. Run `/compact --keep 4` first if space is tight.
 
 Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Typing `/` opens slash-command completion.
 
@@ -468,16 +470,18 @@ the same agent and token budgets. See [Workflows](docs/workflows.md).
 /loop stop all
 ```
 
-Self-paced loops stop on a versioned `packetcode-loop-decision` block or the
-legacy `LOOP_DONE` sentinel, and always stop after 25 iterations. Interval
-loops run immediately, then on the requested interval; later ticks skip while
+Self-paced loops repeat a prompt up to 25 times. Only the final answer's
+trailing `packetcode-loop-decision` block or a final line containing just
+`LOOP_DONE` can signal completion. Slash commands require an interval, as in
+`/loop 5m /cost`. Interval loops run immediately. Later ticks skip while
 foreground work is active or the queue is paused. `/loop stop` removes queued
 iterations too. Ctrl+C stops self-paced continuation, including when a success
 response was already buffered.
 
-Separately, every agent run has a bounded no-progress detector for repeated
-tool calls with identical executed arguments and identical results. It stops
-that run with the repeated call named; changing output still counts as progress.
+Within one prompt, the agent can keep using tools past 25 rounds without
+another message from you. Repeated calls with unchanged arguments and results
+can still stop a stalled task, as can 25 consecutive rounds where every
+call fails. Press Ctrl+C to cancel the current run.
 
 See [Background agents](docs/feature-background-agents.md) and [Agent View](docs/feature-agent-view.md).
 
@@ -567,7 +571,7 @@ version, and what happens when a build meets a file it was not built for.
 
 ## Context and Token Use
 
-The statusline context gauge shows current request occupancy, not cumulative billed tokens. Cumulative usage still drives cost. `/cost`, background-job usage, and statusline JSON report cache creation/read tokens separately where providers supply them; those figures are subsets of input, not extra tokens. Automatic compaction includes system prompts and tool-schema estimates, preserves complete recent tool exchanges, and records compaction usage.
+The statusline context gauge shows current request occupancy, not cumulative billed tokens. Cumulative usage still drives cost. `/cost`, background-job usage, and statusline JSON report cache creation/read tokens separately where providers supply them; those figures are subsets of input, not extra tokens. PacketCode checks context before interactive prompts and between tool rounds. Automatic compaction preserves complete recent tool exchanges and records summary usage. A job or workflow with a token budget stops if the provider omits a usage report.
 
 New cost-tally updates attribute token increases to the provider/model that
 used them, so a model switch does not reprice earlier tokens at the new model's
@@ -579,7 +583,7 @@ To reduce repeated context:
 
 - Older oversized tool results are compacted only in the model-facing copy; the complete result remains in the session and UI.
 - Code-intelligence defaults are bounded.
-- Anthropic requests mark stable system/tool prefixes for ephemeral prompt caching.
+- Anthropic requests mark stable system/tool prefixes for ephemeral prompt caching. [Output limits](docs/providers.md#anthropic-output-limits) follow the model and available context. Set `max_tokens` under `[providers.anthropic]` to lower the ceiling.
 - Background jobs and workflows can use token budgets.
 
 ## Skills

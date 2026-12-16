@@ -41,9 +41,10 @@ type turnOptions struct {
 	// stream is queued, and claiming it at creation would hand the running turn
 	// to the loop. Without a claim, agentDoneMsg has nothing to re-run and the
 	// loop never advances.
-	loopID       string
-	sourceLoopID string
-	skillGrant   *skills.Skill
+	loopID          string
+	sourceLoopID    string
+	skillGrant      *skills.Skill
+	skipAutoCompact bool
 }
 
 func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
@@ -81,12 +82,12 @@ func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 	if opt.emitUser {
 		a.input.Reset()
 	}
-	if !a.skipAutoCompactOnce {
+	if !opt.skipAutoCompact {
 		if cmd := a.startPreflight(opt, turnText, attached); cmd != nil {
 			return a, cmd
 		}
 	}
-	return a.continueTurn(opt, turnText, attached, !a.skipAutoCompactOnce && a.shouldAutoCompact(turnText))
+	return a.continueTurn(opt, turnText, attached, !opt.skipAutoCompact && a.shouldAutoCompact(turnText))
 }
 
 func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, compact bool) (tea.Model, tea.Cmd) {
@@ -97,11 +98,9 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 		// already-resolved skill body for @-mentions.
 		// A later prompt may have arrived during the asynchronous count.
 		a.enqueueTurn(opt, true)
-		a.skipAutoCompactOnce = true
 		a.conversation.AppendSystem("automatic context compaction triggered")
 		return a.handleCompactCommand(nil)
 	}
-	a.skipAutoCompactOnce = false
 	if opt.emitUser {
 		a.conversation.AppendUser(opt.display)
 	}
@@ -220,6 +219,9 @@ func (a *App) enqueueTurn(opt turnOptions, front bool) {
 		At:           time.Now(),
 	}
 	if front {
+		if cur := a.deps.Sessions.Current(); cur != nil {
+			q.CompactSessionID = cur.ID
+		}
 		a.queuedInputs = append([]queuedInput{q}, a.queuedInputs...)
 	} else {
 		a.queuedInputs = append(a.queuedInputs, q)
@@ -261,15 +263,17 @@ func (a *App) startNextQueuedInput() (tea.Model, tea.Cmd) {
 	// so a /deploy that happened to cross the compaction threshold pasted its
 	// whole body into the pane, which is the exact thing Display exists to
 	// prevent.
+	cur := a.deps.Sessions.Current()
 	return a.startTurnWith(turnOptions{
-		display:      next.Label(),
-		text:         next.Text,
-		emitUser:     false,
-		authored:     next.Authored,
-		attached:     next.Attached,
-		loopID:       next.LoopID,
-		sourceLoopID: next.SourceLoopID,
-		skillGrant:   next.SkillGrant,
+		skipAutoCompact: cur != nil && next.CompactSessionID == cur.ID,
+		display:         next.Label(),
+		text:            next.Text,
+		emitUser:        false,
+		authored:        next.Authored,
+		attached:        next.Attached,
+		loopID:          next.LoopID,
+		sourceLoopID:    next.SourceLoopID,
+		skillGrant:      next.SkillGrant,
 	})
 }
 
@@ -318,6 +322,8 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		a.conversation.AppendAgentReasoning(modelID, providerSlug, ev.Text)
 
 	case agent.EventToolCallProposed:
+		// A tool preamble is never the final answer of a self-paced loop.
+		a.lastAgentText = ""
 		// A proposed tool is visible progress and replaces generic thinking.
 		a.spinner.Stop()
 		// Carry the provider call id so streamed output chunks
