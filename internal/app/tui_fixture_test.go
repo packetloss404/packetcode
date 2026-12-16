@@ -12,10 +12,10 @@ import (
 func TestTUIFixtureStatesRenderProductionComponents(t *testing.T) {
 	wants := map[string]string{
 		"user-assistant":  "context accounting",
-		"thinking":        "Thinking",
+		"thinking":        "Working",
 		"streaming":       "failure occurs",
 		"tool-running":    "Bash(go test",
-		"tool-result":     "Read 115 lines",
+		"tool-result":     "2 reads · 1 search",
 		"approval":        "Allow exact command this session",
 		"error":           "timed out",
 		"cancelled":       "turn cancelled",

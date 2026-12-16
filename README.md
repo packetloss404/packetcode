@@ -376,6 +376,15 @@ and exact boundaries.
 
 ## Terminal Workflow
 
+The default view groups routine reads and searches, shortens long successful
+command output and hides provider reasoning. Approvals, diffs, errors and
+the final answer stay visible. Multi-step edits and commands end with a
+short count of files edited, commands run and failures.
+
+Use `/transcript` to inspect saved output or `/verbose on` to see reasoning
+and detailed tool output as it arrives. `/verbose off` restores the concise
+view. These display settings leave `/effort` unchanged.
+
 Type a prompt and press `Enter`; use `Ctrl+J` or `\` then `Enter` for a portable newline. `Alt+Enter` also works when the terminal reports Alt distinctly. `Shift+Enter` works only where the terminal maps it to `Ctrl+J`; true shifted-key reporting is reserved for the Bubble Tea v2 migration. Finalized turns are committed to native terminal scrollback while the active response remains in a small live region.
 
 | Key | Action |
@@ -491,6 +500,7 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | --- | --- |
 | `/provider [add [slug]\|slug]` | Open the provider picker, add/update a key, or switch. |
 | `/model [id]` | Open the model picker or switch models. |
+| `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
 | `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra]` | Show or set reasoning effort for models that expose it. |
 | `/spawn [--computer <name>] [--write] <prompt>` | Start a local or remote background agent. |
 | `/agents [id]` | Open Agent View or one transcript. |

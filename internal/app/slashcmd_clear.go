@@ -12,6 +12,7 @@ import (
 // can't drift.
 func (a *App) handleClearCommand(_ []string) (tea.Model, tea.Cmd) {
 	fresh := conversation.New()
+	fresh.SetVerbose(a.conversation.Verbose())
 	if a.deps.Version != "" {
 		fresh.SetVersion(a.deps.Version)
 	} else {

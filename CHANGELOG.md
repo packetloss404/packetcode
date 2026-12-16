@@ -5,6 +5,12 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Changed
+
+- The terminal groups routine exploration, previews long command output
+  and keeps provider reasoning out of the default view. Use `/verbose`
+  for more detail or `/transcript` to inspect saved tool output.
+
 ### Fixed
 
 - Long tasks continue past 25 tool rounds without another prompt. PacketCode

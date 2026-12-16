@@ -22,6 +22,38 @@ import (
 	"github.com/packetcode/packetcode/internal/tools"
 )
 
+func TestAgentViewKeepsReasoningOutOfActivity(t *testing.T) {
+	const detail = "synthetic reasoning"
+	p := &scriptedProvider{turns: [][]provider.StreamEvent{{
+		{Type: provider.EventReasoningDelta, TextDelta: detail},
+		{Type: provider.EventReasoningDelta, TextDelta: " continued"},
+		{Type: provider.EventTextDelta, TextDelta: "No findings."},
+		{Type: provider.EventDone, Usage: &provider.Usage{InputTokens: 2, OutputTokens: 3}},
+	}}}
+	updates := make(chan Snapshot, 16)
+	mgr, _ := newTestManager(t, p, func(c *Config) { c.OnUpdate = func(s Snapshot) { updates <- s } })
+	job, err := mgr.Spawn(SpawnRequest{Prompt: "review"})
+	require.Nil(t, err)
+	result, ok := mgr.WaitForJob(job.ID, testwait.Timeout(5*time.Second))
+	require.True(t, ok)
+	require.Equal(t, "No findings.", result.Summary)
+	// The first reasoning update follows queued and started. Callbacks can
+	// arrive in any order, so check that specific snapshot by sequence.
+	deadline := time.After(testwait.Timeout(2 * time.Second))
+	for {
+		select {
+		case snap := <-updates:
+			require.NotContains(t, snap.LastMessage, detail)
+			if snap.Seq == job.Seq+2 {
+				require.Equal(t, "working", snap.LastActivity)
+				return
+			}
+		case <-deadline:
+			t.Fatal("missing reasoning activity update")
+		}
+	}
+}
+
 // Test 1 — happy-path lifecycle: Queued → Running → Completed.
 func TestManager_SpawnAndComplete(t *testing.T) {
 	prov := &scriptedProvider{turns: scriptedHello()}

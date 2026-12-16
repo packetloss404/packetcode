@@ -267,7 +267,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 	filter := m.cfg.OutputFilter
 	var lastAssistantText strings.Builder
 	var inflightAssistant strings.Builder
-	var inflightReasoning strings.Builder
+	var reasoningActive bool
 	var artifacts []Artifact
 	var lastErr error
 	var sawDone, unconfirmed bool
@@ -275,14 +275,18 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 	for ev := range events {
 		switch ev.Type {
 		case agent.EventReasoningDelta:
-			inflightReasoning.WriteString(ev.Text)
-			m.updateActivity(j, "thinking", inflightReasoning.String(), false, false)
+			// Keep Agent View on the last meaningful update. A provider
+			// may stream thousands of reasoning tokens between actions.
+			if !reasoningActive {
+				reasoningActive = true
+				m.updateActivity(j, "working", "", false, false)
+			}
 		case agent.EventTextDelta:
-			inflightReasoning.Reset()
+			reasoningActive = false
 			inflightAssistant.WriteString(ev.Text)
 			m.updateActivity(j, "responding", inflightAssistant.String(), false, false)
 		case agent.EventToolCallProposed:
-			inflightReasoning.Reset()
+			reasoningActive = false
 			needsApproval := j.AllowWrite
 			activity := "tool proposed"
 			if needsApproval {

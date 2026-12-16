@@ -194,6 +194,30 @@ Completed turns move into your terminal's normal scrollback. The small live area
 
 The input grows to multiple rows as needed. Its default maximum height is 10 rows and is configurable with `max_input_rows`.
 
+### Coding output
+
+During a turn, `Working…` indicates that the model is active. PacketCode
+groups consecutive successful reads, searches, directory listings and symbol
+lookups into one line such as `2 reads · 1 search`. Running commands show
+the latest three lines. Long successful command results keep the beginning
+and end. Review findings, diffs, approvals, diagnostics, failures and the
+final answer remain visible.
+
+After a multi-step turn, the recap counts distinct paths edited by the file
+tools and commands run, including failed commands. Changes made inside a
+shell command are outside the file count. A successful command only
+indicates a successful exit.
+
+- `/verbose` toggles detail. `/verbose on` shows provider reasoning when
+  supplied and detailed tool results as they arrive.
+- `/verbose off` restores the default. The choice lasts until PacketCode exits,
+  including across `/clear` and `/resume`. It does not rewrite scrollback.
+- `/transcript` opens saved messages and tool output for inspection.
+
+This affects the display only. Model effort, context, billing and saved
+session data are unchanged. Agent View shows activity without streaming
+reasoning into the job list.
+
 ### Multiline prompts
 
 Use `\` followed by `Enter` for a newline in every input state. `Ctrl+J` is convenient while completion is closed; `Alt+Enter` also works when the terminal reports Alt distinctly. For example:
@@ -962,6 +986,7 @@ Before destructive or broad work, a safe rhythm is:
 | `/providers` | Alias that opens the provider picker. |
 | `/model [id]` | Open the picker or switch model. |
 | `/models` | Alias that opens the model picker. |
+| `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
 | `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra]` | Show or set supported reasoning effort. |
 | `/spawn [--computer name] [--provider slug] [--model id] [--write] <prompt>` | Start a local or Packet Computer background agent. |
 | `/agents [id]` | Open Agent View or an agent transcript. |

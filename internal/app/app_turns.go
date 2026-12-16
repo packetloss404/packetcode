@@ -123,7 +123,7 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	}
 	a.turnFailed = false
 	a.lastAgentText = ""
-	a.setOperation("thinking")
+	a.setOperation("working")
 
 	// The ctx is cancellable so Ctrl+C can tear down the in-flight
 	// provider HTTP request, kill any running tool, and unblock any
@@ -134,7 +134,7 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	a.cancelTurn = cancel
 	stream := a.agent.Run(ctx, turnText)
 
-	cmds := []tea.Cmd{a.spinner.Start("Thinking…"), readAgentEvent(stream)}
+	cmds := []tea.Cmd{a.spinner.Start("Working…"), readAgentEvent(stream)}
 	// Embedders and direct model tests may not wire tea.Program.Send. Keep a
 	// turn-scoped compatibility poll for them; the desktop/CLI path is entirely
 	// event-driven and does no idle approval redraws.
@@ -297,6 +297,50 @@ func (a *App) clearOperation() {
 	a.refreshTopBar()
 }
 
+// Count actual results, never proposed or denied actions. A command can be
+// anything, so report its outcome without inferring that tests passed.
+type turnActivity struct {
+	edited           map[string]bool
+	commands, failed int
+}
+
+func (t *turnActivity) record(name string, result tools.ToolResult) {
+	switch name {
+	case "write_file", "patch_file":
+		path, _ := result.Metadata["path"].(string)
+		if result.IsError || path == "" {
+			return
+		}
+		if t.edited == nil {
+			t.edited = make(map[string]bool)
+		}
+		t.edited[path] = true
+	case "execute_command":
+		t.commands++
+		if result.IsError {
+			t.failed++
+		}
+	}
+}
+
+func (t turnActivity) summary() string {
+	files := len(t.edited)
+	if files+t.commands < 2 {
+		return ""
+	}
+	var parts []string
+	if files > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s edited", files, plural(files, "file", "files")))
+	}
+	if t.commands > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", t.commands, plural(t.commands, "command", "commands")))
+	}
+	if t.failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", t.failed))
+	}
+	return strings.Join(parts, " · ")
+}
+
 func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 	prov, modelID := a.deps.Registry.Active()
 	providerSlug := ""
@@ -314,11 +358,15 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		a.conversation.AppendAgentText(modelID, providerSlug, ev.Text)
 
 	case agent.EventReasoningDelta:
-		// The reasoning summary is the model's live "thinking" — showing it
-		// replaces the generic spinner.
-		if a.spinner.Active() {
-			a.spinner.Stop()
+		if !a.conversation.Verbose() {
+			// Between tool batches the proposal stopped the spinner. Restart
+			// it once while waiting for a visible answer, never per token.
+			if a.streaming && a.cancelTurn != nil && !a.spinner.Active() && a.lastAgentText == "" {
+				return a, a.spinner.Start("Working…")
+			}
+			return a, nil
 		}
+		a.spinner.Stop()
 		a.conversation.AppendAgentReasoning(modelID, providerSlug, ev.Text)
 
 	case agent.EventToolCallProposed:
@@ -344,6 +392,7 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		// streamed preview for this call so it cannot render twice (the
 		// committed result is the single copy).
 		a.discardBufferedToolOutput()
+		a.activity.record(ev.ToolCall.Name, ev.ToolResult)
 		a.conversation.CompleteToolCall(ev.ToolCall.Name, ev.ToolResult)
 
 	case agent.EventToolCallRejected:

@@ -209,8 +209,8 @@ func (m *tuiFixtureModel) populate() {
 		m.conversation.FinaliseAgent()
 	case "thinking":
 		m.conversation.AppendUser("Review the implementation for correctness.")
-		m.topbar.SetOperation(true, "thinking", time.Now().Add(-4*time.Second), 0)
-		m.spinner.Start("Thinking…")
+		m.topbar.SetOperation(true, "working", time.Now().Add(-4*time.Second), 0)
+		m.spinner.Start("Working…")
 	case "streaming":
 		m.conversation.AppendUser("Explain the failing test.")
 		m.conversation.AppendAgentReasoning("gpt-5.6-sol", "codex", "Checking the state transition and its tests…")
@@ -220,9 +220,17 @@ func (m *tuiFixtureModel) populate() {
 		m.conversation.AppendToolCallWithID("execute_command", `{"command":"go test ./internal/app/..."}`, "fixture-call")
 		m.conversation.AppendToolOutput("fixture-call", "ok  github.com/packetcode/packetcode/internal/app\n")
 	case "tool-result":
-		m.conversation.AppendUser("Read the relevant configuration.")
+		m.conversation.AppendUser("Review the configuration and run the focused tests.")
+		m.conversation.AppendToolCall("search_codebase", `{"pattern":"auto_compact_threshold"}`)
+		m.conversation.CompleteToolCall("search_codebase", tools.ToolResult{Content: "internal/config/defaults.go"})
+		m.conversation.AppendToolCall("read_file", `{"path":"internal/config/defaults.go"}`)
+		m.conversation.CompleteToolCall("read_file", tools.ToolResult{Content: "configuration defaults"})
 		m.conversation.AppendToolCall("read_file", `{"path":"docs/configuration.md"}`)
 		m.conversation.CompleteToolCall("read_file", tools.ToolResult{Content: "Read 115 lines from docs/configuration.md"})
+		m.conversation.AppendToolCall("execute_command", `{"command":"go test ./internal/config"}`)
+		m.conversation.CompleteToolCall("execute_command", tools.ToolResult{Content: "ok  internal/config\n[exit 0]"})
+		m.conversation.AppendAgentText("gpt-5.6-sol", "codex", "The default matches the guide. The configuration tests passed.")
+		m.conversation.FinaliseAgent()
 	case "approval":
 		m.conversation.AppendUser("Run the release build.")
 		m.approval.Show(fixtureTool{name: "execute_command"}, provider.ToolCall{
@@ -238,7 +246,7 @@ func (m *tuiFixtureModel) populate() {
 	case "queued":
 		m.conversation.AppendUser("Review the implementation.")
 		m.conversation.AppendQueuedUser("Then run the focused tests.")
-		m.topbar.SetOperation(true, "thinking", time.Now().Add(-2*time.Second), 1)
+		m.topbar.SetOperation(true, "working", time.Now().Add(-2*time.Second), 1)
 	case "compacting":
 		m.conversation.AppendSystem("automatic context compaction triggered")
 		m.conversation.AppendSystem("compacting context... (~218000 tokens)")

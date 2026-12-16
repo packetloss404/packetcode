@@ -229,6 +229,7 @@ func (a *App) cleanupSessionBackups(sessionID string) error {
 
 func (a *App) showResumedSession(s *session.Session) {
 	conv := conversation.New()
+	conv.SetVerbose(a.conversation.Verbose())
 	if a.deps.Version != "" {
 		conv.SetVersion(a.deps.Version)
 	} else {
@@ -270,8 +271,7 @@ func (a *App) appendSessionTranscript(providerSlug, modelID string, messages []p
 					continue
 				}
 				consumedToolResults[idx] = true
-				a.conversation.AppendToolCall(call.Name, call.Arguments)
-				a.conversation.CompleteToolCall(call.Name, tools.ToolResult{Content: res.Content})
+				a.conversation.AppendRecordedTool(call.Name, call.Arguments, res.Content)
 			}
 		case provider.RoleTool:
 			if consumedToolResults[i] {

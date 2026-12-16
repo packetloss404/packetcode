@@ -310,6 +310,7 @@ type App struct {
 	activeSkillGrant   *skillGrant
 	skillTurnID        uint64
 	lastAgentText      string // accumulated assistant text for the current turn (loop sentinel check)
+	activity           turnActivity
 	statusSeq          int
 	statusLineInFlight int
 	statusLineLastRun  time.Time
@@ -638,6 +639,12 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.streaming = false
 		a.spinner.Stop()
 		a.conversation.FinaliseAgent()
+		if !a.turnFailed && !a.conversation.Verbose() {
+			if summary := a.activity.summary(); summary != "" {
+				a.conversation.AppendSystem(summary)
+			}
+		}
+		a.activity = turnActivity{}
 		a.clearOperation()
 		// Release the turn ctx now that the goroutine has drained. In
 		// the normal-exit path this is a no-op (ctx already done); in

@@ -89,9 +89,11 @@ const maxLiveOutput = 8192
 // Model is the conversation state: a pending in-flight message (if any)
 // and a queue of rendered emits awaiting DrainEmits.
 type Model struct {
-	width   int
-	height  int
-	version string
+	width    int
+	height   int
+	version  string
+	verbose  bool
+	explored exploration
 
 	pending        *Message
 	welcomePrinted bool
@@ -119,7 +121,7 @@ func (m *Model) SetVersion(v string) { m.version = v }
 // pending. Used by tests and by /clear to decide whether a splash is
 // needed.
 func (m *Model) IsEmpty() bool {
-	return m.pending == nil && len(m.seen) == 0
+	return m.pending == nil && len(m.seen) == 0 && m.explored == (exploration{})
 }
 
 // Resize records the terminal dimensions. Width is used by render
@@ -185,6 +187,9 @@ func (m *Model) AppendAgentText(model, providerSlug, chunk string) {
 // arrives before (and possibly interleaved with) the answer text; both live in
 // the same pending block, with reasoning rendered dim above the answer.
 func (m *Model) AppendAgentReasoning(model, providerSlug, chunk string) {
+	if !m.verbose {
+		return
+	}
 	if m.pending != nil && m.pending.Kind == KindAgent {
 		m.pending.Reasoning += chunk
 		return
@@ -201,6 +206,7 @@ func (m *Model) AppendAgentReasoning(model, providerSlug, chunk string) {
 // FinaliseAgent commits the pending agent message (if any) to
 // scrollback. Called after agent.EventDone.
 func (m *Model) FinaliseAgent() {
+	m.flushExploration()
 	if m.pending != nil && m.pending.Kind == KindAgent {
 		m.emit(renderMessage(*m.pending, m.contentWidth()))
 		m.pending = nil
@@ -268,14 +274,23 @@ func (m *Model) AppendToolOutput(callID, chunk string) bool {
 	return true
 }
 
-// CompleteToolCall fills in the tool result and commits the tool-call
-// block to scrollback. Matches by name against the pending tool call.
+// CompleteToolCall commits a tool result or updates the live group of
+// successful inspections. Matches by name against the pending tool call.
 // Silently no-ops if there's no matching pending call.
 func (m *Model) CompleteToolCall(toolName string, res tools.ToolResult) {
 	if m.pending == nil || m.pending.Kind != KindToolCall || m.pending.ToolName != toolName {
 		return
 	}
+	// Never hide failures, denials, diagnostics or hook messages.
+	concise := !m.verbose && !res.IsError && !strings.Contains(res.Content, "[PostToolUse hook ")
+	if concise && m.explored.add(*m.pending) {
+		m.pending = nil
+		return
+	}
 	m.pending.ToolResult = terminaltext.Clean(res.Content)
+	if concise && toolName == "execute_command" {
+		m.pending.ToolResult = outputPreview(m.pending.ToolResult, m.contentWidth()-6, false)
+	}
 	m.pending.IsError = res.IsError
 	// Drop the streamed preview: the committed ToolResult is the single
 	// authoritative copy. renderToolCall prefers ToolResult over
@@ -300,10 +315,19 @@ func (m *Model) AppendError(content string) {
 // PendingView renders the current pending message for the live region.
 // Returns "" when nothing is pending.
 func (m Model) PendingView() string {
+	summary := m.explored.view(m.contentWidth())
 	if m.pending == nil {
-		return ""
+		return summary
 	}
-	return renderMessage(*m.pending, m.contentWidth())
+	msg := *m.pending
+	if !m.verbose && msg.LiveOutput != "" {
+		msg.LiveOutput = outputPreview(msg.LiveOutput, m.contentWidth()-6, true)
+	}
+	live := renderMessage(msg, m.contentWidth())
+	if summary == "" {
+		return live
+	}
+	return summary + "\n" + live
 }
 
 // DrainEmits returns the FIFO queue of finalised rendered messages and
@@ -321,13 +345,13 @@ func (m *Model) DrainEmits() []string {
 // the full conversation; production uses DrainEmits + tea.Println for
 // committed content and PendingView for the live region.
 func (m Model) View() string {
-	if len(m.seen) == 0 && m.pending == nil {
+	if m.IsEmpty() {
 		return ""
 	}
 	parts := make([]string, 0, len(m.seen)+1)
 	parts = append(parts, m.seen...)
-	if m.pending != nil {
-		parts = append(parts, renderMessage(*m.pending, m.contentWidth()))
+	if live := m.PendingView(); live != "" {
+		parts = append(parts, live)
 	}
 	return strings.Join(parts, "\n")
 }
@@ -343,6 +367,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) { return m, nil }
 // appended so committed messages are separated by a gap (Claude Code style)
 // rather than stacked flush against each other.
 func (m *Model) emit(rendered string) {
+	m.flushExploration()
+	m.commit(rendered)
+}
+
+func (m *Model) commit(rendered string) {
 	if rendered == "" {
 		return
 	}
@@ -506,6 +535,8 @@ func toolDisplay(name, args string) string {
 		display, detail = "References", field("symbol", "name")
 	case "get_diagnostics":
 		display, detail = "Diagnostics", field("path")
+	case "todo_write":
+		display = "Plan"
 	case "spawn_agent":
 		display, detail = "Agent", field("prompt")
 	case "collect_agent_results":

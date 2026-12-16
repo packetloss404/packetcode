@@ -14,7 +14,6 @@ import (
 func TestFirstVisibleProgressStopsThinkingSpinner(t *testing.T) {
 	for _, ev := range []agent.AgentEvent{
 		{Type: agent.EventTextDelta, Text: "answer"},
-		{Type: agent.EventReasoningDelta, Text: "reasoning"},
 		{Type: agent.EventToolCallProposed},
 	} {
 		r := newTestApp(t)

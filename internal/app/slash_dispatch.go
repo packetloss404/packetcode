@@ -32,6 +32,8 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a.handleProviderCommand(args)
 	case "model", "models":
 		return a.handleModelCommand(args)
+	case "verbose":
+		return a.handleVerboseCommand(args)
 	case "effort":
 		return a.handleEffortCommand(args)
 	case "sessions":

@@ -53,6 +53,7 @@ func TestToolResultBody_PatchFileRendersDiff(t *testing.T) {
 
 func TestAppendToolCallDiscardsPendingAgentText(t *testing.T) {
 	m := New()
+	m.SetVerbose(true)
 	m.Resize(100, 40)
 
 	m.AppendAgentText("model", "openai", `<|python_tag|>{"path":"main.go"}`)
@@ -223,6 +224,7 @@ func TestTryRenderDiff_RowCapTruncates(t *testing.T) {
 
 func TestAppendAgentReasoning_RendersDimAboveAnswer(t *testing.T) {
 	m := New()
+	m.SetVerbose(true)
 	m.Resize(80, 24)
 	m.AppendAgentReasoning("gpt-5.6-sol", "codex", "Considering the options")
 	m.AppendAgentText("gpt-5.6-sol", "codex", "Final answer.")

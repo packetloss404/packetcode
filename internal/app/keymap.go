@@ -72,6 +72,7 @@ var (
 		{"/model [id]", "List models or switch active"},
 		{"/models", "Alias for /model — open the model picker"},
 		{"/effort [level]", "Show or set model reasoning effort"},
+		{"/verbose [on|off]", "Toggle provider reasoning and detailed tool output for this run"},
 		{"/resume", "Pick a previous session to resume"},
 		{"/resume <id>", "Resume a session by full ID or 8-char prefix"},
 		{"/sessions", "List sessions"},

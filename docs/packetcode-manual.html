@@ -517,6 +517,10 @@ packetcode sugar login</code></pre>
         </div>
         <p>The input grows to multiple rows. <code>max_input_rows</code> controls its displayed height, not maximum prompt length. Backslash-Enter works in every input state. <kbd>Ctrl</kbd>+<kbd>J</kbd> inserts a newline only when completion is closed; while the popup is open it moves the selected completion down. <kbd>Alt</kbd>+<kbd>Enter</kbd> works when the terminal reports Alt distinctly. Under Bubble Tea v1, Shift+Enter works only when the terminal maps it to Ctrl+J.</p>
 
+        <h3 id="coding-output">Coding output</h3>
+        <p>PacketCode groups routine exploration, previews long successful command output and hides provider reasoning by default. Diffs, approvals, diagnostics, errors and the final answer stay visible. A recap counts files edited by file tools, commands run and failures on multi-step turns.</p>
+        <p>Use <code>/transcript</code> to inspect saved output. Use <code>/verbose on</code> to see provider reasoning and detailed tool results as they arrive. <code>/verbose off</code> returns to the concise view. This setting lasts until exit and leaves <code>/effort</code> unchanged.</p>
+
         <h3 id="mentions-and-commands">File mentions and slash commands</h3>
         <p>Type <code>@</code> at a token boundary to search project files:</p>
         <pre><code>Compare @internal/app/app.go with @internal/jobs/manager.go and explain the handoff.</code></pre>
@@ -1141,6 +1145,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
             <tbody>
               <tr><td><code>/provider [add [slug]|slug]</code></td><td>Open picker, add/update a key, or switch.</td></tr>
               <tr><td><code>/model [id]</code></td><td>Open picker or switch model.</td></tr>
+              <tr><td><code>/verbose [on|off]</code></td><td>Toggle live reasoning and detailed tool results.</td></tr>
               <tr><td><code>/effort [default|low|medium|high|xhigh|max|ultra]</code></td><td>Show or set supported reasoning effort.</td></tr>
               <tr><td><code>/spawn [--computer name] [--provider slug] [--model id] [--write] &lt;prompt&gt;</code></td><td>Start a local or Packet Computer background agent.</td></tr>
               <tr><td><code>/agents [id]</code>, <code>/jobs [id]</code>, <code>/cancel &lt;id|all&gt;</code></td><td>Inspect or cancel background work.</td></tr>
