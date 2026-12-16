@@ -11,6 +11,10 @@ import (
 // user explicitly approved the original write, so reversing it doesn't
 // need a second confirmation.
 func (a *App) handleUndoCommand(_ []string) (tea.Model, tea.Cmd) {
+	if a.streaming {
+		a.conversation.AppendSystem("undo: finish the active turn first")
+		return a, nil
+	}
 	if a.backups == nil {
 		a.conversation.AppendSystem("undo: backups not available")
 		return a, nil

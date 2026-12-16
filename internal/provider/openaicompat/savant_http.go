@@ -30,6 +30,7 @@ func usageOptionRejected(root map[string]json.RawMessage) bool {
 func (c *Client) sendSavant(ctx context.Context, payload []byte, body chatRequestBody, extra map[string]any, build func([]byte) (*http.Request, error)) (*http.Response, error) {
 	cfg := provider.ConfiguredRetry()
 	limit := min(3, max(1, cfg.MaxAttempts))
+	cfg.MaxAttempts = limit
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -60,7 +61,7 @@ func (c *Client) sendSavant(ctx context.Context, payload []byte, body chatReques
 			_ = resp.Body.Close()
 			return nil, fmt.Errorf("HTTP %d: %w", code, ErrSavantUncertain)
 		}
-		if attempt >= limit || (code != 400 && code != 429 && code != 529) {
+		if (code == 400 && attempt >= limit) || (code != 400 && code != 429 && code != 529) {
 			return resp, nil
 		}
 
@@ -79,13 +80,9 @@ func (c *Client) sendSavant(ctx context.Context, payload []byte, body chatReques
 		if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") || strings.HasPrefix(strings.TrimSpace(lower), "data:") || strings.Contains(lower, "\ndata:") {
 			return nil, ErrSavantUncertain
 		}
-		for _, stop := range []string{"quota", "billing", "insufficient", "credit", "balance", "payment", "spend_limit", "budget"} {
-			if strings.Contains(lower, stop) {
-				return resp, nil
-			}
-		}
+		quota := provider.QuotaRejection(lower)
 		if code == 400 {
-			if body.StreamOptions == nil || !usageOptionRejected(root) {
+			if quota || body.StreamOptions == nil || !usageOptionRejected(root) {
 				return resp, nil
 			}
 			// Reuse the exact typed messages, schema numbers, effort and key.
@@ -97,7 +94,11 @@ func (c *Client) sendSavant(ctx context.Context, payload []byte, body chatReques
 			}
 			continue
 		}
-		if err := cfg.WaitBounded(ctx, attempt, resp.Header.Get("Retry-After")); err != nil {
+		retry, err := cfg.ReportLimit(ctx, attempt, resp, quota)
+		if !retry {
+			return resp, nil
+		}
+		if err != nil {
 			return nil, err
 		}
 	}

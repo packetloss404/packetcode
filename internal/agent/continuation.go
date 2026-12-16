@@ -103,7 +103,7 @@ func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *se
 	native, savant := prov.(*subq.Provider)
 	if previous > 0 && !savant {
 		start := len(cur.Messages)
-		for start > 0 && cur.Messages[start-1].Role == provider.RoleTool {
+		for start > 0 && (cur.Messages[start-1].Role == provider.RoleTool || cur.Messages[start-1].Role == provider.RoleUser) {
 			start--
 		}
 		return previous + a.contextMgr.EstimateTokens(cur.Messages[start:])

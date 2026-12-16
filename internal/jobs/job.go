@@ -182,6 +182,7 @@ func normalizeResultStatus(s ResultStatus) ResultStatus {
 // Manager owns the canonical Job; UI/test code should consume Snapshots
 // to avoid sharing mutable state.
 type Job struct {
+	summarized    bool
 	boundProvider provider.Provider // runtime only, never persisted
 
 	ID               string   // 8-char short id, also the subsession suffix
@@ -273,6 +274,7 @@ const (
 // shares no mutable state with the underlying Job — Manager produces a
 // fresh Snapshot on every state transition.
 type Snapshot struct {
+	Summarized                                               bool `json:"-"`
 	ID, ParentJobID, Prompt, Provider, Model, Summary, Error string
 	ComputerID, ComputerName, WorkingDir                     string
 	WorkspaceIdentity                                        string
@@ -319,6 +321,7 @@ func snapshotOf(j *Job) Snapshot {
 	s := Snapshot{
 		ID:                j.ID,
 		ParentJobID:       j.ParentJobID,
+		Summarized:        j.summarized,
 		Prompt:            j.Prompt,
 		Provider:          j.Provider,
 		Model:             j.Model,

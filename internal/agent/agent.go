@@ -41,8 +41,9 @@ const (
 	EventToolCallExecuted           // tool finished, result available
 	EventUsageUpdate                // usage tokens recorded
 	EventUsageUnconfirmed
-	EventDone  // turn complete (no more tool calls)
-	EventError // unrecoverable error; channel about to close
+	EventSteered // user correction saved between complete tool groups
+	EventDone    // turn complete (no more tool calls)
+	EventError   // unrecoverable error; channel about to close
 )
 
 // AgentEvent is the unified message the agent emits to the TUI.
@@ -205,14 +206,18 @@ func (a *Agent) currentPolicy() *permissions.Policy {
 // The returned channel is closed once the turn completes (or errors).
 // Cancelling ctx interrupts streaming and any in-flight approval.
 func (a *Agent) Run(ctx context.Context, userMessage string) <-chan AgentEvent {
+	return a.RunWithSteering(ctx, userMessage, nil)
+}
+
+// RunWithSteering accepts additional user instructions only at completed
+// response boundaries, after every matching tool result is on the transcript.
+func (a *Agent) RunWithSteering(ctx context.Context, userMessage string, steering *Steering) <-chan AgentEvent {
 	events := make(chan AgentEvent, 16)
-	go a.run(ctx, userMessage, events)
+	go a.run(ctx, userMessage, events, steering)
 	return events
 }
 
-func (a *Agent) run(ctx context.Context, userMessage string, events chan<- AgentEvent) {
-	defer close(events)
-
+func (a *Agent) submitPrompt(ctx context.Context, userMessage string) error {
 	submittedMessage := userMessage
 	if a.hooks != nil {
 		cur := a.session.Current()
@@ -225,8 +230,7 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 			Prompt:    userMessage,
 		})
 		if err != nil {
-			events <- AgentEvent{Type: EventError, Error: fmt.Errorf("user prompt hook: %w", err)}
-			return
+			return fmt.Errorf("user prompt hook: %w", err)
 		}
 		if out != "" {
 			submittedMessage += "\n\n[UserPromptSubmit hook output]\n" + out
@@ -237,7 +241,16 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 		Role:    provider.RoleUser,
 		Content: submittedMessage,
 	}); err != nil {
-		events <- AgentEvent{Type: EventError, Error: fmt.Errorf("save user message: %w", err)}
+		return fmt.Errorf("save user message: %w", err)
+	}
+	return nil
+}
+
+func (a *Agent) run(ctx context.Context, userMessage string, events chan<- AgentEvent, steering *Steering) {
+	defer close(events)
+	defer steering.close()
+	if err := a.submitPrompt(ctx, userMessage); err != nil {
+		events <- AgentEvent{Type: EventError, Error: err}
 		return
 	}
 	var shadow *conduitShadowState
@@ -245,7 +258,7 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 		shadow = newConduitShadowState(a.conduitShadow, a.session, userMessage)
 	}
 
-	// Keep one detector and one user message for the whole task. A tool
+	// Keep one detector across all corrections to the same task. A tool
 	// result requires a follow-up even when the task has taken many rounds.
 	loop := newLoopDetector(a.loopDetection)
 
@@ -258,6 +271,18 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 		if err != nil {
 			events <- AgentEvent{Type: EventError, Error: err}
 			return
+		}
+		for _, text := range steering.take(!more) {
+			if err := ctx.Err(); err != nil {
+				events <- AgentEvent{Type: EventError, Error: err}
+				return
+			}
+			if err := a.submitPrompt(ctx, text); err != nil {
+				events <- AgentEvent{Type: EventError, Error: err}
+				return
+			}
+			events <- AgentEvent{Type: EventSteered, Text: text}
+			more = true
 		}
 		if !more {
 			events <- AgentEvent{Type: EventDone}

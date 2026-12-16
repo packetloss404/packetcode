@@ -1,0 +1,61 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/packetcode/packetcode/internal/provider"
+)
+
+type rateLimitMsg struct {
+	turn   uint64
+	notice provider.RateLimitNotice
+}
+
+func (a *App) observeLimits(ctx context.Context) context.Context {
+	send, turn := a.sendMsg, a.skillTurnID
+	if send == nil {
+		return ctx
+	}
+	return provider.WithRateLimitObserver(ctx, func(n provider.RateLimitNotice) {
+		send(rateLimitMsg{turn, n})
+	})
+}
+
+func (a *App) rateLimit(msg rateLimitMsg) (tea.Model, tea.Cmd) {
+	if !a.streaming || a.steering == nil || a.cancelTurn == nil || msg.turn != a.skillTurnID {
+		return a, nil
+	}
+	n := msg.notice
+	reason := "Rate limited"
+	if n.Quota {
+		reason = "Provider reported a quota or billing limit"
+	} else if n.Status == 529 {
+		reason = "Provider overloaded"
+	}
+	if n.RetryAt.IsZero() {
+		a.retryAt = time.Time{}
+		reason += " · no further retries"
+		if !n.AllowedAt.IsZero() {
+			reason += " · provider suggests retrying at " + n.AllowedAt.Local().Format("Jan 2 15:04:05 MST")
+		}
+		a.conversation.AppendSystem(reason)
+		return a, nil
+	}
+	a.retryAt = n.RetryAt
+	a.retryReason = reason
+	if !a.spinner.Active() {
+		return a, a.spinner.Start("Working…")
+	}
+	return a, nil
+}
+
+func (a *App) retryHint(now time.Time) string {
+	if left := a.retryAt.Sub(now); left > 0 && a.cancelTurn != nil {
+		return fmt.Sprintf("%s · retrying in %ds · Ctrl+C cancel", a.retryReason, (left+time.Second-1)/time.Second)
+	}
+	return ""
+}

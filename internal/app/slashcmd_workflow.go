@@ -199,6 +199,13 @@ func (a *App) handleWorkflowUpdate(run workflow.RunSnapshot) (tea.Model, tea.Cmd
 		return a, nil
 	}
 	a.workflowTerminalSeen[run.ID] = true
+	if a.reviewRuns[run.ID] {
+		delete(a.reviewRuns, run.ID)
+		if run.State == workflow.RunCompleted {
+			a.showReviewResult(run)
+			return a, nil
+		}
+	}
 
 	switch run.State {
 	case workflow.RunCompleted:

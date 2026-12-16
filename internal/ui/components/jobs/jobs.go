@@ -89,6 +89,17 @@ func (m *Model) ShowSession(title, meta string, msgs []provider.Message) {
 	m.refresh()
 }
 
+// ShowPatch reuses transcript scrolling and search for a local Git patch.
+func (m *Model) ShowPatch(title, patch string) {
+	m.Hide()
+	m.mode = "patch"
+	m.title = title
+	m.visible = true
+	m.manifest = terminaltext.Clean(patch)
+	m.refreshContent(false)
+	m.vp.GotoTop()
+}
+
 // Hide closes the panel. No-op if already hidden.
 func (m *Model) Hide() {
 	// Release the transcript and search index when the overlay closes.
@@ -260,7 +271,7 @@ func (m Model) View() string {
 // Each field is rendered in the theme's secondary-text style so the
 // ID stays the visual anchor.
 func (m Model) renderHeader() string {
-	if m.mode == "session" {
+	if m.mode == "session" || m.mode == "patch" {
 		title := strings.TrimSpace(singleLine(m.title))
 		if title == "" {
 			title = "current session"
@@ -328,6 +339,9 @@ func (m Model) renderFooter() string {
 	top := m.vp.YOffset + 1
 	bottom := min(total, m.vp.YOffset+m.vp.Height)
 	hint := "Esc / q close · / find · j/k scroll · g top · G newest"
+	if m.mode == "patch" {
+		hint = "Esc files · / find · j/k scroll · g/G top/end"
+	}
 	if total > m.vp.Height {
 		hint += fmt.Sprintf(" · lines %d-%d/%d", top, bottom, total)
 	}
@@ -335,7 +349,13 @@ func (m Model) renderFooter() string {
 		return hint
 	}
 	if bottom < total {
+		if m.mode == "patch" {
+			return fmt.Sprintf("Esc files · / find · %d below", total-bottom)
+		}
 		return fmt.Sprintf("G newest · / find · %d below", total-bottom)
+	}
+	if m.mode == "patch" {
+		return "Esc files · / find"
 	}
 	return "/ find · G newest · Esc close"
 }
@@ -383,7 +403,23 @@ func (m *Model) refreshContent(followBottom bool) {
 		}
 		b.WriteString(renderMessage(msg, contentW))
 	}
-	if len(m.msgs) == 0 {
+	if m.mode == "patch" {
+		for i, line := range strings.Split(strings.ReplaceAll(m.manifest, "\t", "    "), "\n") {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			style := theme.StylePrimary
+			switch {
+			case strings.HasPrefix(line, "+"):
+				style = theme.StyleDiffAdded
+			case strings.HasPrefix(line, "-"):
+				style = theme.StyleDiffRemoved
+			case strings.HasPrefix(line, "@@"):
+				style = theme.StyleAccent
+			}
+			b.WriteString(style.Render(ansi.Hardwrap(line, contentW, true)))
+		}
+	} else if len(m.msgs) == 0 {
 		b.WriteString(theme.StyleDim.Render("(no messages yet)"))
 	}
 	m.body = b.String()

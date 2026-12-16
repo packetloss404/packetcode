@@ -105,6 +105,7 @@ func (t *WriteFileTool) Execute(ctx context.Context, raw json.RawMessage) (ToolR
 		return ToolResult{Content: fmt.Sprintf("write_file: %s", err), IsError: true}, nil
 	}
 
+	recordWrite(t.Backups, resolved, []byte(p.Content))
 	lineCount := strings.Count(p.Content, "\n")
 	if !strings.HasSuffix(p.Content, "\n") && len(p.Content) > 0 {
 		lineCount++

@@ -27,6 +27,13 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	}
 
 	switch cmd {
+	case "steer":
+		a.steerTurn(slashCommandArguments(original, cmd))
+		return a, nil
+	case "diff":
+		return a.handleDiffCommand(args)
+	case "review":
+		return a.handleReviewCommand(args)
 	case "spawn":
 		return a.handleSpawnCommand(args)
 	case "agents":
@@ -53,6 +60,8 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a.handleResumeCommand(args)
 	case "queue":
 		return a.handleQueueCommand(args)
+	case "rewind":
+		return a.handleRewind(args)
 	case "undo":
 		return a.handleUndoCommand(args)
 	case "compact":

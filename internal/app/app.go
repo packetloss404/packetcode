@@ -187,6 +187,9 @@ type App struct {
 	agentView     agentview.Model
 	workflowView  workflowview.Model
 	picker        picker.Model
+	patch         *patchPreview
+	review        *reviewRequest
+	reviewRuns    map[string]bool
 	prompt        prompt.Model
 	spinner       spinner.Model
 	autocomplete  autocomplete.Model
@@ -210,8 +213,10 @@ type App struct {
 	agentDispatchFocused bool
 
 	// Agent + bridge.
-	agent    *agent.Agent
-	approver *uiApprover
+	agent         *agent.Agent
+	steering      *agent.Steering
+	pendingSteers int
+	approver      *uiApprover
 	// approvalID is the approver envelope the visible modal was raised for,
 	// and approvalOrigin says whose work it blocks. Every decision routes
 	// through the id: without it, a keypress resolves "whatever is showing",
@@ -250,6 +255,7 @@ type App struct {
 	// backups is the session's BackupManager. Non-nil when deps.Backups
 	// is set. /undo guards on it.
 	backups *session.BackupManager
+	marks   turnMarks
 
 	// mcp is the MCP manager. Non-nil when deps.MCP is set. /mcp slash
 	// commands guard on it.
@@ -329,8 +335,11 @@ type App struct {
 	// message per run id (the engine may fan out several terminal snapshots).
 	workflowTerminalSeen map[string]bool
 
+	retryAt             time.Time
+	retryReason         string
 	keyValidation       *keyValidation
 	modelPickerProvider string
+	modelPickerSession  bool
 	catalogSwitch       *catalogSwitch
 }
 
@@ -638,6 +647,8 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a.handleWorkflowUpdate(msg.Run)
 
+	case rateLimitMsg:
+		return a.rateLimit(msg)
 	case agentEventMsg:
 		return a.handleAgentEvent(msg.ev)
 
@@ -645,6 +656,12 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.reentrantHandle(msg)
 
 	case agentDoneMsg:
+		a.retryAt = time.Time{}
+		a.steering = nil
+		if a.pendingSteers > 0 {
+			a.conversation.AppendSystem(fmt.Sprintf("%d steering messages were not applied before the turn ended. Recall with Up.", a.pendingSteers))
+			a.pendingSteers = 0
+		}
 		a.streaming = false
 		a.spinner.Stop()
 		a.conversation.FinaliseAgent()
@@ -745,11 +762,24 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case catalogSwitchDone:
 		return a.handleCatalogSwitchDone(msg)
 
+	case reviewReady:
+		return a.startReview(msg)
+
+	case patchReady:
+		if a.patch != nil && a.patch == msg.request && a.jobsPanel.Visible() {
+			a.jobsPanel.ShowPatch(a.patch.title, msg.body)
+		}
+		return a, nil
+
 	case picker.SelectMsg:
 		if msg.Instance != a.picker.Instance() || msg.PickerID != a.picker.ID() {
 			return a, nil
 		}
 		switch msg.PickerID {
+		case "rewind", "confirm-rewind":
+			return a.selectRewind(msg)
+		case "diff":
+			return a, a.openPatch(msg.Item)
 		case "provider":
 			// Selecting a provider that has no key yet opens the key
 			// prompt instead of attempting a switch that would fail at
@@ -764,7 +794,7 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if current == nil || current.Slug() != a.modelPickerProvider {
 				return a, nil
 			}
-			return a.handleModelCommand([]string{msg.Item.ID})
+			return a.selectModel(msg.Item.ID, a.modelPickerSession)
 		case "session":
 			// Selecting the session already loaded would tear down and rebuild
 			// the one the user is sitting in, losing nothing but achieving
@@ -974,6 +1004,12 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	if a.review != nil && !a.streaming && !a.modalOwnsKeyboard() && (shortcut == "ctrl+c" || shortcut == "esc") {
+		a.review.cancel()
+		a.review = nil
+		a.conversation.AppendSystem("review cancelled before launch")
+		return a, nil
+	}
 	if a.catalogSwitch != nil && (shortcut == "ctrl+c" || shortcut == "esc" && !a.modalOwnsKeyboard()) {
 		a.finishCatalogSwitch()
 		a.conversation.AppendSystem("model lookup cancelled")
@@ -1048,6 +1084,10 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		// Close only the foremost idle workspace. A second Ctrl+C can
 		// clear a draft or quit once the prompt owns the keyboard again.
+		if a.patch != nil {
+			a.closePatch()
+			return a, nil
+		}
 		if a.jobsPanel.Visible() {
 			a.jobsPanel.Hide()
 			return a, nil
@@ -1098,6 +1138,10 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, cmd
 	}
 	if a.picker.Visible() {
+		if msg.Type == tea.KeyCtrlT && !msg.Alt && a.picker.ID() == "model" {
+			a.setModelPickerScope(!a.modelPickerSession)
+			return a, nil
+		}
 		// Intercept ctrl+a on the provider picker to jump into the
 		// API-key-entry flow for the focused row. Everything else falls
 		// through to the picker's own Update.
@@ -1113,6 +1157,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if a.jobsPanel.Visible() {
 		var cmd tea.Cmd
 		a.jobsPanel, cmd = a.jobsPanel.Update(msg)
+		if a.patch != nil && !a.jobsPanel.Visible() {
+			a.closePatch()
+		}
 		return a, cmd
 	}
 	if a.agentView.Visible() {
@@ -1165,6 +1212,16 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		a.workflowView, cmd = a.workflowView.Update(msg)
 		return a, cmd
+	}
+	if msg.Type == tea.KeyTab && !msg.Alt && a.steering != nil && a.cancelTurn != nil {
+		if draft := a.input.Value(); strings.TrimSpace(draft) != "" && !strings.HasPrefix(strings.TrimSpace(draft), "/") {
+			if a.steerTurn(draft) {
+				a.recordHistory(draft)
+				a.input.Reset()
+				a.autocomplete.Close()
+			}
+			return a, nil
+		}
 	}
 	// Claude Code exposes Agent View from the empty prompt with Left Arrow and
 	// advertises the shortcut in every permission-mode footer. Preserve normal
@@ -1278,6 +1335,14 @@ func (a *App) acceptAutocomplete(verb string) tea.Cmd {
 	case "provider", "providers":
 		a.input.Reset()
 		return a.openProviderPicker()
+	case "diff":
+		a.input.Reset()
+		_, cmd := a.handleDiffCommand(nil)
+		return cmd
+	case "rewind":
+		a.input.Reset()
+		_, cmd := a.handleRewind(nil)
+		return cmd
 	case "model", "models":
 		a.input.Reset()
 		return a.openModelPicker()
@@ -1350,6 +1415,8 @@ func (a *App) View() string {
 		overlay = a.agentView.View()
 	} else if a.workflowView.Visible() {
 		overlay = a.workflowView.View()
+	} else if hint := a.retryHint(time.Now()); hint != "" {
+		overlay = hint
 	} else if a.spinner.Active() {
 		overlay = a.spinner.View()
 	}

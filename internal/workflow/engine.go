@@ -465,6 +465,7 @@ func (e *Engine) runWorkAttempt(
 		}
 		snap, spawnErr := e.jobs.Spawn(jobs.SpawnRequest{
 			RequireUsage: requireUsage,
+			Summarized:   st.Agent.summarized,
 			Prompt:       prompt,
 			Provider:     st.Agent.Provider,
 			Model:        st.Agent.Model,

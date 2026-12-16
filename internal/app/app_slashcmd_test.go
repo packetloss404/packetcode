@@ -319,6 +319,11 @@ func newTestApp(t *testing.T) *testAppRig {
 
 func wireJobsManagerForSlashTest(t *testing.T, r *testAppRig) *jobs.Manager {
 	t.Helper()
+	return wireJobsWithLimit(t, r, 4)
+}
+
+func wireJobsWithLimit(t *testing.T, r *testAppRig, total int) *jobs.Manager {
+	t.Helper()
 	jobsDir := filepath.Join(r.tmp, "jobs")
 	if err := os.MkdirAll(jobsDir, 0o700); err != nil {
 		t.Fatalf("mkdir jobs: %v", err)
@@ -332,7 +337,7 @@ func wireJobsManagerForSlashTest(t *testing.T, r *testAppRig) *jobs.Manager {
 		JobsDir:       jobsDir,
 		CostTracker:   r.tracker,
 		MaxConcurrent: 1,
-		MaxTotal:      4,
+		MaxTotal:      total,
 		Root:          r.tmp,
 		Approver:      agent.AutoApprove(),
 	})

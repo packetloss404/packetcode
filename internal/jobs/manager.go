@@ -142,6 +142,7 @@ type Config struct {
 // describe the spawning context; AllowWrite opts the new job into
 // destructive tools (write_file/patch_file/execute_command).
 type SpawnRequest struct {
+	Summarized   bool // a workflow will report successful results together
 	RequireUsage bool // aggregate workflow budget requires receipts even without a job budget
 	Prompt       string
 	ParentJobID  string
@@ -400,6 +401,14 @@ func (m *Manager) SetPermissionPolicy(policy *permissions.Policy) {
 	m.mu.Lock()
 	m.cfg.PermissionPolicy = policy
 	m.mu.Unlock()
+}
+
+// RemainingJobs reports the unused lifetime allowance. Spawn still enforces
+// the cap if another caller starts work after a workflow checks it.
+func (m *Manager) RemainingJobs() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return max(0, m.cfg.MaxTotal-m.totalSpawned)
 }
 
 // ActiveCount returns the number of jobs in StateQueued or StateRunning.
@@ -1059,6 +1068,7 @@ func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
 		ID:                id,
 		SessionID:         subID,
 		ParentJobID:       req.ParentJobID,
+		summarized:        req.Summarized,
 		Prompt:            req.Prompt,
 		Provider:          binding.provider,
 		Model:             binding.model,

@@ -42,10 +42,14 @@ func (a *App) applyProviderSwitch(slug string) error {
 		}
 		id = cached[0].ID
 	}
-	return a.activateSelection(prov, id, true)
+	return a.activateSelection(prov, id, true, false)
 }
 
 func (a *App) applyModelSwitch(modelID string) error {
+	return a.switchModel(modelID, false)
+}
+
+func (a *App) switchModel(modelID string, sessionOnly bool) error {
 	if a.streaming {
 		return fmt.Errorf("turn already running; press Ctrl+C to cancel before switching models")
 	}
@@ -60,7 +64,7 @@ func (a *App) applyModelSwitch(modelID string) error {
 			return errCatalogNeeded
 		}
 	}
-	return a.activateSelection(prov, modelID, false)
+	return a.activateSelection(prov, modelID, false, sessionOnly)
 }
 
 func recognizedModel(prov provider.Provider, models []provider.Model, id string) bool {
@@ -74,7 +78,7 @@ func recognizedModel(prov provider.Provider, models []provider.Model, id string)
 	return ok && r.RecognizesModel(id)
 }
 
-func (a *App) activateSelection(prov provider.Provider, id string, changingProvider bool) error {
+func (a *App) activateSelection(prov provider.Provider, id string, changingProvider, sessionOnly bool) error {
 	slug := prov.Slug()
 	if strings.TrimSpace(id) == "" {
 		return fmt.Errorf("empty model ID for %s", slug)
@@ -87,11 +91,15 @@ func (a *App) activateSelection(prov provider.Provider, id string, changingProvi
 			a.conversation.AppendSystem("warning: could not save the session model: " + err.Error())
 		}
 	}
-	a.persistDefault(slug, id)
+	if !sessionOnly {
+		a.persistDefault(slug, id)
+	}
 	a.refreshTopBar()
 	a.warmupOllama(id)
 	if changingProvider {
 		a.conversation.AppendSystem(fmt.Sprintf("switched provider: %s (%s)", slug, id))
+	} else if sessionOnly {
+		a.conversation.AppendSystem(fmt.Sprintf("switched model: %s/%s · this session only", slug, id))
 	} else {
 		a.conversation.AppendSystem(fmt.Sprintf("switched model: %s/%s", slug, id))
 	}
@@ -102,9 +110,10 @@ func (a *App) activateSelection(prov provider.Provider, id string, changingProvi
 // A lookup owns the foreground until it completes or the user cancels.
 // Prompts queued behind a switch must never silently run on the old model.
 type catalogSwitch struct {
-	prov      provider.Provider
-	requested string // empty when selecting the provider's first model
-	cancel    context.CancelFunc
+	sessionOnly bool
+	prov        provider.Provider
+	requested   string // empty when selecting the provider's first model
+	cancel      context.CancelFunc
 }
 
 type catalogSwitchDone struct {
@@ -113,9 +122,9 @@ type catalogSwitchDone struct {
 	err     error
 }
 
-func (a *App) beginCatalogSwitch(prov provider.Provider, requested string) tea.Cmd {
+func (a *App) beginCatalogSwitch(prov provider.Provider, requested string, sessionOnly bool) tea.Cmd {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	pending := &catalogSwitch{prov: prov, requested: requested, cancel: cancel}
+	pending := &catalogSwitch{sessionOnly: sessionOnly, prov: prov, requested: requested, cancel: cancel}
 	a.catalogSwitch = pending
 	a.streaming = true
 	a.cancelTurn = cancel
@@ -169,7 +178,7 @@ func (a *App) handleCatalogSwitchDone(msg catalogSwitchDone) (tea.Model, tea.Cmd
 		}
 	}
 	if err == nil {
-		err = a.activateSelection(prov, id, changingProvider)
+		err = a.activateSelection(prov, id, changingProvider, pending.sessionOnly)
 	}
 	if err != nil {
 		prefix := "model: "

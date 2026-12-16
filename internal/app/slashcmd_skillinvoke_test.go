@@ -205,13 +205,13 @@ func hasErrorMentioning(errs []string, substr string) bool {
 // appended, and the note is what tells the model that is where to look.
 func TestSlashCommandExpand_PlaceholderNotePrecedesTheArguments(t *testing.T) {
 	project := t.TempDir()
-	writeInvocableSkill(t, skills.ProjectSkillsDir(project), "review",
+	writeInvocableSkill(t, skills.ProjectSkillsDir(project), "pr-review",
 		"---\ndescription: Review a PR\n---\nReview pull request $1 carefully.\n")
 
 	reg := LoadSlashRegistry(project, skillRegistryFor(t, project))
-	cmd, ok := reg.Lookup("review")
+	cmd, ok := reg.Lookup("pr-review")
 	if !ok {
-		t.Fatal("/review did not register")
+		t.Fatal("/pr-review did not register")
 	}
 
 	got := cmd.Expand("1487")

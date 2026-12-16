@@ -136,21 +136,21 @@ func generationAttempt(ctx context.Context, client *http.Client, req *http.Reque
 
 // Retry overload responses only when they carry no sign of generation,
 // exhausted credit, or an incomplete rejection body.
-func retryOverload(resp *http.Response) bool {
+func retryOverload(resp *http.Response) (safe, quota bool) {
 	const maxBody = 32 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(data))
 	if err != nil || len(data) > maxBody || strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
-		return false
+		return false, false
 	}
 	lower := strings.ToLower(string(data))
-	for _, marker := range []string{"quota", "billing", "credit", "insufficient", "payment", "balance", "spend_limit", "budget", "data:", `"choices"`, `"usage"`, `"output"`} {
+	for _, marker := range []string{"data:", `"choices"`, `"usage"`, `"output"`} {
 		if strings.Contains(lower, marker) {
-			return false
+			return false, false
 		}
 	}
-	return true
+	return true, QuotaRejection(lower)
 }
 
 // DoWithRetry issues the request produced by newReq, retrying transient
@@ -201,11 +201,19 @@ func DoWithRetry(ctx context.Context, client *http.Client, cfg RetryConfig, newR
 			continue
 		}
 		if generation {
-			if attempt >= cfg.MaxAttempts || (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != 529) || !retryOverload(resp) {
+			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != 529 {
+				return resp, nil
+			}
+			safe, quota := retryOverload(resp)
+			if !safe {
+				return resp, nil
+			}
+			retry, err := cfg.ReportLimit(ctx, attempt, resp, quota)
+			if !retry {
 				return resp, nil
 			}
 			_ = resp.Body.Close()
-			if err := cfg.WaitBounded(ctx, attempt, resp.Header.Get("Retry-After")); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			continue
@@ -261,6 +269,9 @@ func logAttempt(req *http.Request, resp *http.Response, err error, attempt, max 
 // honoring an explicit Retry-After hint when present. It returns ctx.Err()
 // if the context is cancelled while waiting.
 func waitBackoff(ctx context.Context, cfg RetryConfig, attempt int, retryAfter time.Duration) error {
+	return waitDelay(ctx, backoffDelay(cfg, attempt, retryAfter))
+}
+func backoffDelay(cfg RetryConfig, attempt int, retryAfter time.Duration) time.Duration {
 	delay := retryAfter
 	if delay <= 0 {
 		backoff := float64(cfg.BaseDelay) * math.Pow(2, float64(attempt-1))
@@ -274,6 +285,9 @@ func waitBackoff(ctx context.Context, cfg RetryConfig, attempt int, retryAfter t
 			delay = half + time.Duration(rand.Int63n(int64(half)+1))
 		}
 	}
+	return delay
+}
+func waitDelay(ctx context.Context, delay time.Duration) error {
 	t := time.NewTimer(delay)
 	defer t.Stop()
 	select {
@@ -286,6 +300,9 @@ func waitBackoff(ctx context.Context, cfg RetryConfig, attempt int, retryAfter t
 
 // WaitBounded applies the normal jitter and caps an untrusted retry hint.
 func (cfg RetryConfig) WaitBounded(ctx context.Context, attempt int, hint string) error {
+	return waitDelay(ctx, cfg.boundedDelay(attempt, hint))
+}
+func (cfg RetryConfig) boundedDelay(attempt int, hint string) time.Duration {
 	cfg = cfg.normalized()
 	cfg.MaxDelay = min(cfg.MaxDelay, 8*time.Second)
 	hint = strings.TrimSpace(hint)
@@ -295,7 +312,7 @@ func (cfg RetryConfig) WaitBounded(ctx context.Context, attempt int, hint string
 	} else if at, err := http.ParseTime(hint); err == nil {
 		delay = time.Until(at)
 	}
-	return waitBackoff(ctx, cfg, attempt, min(delay, cfg.MaxDelay))
+	return backoffDelay(cfg, attempt, min(delay, cfg.MaxDelay))
 }
 
 // parseRetryAfter parses an HTTP Retry-After header value in delta-seconds

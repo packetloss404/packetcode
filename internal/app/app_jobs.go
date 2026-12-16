@@ -72,7 +72,11 @@ func (a *App) handleJobUpdate(snap jobs.Snapshot) (tea.Model, tea.Cmd) {
 			a.jobTerminalSeen = map[string]bool{}
 		}
 		if !a.jobTerminalSeen[snap.ID] {
-			a.conversation.AppendSystem(a.terminalJobLine(snap))
+			// A bundled review displays its synthesized findings once. Keep
+			// failures visible and individual transcripts available in /agents.
+			if !snap.Summarized || snap.State != jobs.StateCompleted {
+				a.conversation.AppendSystem(a.terminalJobLine(snap))
+			}
 			a.jobTerminalSeen[snap.ID] = true
 		}
 		if a.jobs != nil {

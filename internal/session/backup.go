@@ -25,14 +25,18 @@ type BackupManager struct {
 	root  string // ~/.packetcode/backups/<session-id>
 	mu    sync.Mutex
 	stack []entry
+	epoch uint64
 }
 
 type entry struct {
-	timestamp  int64
-	original   string // absolute path of original file
-	backupPath string // absolute path of .bak under root
-	preExisted bool   // false → file was created (undo = delete)
-	mode       os.FileMode
+	before, after [sha256.Size]byte
+	recorded      bool
+	writtenMode   os.FileMode
+	timestamp     int64
+	original      string // absolute path of original file
+	backupPath    string // absolute path of .bak under root
+	preExisted    bool   // false → file was created (undo = delete)
+	mode          os.FileMode
 }
 
 // NewBackupManager constructs a manager rooted at <backupsDir>/<sessionID>.
@@ -62,6 +66,7 @@ func (b *BackupManager) SwitchSession(sessionID string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.root = root
+	b.epoch++
 	b.stack = nil
 	return nil
 }
@@ -113,7 +118,8 @@ func (b *BackupManager) Backup(filePath string) error {
 	if err != nil {
 		return fmt.Errorf("backup: create snapshot: %w", err)
 	}
-	if _, err := io.Copy(dst, src); err != nil {
+	hashBefore := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(dst, hashBefore), src); err != nil {
 		_ = dst.Close()
 		_ = os.Remove(backupPath)
 		return fmt.Errorf("backup: copy: %w", err)
@@ -128,6 +134,7 @@ func (b *BackupManager) Backup(filePath string) error {
 		original:   abs,
 		backupPath: backupPath,
 		preExisted: true,
+		before:     [sha256.Size]byte(hashBefore.Sum(nil)),
 		mode:       info.Mode().Perm(),
 	})
 	return nil
@@ -168,6 +175,7 @@ func (b *BackupManager) Undo() (string, error) {
 		return "", nil
 	}
 	last := b.stack[len(b.stack)-1]
+	b.epoch++
 
 	if !last.preExisted {
 		// Restoring "no file existed" means deleting the now-existing file.
@@ -223,6 +231,7 @@ func (b *BackupManager) Cleanup() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.stack = nil
+	b.epoch++
 	if b.root == "" {
 		return fmt.Errorf("backup cleanup: invalid session id")
 	}

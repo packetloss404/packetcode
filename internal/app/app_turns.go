@@ -114,6 +114,7 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	a.streaming = true
 	// Compaction can defer or fail before this turn starts. Claim ownership
 	// only now, and clear any previous owner for an ordinary prompt.
+	a.markTurn()
 	a.activeLoopID = opt.loopID
 	a.skillTurnID++
 	if opt.skillGrant != nil {
@@ -132,7 +133,8 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = context.WithValue(ctx, skillTurnKey{}, a.skillTurnID)
 	a.cancelTurn = cancel
-	stream := a.agent.Run(ctx, turnText)
+	a.steering = &agent.Steering{}
+	stream := a.agent.RunWithSteering(a.observeLimits(ctx), turnText, a.steering)
 
 	cmds := []tea.Cmd{a.spinner.Start("Working…"), readAgentEvent(stream)}
 	// Embedders and direct model tests may not wire tea.Program.Send. Keep a
@@ -349,6 +351,14 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 	}
 
 	switch ev.Type {
+	case agent.EventSteered:
+		a.pendingSteers = max(0, a.pendingSteers-1)
+		a.conversation.FinaliseAgent()
+		a.lastAgentText = ""
+		a.conversation.AppendUser(ev.Text)
+		if !a.spinner.Active() {
+			return a, a.spinner.Start("Working…")
+		}
 	case agent.EventTextDelta:
 		if a.spinner.Active() {
 			// First token arrived → silence the spinner.
@@ -513,4 +523,19 @@ func (a *App) reentrantHandle(b agentEventBatch) (tea.Model, tea.Cmd) {
 		return model, next
 	}
 	return model, tea.Batch(cmd, next)
+}
+
+// Steers are literal corrections, never commands, skills or file expansions.
+func (a *App) steerTurn(text string) bool {
+	if strings.TrimSpace(text) == "" {
+		a.conversation.AppendSystem("usage: /steer <correction>")
+		return false
+	}
+	if a.cancelTurn == nil || !a.streaming || !a.steering.Submit(text) {
+		a.conversation.AppendSystem("steer: no active agent turn. Send a normal prompt instead.")
+		return false
+	}
+	a.pendingSteers++
+	a.conversation.AppendSystem("Steering pending · applies after the current response and tool batch")
+	return true
 }

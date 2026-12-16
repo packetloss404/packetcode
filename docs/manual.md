@@ -271,6 +271,53 @@ to remove an entry, or `/queue clear` to discard pending work and start fresh.
 After a failed automatic summary, resuming skips that summary once for the
 affected prompt. To free space first, run `/compact --keep 4`.
 
+### Steer an active turn
+
+While PacketCode works, type a correction and press `Tab`. Completion still
+takes priority when its popup is open. You can also submit
+`/steer use the existing helper and keep the public API unchanged`. Steering
+uses literal text, including any `@` references, and runs the prompt hook.
+The agent finishes the current response and tool batch before taking the
+correction. A correction can trigger a follow-up request even if the last
+response contained an answer. Use `Ctrl+C` to stop work that must not proceed.
+Unapplied corrections are reported when the turn ends. Use Up to recall them.
+
+On supported provider requests, the foreground indicator counts down to
+the next automatic retry after throttling. A quota or billing rejection
+stops retries. If the server supplies a valid `Retry-After`, a terminal
+notice can show its suggested retry time in local time. This is separate
+from the monetary estimate in `/cost`.
+
+### Inspect and review local changes
+
+Run `/diff` in a local Git worktree. Filter by path, open the selected
+patch with Enter, search with `/`, return with Esc and refresh with
+`Ctrl+R`. A partially staged file has two rows. Scope the list with
+`--staged`, `--unstaged` or `--untracked`. It covers the whole worktree
+even from a subdirectory. Previews are limited to 256 KiB per file.
+Git clean filters, text conversion and external diff drivers are disabled,
+so some generated or filtered files can differ from your usual Git view.
+Rename pairs appear as deletion and addition. The viewer makes no model call.
+
+`/review` runs four read-only jobs and a synthesis job using the active
+provider and model. These jobs can incur provider charges. They receive
+a filtered local patch or the reviewers' findings, and may use read-only
+tools. The built-in shortcut always uses the bundled review. Use
+`/workflows run review` to run a workflow override.
+
+- `/review` covers staged and unstaged changes under the current project.
+- `/review --staged` checks the index. `/review --include-untracked` adds
+  new, non-ignored files to the default review. Choose one scope.
+- Add `--include-nits` for minor findings. The default asks for actionable
+  issues introduced by the patch, with file references.
+- The patch budget is 28 KiB across up to 64 entries. PacketCode reports
+  skipped entries, including protected dotenv files, binary files and
+  changes that do not fit. Inspect sensitive changes before sending them.
+  Filtering cannot identify every secret.
+- Press Esc during preparation to cancel. Once launched, use
+  `/workflows <id>` for progress or `/workflows stop <id>` to cancel.
+  The final summary points to the synthesis transcript.
+
 ## 3. Permission Modes and Approvals
 
 packetcode's permission policy is a safety decision layer, not an operating-system sandbox. Tools, hooks, MCP servers, and commands still run as your user.
@@ -415,6 +462,12 @@ Open the model picker portably with `/model` (`Alt+M` also works when Alt is rep
 
 A direct switch may need to fetch the provider’s catalog. While the lookup is running, `Esc` cancels it and pauses queued prompts. Use `/queue` to review them and `/queue resume` to continue. `Ctrl+C` cancels the lookup and clears the queue.
 
+Use `/model --session` to open the picker for this chat only, or
+`/model --session <id>` to try a specific model. In the picker, `Ctrl+T`
+toggles the selection scope. Session-only choices survive `/resume` and
+leave the saved provider default unchanged. An ordinary `/model <id>`
+saves the new default.
+
 ### SubQ Savant
 
 Use `/provider add subq` or set `PACKETCODE_SUBQ_API_KEY`, then select
@@ -504,6 +557,24 @@ of input tokens, not additional tokens. Resetting requires confirmation with
 ```
 
 packetcode keeps session-scoped backups for native write and patch tools. `/undo` restores the most recent available file backup. It is not a substitute for source control: inspect the result and use Git for durable history.
+
+### Rewind a conversation
+
+Finish running work, stop loops and resolve any queued prompts. Run
+`/rewind`, choose the user message to go back **before**, then choose
+Cancel, Conversation only, or the offered file recovery option. Cancel
+is selected initially. The earlier messages open in a new session.
+The original chat and its usage remain available through `/resume`.
+Changing chats never restores files again.
+
+File recovery covers local `write_file` and `patch_file` operations since
+a live checkpoint. Check the path list first. Newly created files will
+be removed. PacketCode checks the recorded content and mode before restoring
+and refuses conflicts. The verification budget is 32 MiB including backups.
+Only retained prompts are available after compaction. Restarting, resuming
+a session or using `/undo` invalidates earlier file checkpoints. Shell
+commands, external effects, job worktrees and remote files are outside
+this feature. Use Git for durable recovery.
 
 ## 6. Background Agents and Jobs
 
@@ -992,7 +1063,11 @@ Before destructive or broad work, a safe rhythm is:
 | --- | --- |
 | `/provider [add [slug]\|slug]` | Open the picker, add/update a key, or switch provider. |
 | `/providers` | Alias that opens the provider picker. |
-| `/model [id]` | Open the picker or switch model. |
+| `/model [--session] [id]` | Select a model for this session or save a default. |
+| `/diff [--staged\|--unstaged\|--untracked]` | Browse local changes. |
+| `/review [--staged\|--include-untracked] [--include-nits]` | Review local changes with five read-only jobs. |
+| `/steer <correction>` | Guide the active turn. |
+| `/rewind` | Preview checkpoints and restore a conversation. |
 | `/models` | Alias that opens the model picker. |
 | `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
 | `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra\|persistent]` | Show or set supported reasoning effort. |

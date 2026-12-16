@@ -360,6 +360,7 @@ func (t *PatchFileTool) Execute(ctx context.Context, raw json.RawMessage) (ToolR
 		return ToolResult{Content: fmt.Sprintf("patch_file: %s", err), IsError: true}, nil
 	}
 
+	recordWrite(t.Backups, resolved, []byte(updated))
 	// Surface which match path was taken so behavior stays auditable.
 	matchNote := "all exact matches"
 	if normalizedCount == len(p.Patches) {

@@ -109,6 +109,20 @@ func (a *App) factoryDisplaySlugs(seen map[string]struct{}) []string {
 // openModelPicker shows cached choices immediately and refreshes the catalog
 // on every open, then once a minute while visible. Discovery never blocks input.
 func (a *App) openModelPicker() tea.Cmd {
+	return a.openScopedModelPicker(false)
+}
+
+func (a *App) setModelPickerScope(sessionOnly bool) {
+	a.modelPickerSession = sessionOnly
+	title := "Select model"
+	if sessionOnly {
+		title = "This session only"
+	}
+	a.picker.SetTitle(title)
+	a.picker.SetHelp("Ctrl+T scope · Ctrl+R refresh")
+}
+
+func (a *App) openScopedModelPicker(sessionOnly bool) tea.Cmd {
 	a.autocomplete.Close()
 	if a.catalogSwitch != nil {
 		a.conversation.AppendSystem("Waiting for model discovery. Press Esc to cancel it.")
@@ -123,7 +137,7 @@ func (a *App) openModelPicker() tea.Cmd {
 	a.modelPickerProvider = prov.Slug()
 	a.picker = picker.New("model", "Select model")
 	a.picker.SetSubtitle(prov.Name() + " · Choose a model for this provider.")
-	a.picker.SetHelp("Ctrl+R refresh")
+	a.setModelPickerScope(sessionOnly)
 	// A user-defined OpenAI-compatible provider may also use the slug "sugar".
 	if _, builtIn := prov.(*sugar.Provider); builtIn {
 		a.picker.SetSubtitle("Sugar · Tab to change section")

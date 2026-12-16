@@ -83,6 +83,9 @@ func (m Model) View() string {
 	title := m.title
 	if len(m.sections) > 0 && (m.compact() || w < 54) {
 		title = m.sections[m.section].Label + " · Tab"
+		if m.id == "model" && m.title != "Select model" {
+			title = m.title + " · " + title
+		}
 	}
 	lines := []string{columns(theme.StylePrimary.Bold(true).Render(singleLine(title)), theme.StyleSecondary.Render(count), w, lipgloss.NewStyle())}
 	if m.subtitle != "" && !m.compact() {
@@ -111,6 +114,9 @@ func (m Model) View() string {
 		lines = append(lines, m.renderState(w, "Could not load choices", "error: "+singleLine(m.loadErr.Error()), theme.StyleError))
 	case len(m.filtered) == 0:
 		label, hint := "No choices available", "Try again later"
+		if m.id == "diff" {
+			label, hint = "No changes in this view", "Ctrl+R refresh · Esc close"
+		}
 		if len(m.sections) > 0 {
 			label, hint = "No models in this section", "Tab to browse other sections"
 		}

@@ -85,6 +85,29 @@ below retain implementation evidence, decisions and scope limits.
   committed inside a cassette is unrecoverable once pushed. Extend the existing
   `CODEX_LIVE=1` convention rather than inventing a second harness.
 
+## Coding CLI priorities (2026-12-15)
+
+The six P1 items have initial implementations in source. The P2 items remain
+planned. The [manual](manual.md#inspect-and-review-local-changes) covers the
+commands and limits. Review accepts bounded local patches. File rewind covers
+verified native edits in the current run. Full worktree snapshots, including
+shell changes, remain open below.
+
+| Priority | Feature | Acceptance criteria |
+| --- | --- | --- |
+| P1 | `/diff` | Browse staged, unstaged and untracked files across the local worktree. Show change counts and open a bounded, searchable patch without sending it to a provider. |
+| P1 | `/review` | Launch the built-in read-only review directly. Prioritize actionable regressions and security findings with file references. Keep minor findings opt-in. |
+| P1 | Mid-turn steering | Deliver a correction at the next safe model boundary. Keep ordinary queued prompts separate, honor prompt hooks and report delivery or cancellation. |
+| P1 | Session-only model switching | Let the picker and exact IDs change the current session without replacing saved defaults. Recover the choice on resume. |
+| P1 | Rate-limit awareness | Show retry countdowns and known reset times. Distinguish temporary throttling from exhausted credit and avoid replaying uncertain requests. |
+| P1 | `/rewind` | Preview a conversation checkpoint and confirm before restoring. Offer optional file recovery with conflict checks and clear coverage limits. See [snapshot work](#tools-execution-and-code-intelligence). |
+| P2 | `/btw` | Answer a read-only side question without interrupting a turn or injecting the answer into its context. Report separate usage. |
+| P2 | `/fork` | Branch from a saved conversation, optionally in a new Git worktree. Preserve the original and enforce workspace and permission boundaries. |
+| P2 | `/goal` | Track explicit completion criteria, progress and stopping conditions through follow-up turns. Respect cancellation, budgets and no-progress checks. |
+| P2 | `/stats` | Show daily usage, model comparisons, cache counts and cost trends using local numeric history. Label missing data. |
+| P2 | Reasoning summaries | Separate provider-supported summary detail (off, concise, detailed) from tool verbosity and reasoning effort. Default to quiet. |
+| P2 | `/limits` | Show provider-reported limits separately from local monthly budgets and configurable spending warnings. Label unsupported data. |
+
 ## TUI and Interaction Parity
 
 - Evaluate matching across wrapped lines in transcript search. Current

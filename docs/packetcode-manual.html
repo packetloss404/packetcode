@@ -529,6 +529,10 @@ packetcode sugar login</code></pre>
         <pre><code>//explain why this is not a command</code></pre>
         <p>The model receives <code>/explain why this is not a command</code> as ordinary text.</p>
 
+        <h3 id="local-review">Inspect and review changes</h3>
+        <p><code>/diff</code> opens the local Git worktree. Use <kbd>Enter</kbd> to view a patch, <kbd>/</kbd> to search, <kbd>Esc</kbd> to return and <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh. Previews are capped at 256 KiB per file.</p>
+        <p><code>/review</code> sends staged and unstaged project changes to four read-only reviewers on the active model, then runs a synthesis job. Charges may apply. The patch is limited to 28 KiB and 64 entries. Check the reported omissions. Use <code>--staged</code> for the index or <code>--include-untracked</code> to add new files. Add <code>--include-nits</code> for minor issues. Check sensitive files before sending.</p>
+
         <h3 id="prompt-queue">Queue prompts while work is active</h3>
         <p>Submitting during an active foreground turn or compaction queues the prompt instead of interrupting it:</p>
         <pre><code>/queue
@@ -536,6 +540,7 @@ packetcode sugar login</code></pre>
 /queue resume
 /queue clear</code></pre>
         <p>A failed turn or compaction pauses pending prompts. New prompts join the paused queue. Review it, then use <code>/queue resume</code> while idle, drop individual entries, or clear the queue to start fresh.</p>
+        <p>To steer the active agent, type a correction and press <kbd>Tab</kbd> with completion closed, or use <code>/steer</code> followed by the correction. The change takes effect after the current response and tool batch. Enter queues a separate turn. The retry indicator counts down temporary provider throttles and reports quota stops where supported.</p>
         <p>Queued prompts run in order. The listing shows up to the first 20 with one-based indexes.</p>
       </section>
 
@@ -567,6 +572,7 @@ packetcode sugar login</code></pre>
 /model gpt-6.3-astra</code></pre>
         <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Inside a picker, <kbd>Ctrl</kbd>+<kbd>P</kbd> and <kbd>Ctrl</kbd>+<kbd>N</kbd> move up and down. Switching saves the provider and model for both the current session and the next launch.</p>
         <p>In the model picker, type an exact ID to highlight it or press <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh the catalog. During a direct model lookup, <kbd>Esc</kbd> cancels and pauses queued prompts. Review them with <code>/queue</code>.</p>
+        <p><code>/model --session</code> opens the picker for the current chat. Add an ID to switch directly. Press <kbd>Ctrl</kbd>+<kbd>T</kbd> in the picker to toggle scope. Session-only selections survive resume and leave the launch default alone.</p>
         <p>Environment variables and <code>.env</code> take precedence over keys saved in <code>config.toml</code>. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
 
         <h3 id="subq-savant">SubQ Savant</h3>
@@ -697,6 +703,7 @@ action = "ask"</code></pre>
 /undo
 /transcript
 /clear</code></pre>
+        <p><code>/rewind</code> previews an earlier prompt and opens the preceding history in a new session. The original stays available through <code>/resume</code>. Cancel is selected initially. File recovery is optional for verified local native edits from this run. It can remove newly created files. It excludes remote files, shell changes and background jobs. Restarting, resuming or undoing invalidates older file checkpoints.</p>
         <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup; Git remains the durable rollback mechanism. Where a provider reports them, cache creation/read counts flow through sessions, jobs, <code>/cost</code>, and statusline JSON as subsets of input, not extra tokens. Pricing is an estimate, and unknown/local/subscription-backed models may display <code>$0</code> even when provider plan limits apply.</p>
       </section>
 
@@ -1145,7 +1152,11 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
             <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
             <tbody>
               <tr><td><code>/provider [add [slug]|slug]</code></td><td>Open picker, add/update a key, or switch.</td></tr>
-              <tr><td><code>/model [id]</code></td><td>Open picker or switch model.</td></tr>
+              <tr><td><code>/model [--session] [id]</code></td><td>Open the picker or switch model.</td></tr>
+              <tr><td><code>/diff [--staged|--unstaged|--untracked]</code></td><td>Browse local worktree changes.</td></tr>
+              <tr><td><code>/review [--staged|--include-untracked] [--include-nits]</code></td><td>Run a five-job review.</td></tr>
+              <tr><td><code>/steer &lt;correction&gt;</code></td><td>Guide an active turn.</td></tr>
+              <tr><td><code>/rewind</code></td><td>Choose a checkpoint and preview recovery.</td></tr>
               <tr><td><code>/verbose [on|off]</code></td><td>Toggle live reasoning and detailed tool results.</td></tr>
               <tr><td><code>/effort [default|low|medium|high|xhigh|max|ultra|persistent]</code></td><td>Show or set supported reasoning effort.</td></tr>
               <tr><td><code>/spawn [--computer name] [--provider slug] [--model id] [--write] [--] &lt;prompt&gt;</code></td><td>Start a local or Packet Computer background agent.</td></tr>

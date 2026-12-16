@@ -5,6 +5,16 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Added
+
+- Browse local changes with `/diff` and launch a focused four-reviewer
+  workflow with `/review`. The latter uses five jobs including synthesis.
+- Use `Tab` or `/steer` to guide an active turn, and `/model --session`
+  to try a model without changing the launch default.
+- Foreground requests report temporary throttling and quota stops on
+  supported transports. `/rewind` preserves the original chat and offers
+  optional conflict-checked recovery of live local native edits.
+
 ### Changed
 
 - The terminal groups routine exploration, previews long command output

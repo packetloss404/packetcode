@@ -20,6 +20,13 @@ func rollbackBackup(backups BackupManager, filePath string) {
 	}
 }
 
+// Only the local session backup manager supports verified multi-edit rewind.
+func recordWrite(backups BackupManager, path string, content []byte) {
+	if recorder, ok := backups.(interface{ RecordWrite(string, []byte) }); ok {
+		recorder.RecordWrite(path, content)
+	}
+}
+
 // noopBackup is a BackupManager that does nothing — useful in tests and
 // in code paths where backups are explicitly unwanted.
 type noopBackup struct{}

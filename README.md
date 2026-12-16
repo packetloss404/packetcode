@@ -409,6 +409,21 @@ without repeating that summary. Run `/compact --keep 4` first if space is tight.
 
 Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Type `/` for command completion, or `//model` to send `/model` as prompt text.
 
+### Inspect and review local changes
+
+- `/diff` browses Git changes locally. Select a file to search its patch.
+- `/review` sends a bounded patch of staged and unstaged changes to four
+  read-only reviewers and a synthesis job on the active model. Use
+  `/review --staged` to check the next commit. Untracked files need
+  `--include-untracked`. See the [review limits](docs/manual.md#inspect-and-review-local-changes).
+- During an active turn, use `Tab` with a draft or `/steer <correction>` to
+  guide the next model request. `Enter` still queues a separate prompt.
+- `/model --session` changes the current conversation's model and leaves
+  the launch default alone. `Ctrl+T` toggles scope in the model picker.
+- `/rewind` opens a checkpoint picker. The original chat stays available.
+  [File recovery](docs/manual.md#rewind-a-conversation) covers live local
+  native edits only.
+
 ## Permission Modes
 
 The mode footer always shows the effective policy:
@@ -499,7 +514,11 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | Command | Purpose |
 | --- | --- |
 | `/provider [add [slug]\|slug]` | Open the provider picker, add/update a key, or switch. |
-| `/model [id]` | Open the model picker or switch models. |
+| `/model [--session] [id]` | Pick or switch models. Use `--session` to keep the saved default. |
+| `/diff [--staged\|--unstaged\|--untracked]` | Inspect local Git changes. |
+| `/review [--staged\|--include-untracked] [--include-nits]` | Run a five-job read-only review. |
+| `/steer <correction>` | Guide an active turn after its current tool batch. |
+| `/rewind` | Preview a previous prompt and choose what to restore. |
 | `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
 | `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra\|persistent]` | Show or set reasoning effort for models that expose it. |
 | `/spawn [--computer <name>] [--provider <slug>] [--model <id>] [--write] [--] <prompt>` | Start a local or remote background agent. |

@@ -44,7 +44,7 @@ func (a *App) chooseProvider(slug string) (tea.Model, tea.Cmd) {
 	err := a.applyProviderSwitch(slug)
 	if errors.Is(err, errCatalogNeeded) {
 		prov, _ := a.deps.Registry.Get(slug)
-		return a, a.beginCatalogSwitch(prov, "")
+		return a, a.beginCatalogSwitch(prov, "", false)
 	}
 	if err != nil {
 		a.conversation.AppendSystem("provider: " + err.Error())
@@ -57,17 +57,25 @@ func (a *App) chooseProvider(slug string) (tea.Model, tea.Cmd) {
 // Alt+M keybind via openModelPicker — same async loader, cache reuse,
 // and error surface.
 func (a *App) handleModelCommand(args []string) (tea.Model, tea.Cmd) {
-	if len(args) == 0 {
-		return a, a.openModelPicker()
+	sessionOnly := len(args) > 0 && args[0] == "--session"
+	if sessionOnly {
+		args = args[1:]
 	}
-	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
-		a.conversation.AppendSystem("model: usage: /model [id]")
+	if len(args) == 0 {
+		return a, a.openScopedModelPicker(sessionOnly)
+	}
+	if len(args) != 1 || strings.TrimSpace(args[0]) == "" || strings.HasPrefix(args[0], "--") {
+		a.conversation.AppendSystem("model: usage: /model [--session] [id]")
 		return a, nil
 	}
-	err := a.applyModelSwitch(args[0])
+	return a.selectModel(args[0], sessionOnly)
+}
+
+func (a *App) selectModel(id string, sessionOnly bool) (tea.Model, tea.Cmd) {
+	err := a.switchModel(id, sessionOnly)
 	if errors.Is(err, errCatalogNeeded) {
 		prov, _ := a.deps.Registry.Active()
-		return a, a.beginCatalogSwitch(prov, args[0])
+		return a, a.beginCatalogSwitch(prov, id, sessionOnly)
 	}
 	if err != nil {
 		a.conversation.AppendSystem("model: " + err.Error())

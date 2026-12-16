@@ -207,6 +207,9 @@ func (m *Model) focusID(id string) bool {
 	return false
 }
 
+// SetTitle updates the heading without clearing a filter or changing focus.
+func (m *Model) SetTitle(title string) { m.title = title }
+
 // SetSubtitle adds context beneath the title on terminals with enough room.
 func (m *Model) SetSubtitle(subtitle string) { m.subtitle = subtitle }
 
@@ -226,6 +229,13 @@ func (m *Model) SetSections(sections ...Section) {
 func (m *Model) Hide() {
 	m.visible = false
 	m.stopLoad()
+}
+
+// ReturnToList restores the search and cursor after inspecting an item.
+func (m *Model) ReturnToList() {
+	m.instance = nextInstance.Add(1)
+	m.visible = true
+	m.ensureCursorVisible()
 }
 
 // Visible reports whether the picker is currently on-screen.

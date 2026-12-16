@@ -47,6 +47,8 @@ const (
 // fan-out) the current {{.item}}. Provider/Model/SystemPrompt are optional
 // overrides; empty values fall through to the jobs.Manager defaults.
 type AgentSpec struct {
+	// Bundled reviews print a single summary. User specs cannot hide output.
+	summarized   bool
 	Prompt       string
 	Provider     string
 	Model        string
