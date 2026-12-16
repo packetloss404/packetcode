@@ -317,6 +317,11 @@ func TestApp_CtrlC_HidesApprovalModal(t *testing.T) {
 	if r.app.cancelTurn != nil {
 		t.Fatalf("cancelTurn should be nil after Ctrl+C")
 	}
+	// Wait for cancellation accounting to finish before TempDir cleanup.
+	pump.RunUntil(2*time.Second, func() bool { return !r.app.streaming })
+	if r.app.streaming {
+		t.Fatal("cancelled turn did not drain")
+	}
 }
 
 // TestApp_CtrlC_RendersTurnCancelledLine: after Ctrl+C mid-stream and a

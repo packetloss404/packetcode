@@ -244,6 +244,8 @@ Queued prompts run in order. `/queue` displays up to the first 20 with one-based
 If a turn or compaction fails, pending prompts pause for review. New prompts
 join the paused queue. Use `/queue resume` when idle to continue, `/queue drop N`
 to remove an entry, or `/queue clear` to discard pending work and start fresh.
+After a failed automatic summary, resuming skips that summary once for the
+affected prompt. To free space first, run `/compact --keep 4`.
 
 ## 3. Permission Modes and Approvals
 
@@ -445,7 +447,7 @@ packetcode --resume <session-id>
 /compact --keep 15
 ```
 
-Compaction summarizes older history while keeping complete recent exchanges. The default is to preserve 10 recent messages. Automatic compaction runs near the configured context threshold when enough history exists.
+Compaction summarizes older history while keeping complete recent exchanges. The default is to preserve 10 recent messages. Automatic compaction checks the configured threshold before interactive prompts and between tool rounds. If the next request would fill the window, PacketCode can keep a shorter tail with the latest complete tool exchange. A provider stall or Ctrl+C can interrupt a summary. Active summaries have no fixed two-minute limit.
 
 To use [provider-native input counts](providers.md#native-input-token-counts), set `native_token_count = true` in `[behavior]`. This is off by default because each eligible interactive turn sends the pending input to the active provider in an extra request. PacketCode waits up to three seconds, then uses its local estimate if the count is unavailable. Ctrl+C cancels the pending turn.
 
@@ -553,7 +555,7 @@ A job can be resubmitted once. Jobs that finished normally are not eligible, and
 
 ### Agent limits
 
-The default limits are four concurrent jobs, depth two, and 32 jobs during one packetcode run. Extra work waits in the queue. Token budgets can stop jobs at completed provider/tool boundaries. These limits are configurable under `[behavior]`.
+The default limits are four concurrent jobs, depth two, and 32 jobs during one packetcode run. Extra work waits in the queue. Parents lend their worker slot to other jobs while waiting for children. Token budgets stop jobs and workflows at request boundaries, including when usage is unconfirmed. These limits are configurable under `[behavior]`.
 
 ## 7. Workflows and Loops
 
@@ -644,14 +646,22 @@ Self-paced loops start another turn as soon as the previous one finishes:
 ```
 
 The model is asked to emit a versioned `packetcode-loop-decision` JSON block
-when finished. The legacy `LOOP_DONE` sentinel remains accepted. A self-paced
-loop stops after 25 iterations even if neither signal is produced.
+at the end of the final answer. A structured `continue` takes precedence.
+The legacy `LOOP_DONE` signal must appear alone on the final nonblank line.
+A self-paced loop stops after 25 iterations. Use an interval for slash
+commands, for example `/loop 5m /cost`.
 
-This scheduler limit is separate from the agent's no-progress detector. Any
-foreground, background, or ACP run stops earlier when the same tool executes
-with identical arguments and an identical result often enough inside the
-bounded detection window. The diagnostic names the repeated call; a changing
-result is treated as progress.
+The scheduler counts repetitions of a prompt. Within a single prompt,
+PacketCode continues past 25 tool rounds automatically. A round includes
+all the calls requested in one model response. Approvals, cancellation and
+token budgets still apply.
+
+By default, six identical rounds in the last ten stop a stalled task.
+PacketCode also stops if 25 consecutive rounds each repeat a round from the
+preceding 25, even when several tools alternate. A new combination of tools,
+executed arguments and results resets that count. Independently, 25 consecutive
+rounds in which all calls fail or are denied stop the task. See the
+[advanced guide](advanced-guide.md) for settings.
 
 Interval loops run once immediately and then on the interval:
 
@@ -786,7 +796,9 @@ command_prefix = ["rm", "-rf"]
 reason = "refuse broad recursive deletes"
 ```
 
-Zero token budgets disable budget-based stopping. `provider_max_retries` is the total number of attempts, including the first. `provider_stall_timeout` aborts a provider stream after that many silent seconds.
+[Anthropic output limits](providers.md#anthropic-output-limits) follow the model and available context. Set `max_tokens` in `[providers.anthropic]` to reduce the ceiling.
+
+Zero token budgets disable budget-based stopping. `provider_max_retries` is the total number of attempts, including the first. A generation with uncertain delivery is never automatically replayed. `provider_stall_timeout` aborts a provider stream after that many silent seconds.
 
 ### Custom OpenAI-compatible endpoint
 

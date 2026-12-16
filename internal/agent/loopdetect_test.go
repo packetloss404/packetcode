@@ -62,8 +62,9 @@ func (p *repeatingProvider) ChatCompletion(_ context.Context, _ provider.ChatReq
 // progressingTool answers differently every call — a poll watching a file a
 // build is still writing.
 type progressingTool struct {
-	name  string
-	calls int32
+	name      string
+	calls     int32
+	afterCall func(int32)
 }
 
 func (p *progressingTool) Name() string            { return p.name }
@@ -72,6 +73,9 @@ func (p *progressingTool) Schema() json.RawMessage { return json.RawMessage(`{"t
 func (p *progressingTool) RequiresApproval() bool  { return false }
 func (p *progressingTool) Execute(context.Context, json.RawMessage) (tools.ToolResult, error) {
 	n := atomic.AddInt32(&p.calls, 1)
+	if p.afterCall != nil {
+		p.afterCall(n)
+	}
 	return tools.ToolResult{Content: fmt.Sprintf("%d bytes written so far", n)}, nil
 }
 
@@ -113,15 +117,29 @@ func TestAgent_AbortsIdenticalRepeatedToolCall(t *testing.T) {
 func TestAgent_RepeatedCallWithChangingOutputIsNotALoop(t *testing.T) {
 	// The regression that would make this feature hated: an identical call is
 	// legitimate for as long as its answer keeps changing.
-	prov := &repeatingProvider{toolName: "read_file", stopAfter: 12}
+	const rounds = 52
+	prov := &repeatingProvider{toolName: "read_file", stopAfter: rounds}
 	pt := &progressingTool{name: "read_file"}
-	a, _, _ := newAgentRig(t, prov, pt)
+	a, sm, _ := newAgentRig(t, prov, pt)
 
-	evs := collect(a.Run(context.Background(), "watch the build"))
+	evs := collect(a.Run(t.Context(), "watch the build"))
 
 	require.NoError(t, errorFrom(evs))
-	assert.Equal(t, int32(12), atomic.LoadInt32(&pt.calls))
+	assert.EqualValues(t, rounds, pt.calls)
+	assert.EqualValues(t, rounds+1, prov.chatCount)
 	assert.Equal(t, EventDone, evs[len(evs)-1].Type)
+	messages := sm.Current().Messages
+	require.Len(t, messages, 2*rounds+2)
+	require.Equal(t, "watch the build", messages[0].Content)
+	for i := 0; i < rounds; i++ {
+		call, result := messages[2*i+1], messages[2*i+2]
+		require.Equal(t, provider.RoleAssistant, call.Role)
+		require.Len(t, call.ToolCalls, 1)
+		require.Equal(t, provider.RoleTool, result.Role)
+		require.Equal(t, call.ToolCalls[0].ID, result.ToolCallID)
+		require.Equal(t, fmt.Sprintf("%d bytes written so far", i+1), result.Content)
+	}
+	require.Equal(t, "finished", messages[len(messages)-1].Content)
 }
 
 func TestAgent_LoopDetectionSignsExecutedArguments(t *testing.T) {
@@ -143,16 +161,89 @@ func TestAgent_LoopDetectionSignsExecutedArguments(t *testing.T) {
 	assert.Equal(t, int32(6), atomic.LoadInt32(&rt.executed))
 }
 
-func TestAgent_LoopDetectionDisabledRunsToTheIterationCap(t *testing.T) {
-	prov := &repeatingProvider{toolName: "read_file"}
+func TestAgent_LoopDetectionDisabledAllowsProgress(t *testing.T) {
+	prov := &repeatingProvider{toolName: "read_file", stopAfter: 28,
+		argsFor: func(turn int) string { return fmt.Sprintf(`{"page":%d}`, turn) },
+	}
 	rt := &recordingTool{name: "read_file"}
 	a, _, _ := newAgentRig(t, prov, rt)
 	a.loopDetection = LoopDetectionConfig{Disabled: true}
 
-	err := errorFrom(collect(a.Run(context.Background(), "read the file")))
+	evs := collect(a.Run(t.Context(), "read all pages"))
+	require.NoError(t, errorFrom(evs))
+	require.EqualValues(t, 28, rt.executed)
+	require.Equal(t, EventDone, evs[len(evs)-1].Type)
+}
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "exceeded 25 tool iterations")
+func TestAgent_StopsCyclingToolRounds(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("disabled=%t", disabled), func(t *testing.T) {
+			// Alternating calls each occur only five times in a ten-turn window.
+			prov := &repeatingProvider{toolName: "read_file", stopAfter: 40,
+				argsFor: func(turn int) string { return fmt.Sprintf(`{"page":%d}`, turn%2) },
+			}
+			rt := &recordingTool{name: "read_file"}
+			a, _, _ := newAgentRig(t, prov, rt)
+			a.loopDetection.Disabled = disabled
+			err := errorFrom(collect(a.Run(t.Context(), "read the file")))
+			require.ErrorContains(t, err, "no progress")
+			require.ErrorContains(t, err, "read_file")
+			require.EqualValues(t, 27, rt.executed)
+		})
+	}
+}
+
+func TestAgent_LateRepetitionStillStops(t *testing.T) {
+	prov := &repeatingProvider{toolName: "read_file", stopAfter: 40,
+		argsFor: func(turn int) string { return fmt.Sprintf(`{"page":%d}`, min(turn, 24)) },
+	}
+	a, _, _ := newAgentRig(t, prov, &recordingTool{name: "read_file"})
+	err := errorFrom(collect(a.Run(t.Context(), "read pages")))
+	require.ErrorContains(t, err, "loop detected")
+	require.EqualValues(t, 29, prov.chatCount)
+}
+
+func TestAgent_LongToolRunHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	prov := &repeatingProvider{toolName: "read_file", stopAfter: 30}
+	pt := &progressingTool{name: "read_file", afterCall: func(n int32) {
+		if n == 26 {
+			cancel()
+		}
+	}}
+	a, _, _ := newAgentRig(t, prov, pt)
+	err := errorFrom(collect(a.Run(ctx, "watch the build")))
+	require.ErrorIs(t, err, context.Canceled)
+	require.EqualValues(t, 26, prov.chatCount, "no further request after cancellation")
+}
+
+func TestAgent_LongToolRunHonorsBudget(t *testing.T) {
+	prov := &scriptedProvider{}
+	for i := range 26 {
+		prov.turns = append(prov.turns, []provider.StreamEvent{
+			{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{ID: fmt.Sprintf("c%d", i), Name: "read_file", ArgumentsDelta: `{}`}},
+			{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{}},
+			{Type: provider.EventDone, Usage: &provider.Usage{InputTokens: 8, OutputTokens: 2}},
+		})
+	}
+	a, sm, _ := newAgentRig(t, prov, &progressingTool{name: "read_file"})
+	a.tokenBudget = 260
+	err := errorFrom(collect(a.Run(t.Context(), "watch the build")))
+	require.ErrorContains(t, err, "used 260 tokens (budget 260)")
+	require.EqualValues(t, 26, prov.chatCount)
+	require.Equal(t, 208, sm.Current().TokenUsage.TotalInput)
+	require.Equal(t, 52, sm.Current().TokenUsage.TotalOutput)
+}
+
+func TestLoopDetector_NewResultResetsStallCount(t *testing.T) {
+	d := newLoopDetector(LoopDetectionConfig{Disabled: true})
+	for _, result := range []string{"starting", "running", "done"} {
+		for range 25 {
+			require.NoError(t, d.observe([]toolObservation{{name: "status", arguments: "{}", content: result}}))
+		}
+	}
+	require.Len(t, d.recent, 25)
 }
 
 func TestAgent_LoopWindowIsPerRun(t *testing.T) {

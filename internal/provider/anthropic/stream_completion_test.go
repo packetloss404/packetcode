@@ -27,7 +27,7 @@ func TestStreamRequiresMessageStop(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ch := make(chan provider.StreamEvent, 16)
 			guard, ctx := provider.NewStallGuard(context.Background(), 0)
-			parseSSE(ctx, ctx, guard, io.NopCloser(strings.NewReader(tc.body)), ch)
+			parseSSE(ctx, ctx, guard, io.NopCloser(strings.NewReader(tc.body)), ch, defaultMaxTokens)
 			var gotErr error
 			var done bool
 			for ev := range ch {

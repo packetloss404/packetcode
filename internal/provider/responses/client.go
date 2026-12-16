@@ -456,9 +456,23 @@ type sseItem struct {
 }
 
 type sseResponse struct {
+	Incomplete *struct {
+		Reason string `json:"reason"`
+	} `json:"incomplete_details"`
 	Status string    `json:"status"`
 	Usage  *sseUsage `json:"usage"`
 	Error  *sseError `json:"error"`
+}
+
+func (r *sseResponse) receipt() *provider.Usage {
+	if r == nil || r.Usage == nil {
+		return nil
+	}
+	u := r.Usage
+	if u.InputTokens == nil || u.OutputTokens == nil || *u.InputTokens < 0 || *u.OutputTokens < 0 || u.InputTokensDetails.CachedTokens < 0 || u.InputTokensDetails.CachedTokens > *u.InputTokens {
+		return nil
+	}
+	return &provider.Usage{InputTokens: *u.InputTokens, OutputTokens: *u.OutputTokens, CacheReadInputTokens: u.InputTokensDetails.CachedTokens}
 }
 
 type sseError struct {
@@ -467,8 +481,8 @@ type sseError struct {
 }
 
 type sseUsage struct {
-	InputTokens        int `json:"input_tokens"`
-	OutputTokens       int `json:"output_tokens"`
+	InputTokens        *int `json:"input_tokens"`
+	OutputTokens       *int `json:"output_tokens"`
 	InputTokensDetails struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"input_tokens_details"`
@@ -527,6 +541,18 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interf
 			return
 		}
 
+		// Some compatible endpoints put the failure only in the
+		// response envelope. It overrides the outer completion label.
+		if ev.Type == "response.completed" && ev.Response != nil {
+			switch ev.Response.Status {
+			case "incomplete", "failed", "cancelled":
+				ev.Type = "response." + ev.Response.Status
+			default:
+				if ev.Response.Error != nil {
+					ev.Type = "response.failed"
+				}
+			}
+		}
 		switch ev.Type {
 		case "response.output_text.delta":
 			if ev.Delta != "" {
@@ -611,32 +637,24 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interf
 			}
 
 		case "response.completed":
-			// Close any calls that somehow never emitted a done frame.
-			for idx := range calls {
-				if !sink.Send(provider.StreamEvent{
-					Type:     provider.EventToolCallEnd,
-					ToolCall: &provider.ToolCallDelta{Index: idx},
-				}) {
-					return
-				}
+			// A completed response does not repair an unfinished item.
+			if len(calls) > 0 {
+				sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("response ended with an incomplete tool call"), Usage: ev.Response.receipt()})
+				return
 			}
-			done := provider.StreamEvent{Type: provider.EventDone}
-			if ev.Response != nil && ev.Response.Usage != nil {
-				done.Usage = &provider.Usage{
-					InputTokens:          ev.Response.Usage.InputTokens,
-					OutputTokens:         ev.Response.Usage.OutputTokens,
-					CacheReadInputTokens: ev.Response.Usage.InputTokensDetails.CachedTokens,
-				}
-			}
+			done := provider.StreamEvent{Type: provider.EventDone, Usage: ev.Response.receipt()}
 			sink.Send(done)
 			return
 
-		case "response.failed", "response.incomplete":
+		case "response.failed", "response.incomplete", "response.cancelled":
 			msg := "response " + strings.TrimPrefix(ev.Type, "response.")
+			if ev.Response != nil && ev.Response.Incomplete != nil && ev.Response.Incomplete.Reason != "" {
+				msg += ": " + ev.Response.Incomplete.Reason
+			}
 			if ev.Response != nil && ev.Response.Error != nil && ev.Response.Error.Message != "" {
 				msg = ev.Response.Error.Message
 			}
-			if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("%s", msg)}) {
+			if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("%s", msg), Usage: ev.Response.receipt()}) {
 				return
 			}
 			return

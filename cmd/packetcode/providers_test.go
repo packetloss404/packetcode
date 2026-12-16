@@ -185,3 +185,12 @@ func TestConfigProblems_FlagsCodexEffortNoModelOffers(t *testing.T) {
 	assert.Contains(t, problems[0], `reasoning_effort "hgih" is not offered by any Codex model`)
 	assert.Contains(t, configProblems(cfg), problems[0])
 }
+
+func TestAnthropicOutputLimitConfig(t *testing.T) {
+	cfg := config.Default()
+	cfg.Providers["anthropic"] = config.ProviderConfig{MaxTokens: -1}
+	require.Contains(t, providerConfigProblems(cfg), "[providers.anthropic] max_tokens must be non-negative, using the model default")
+	cfg.Providers["anthropic"] = config.ProviderConfig{MaxTokens: 32000}
+	require.Empty(t, providerConfigProblems(cfg))
+	require.Equal(t, "anthropic", providerFactoriesFromConfig(cfg)["anthropic"]("").Slug())
+}

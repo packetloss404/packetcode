@@ -223,6 +223,7 @@ type DefaultConfig struct {
 }
 
 type ProviderConfig struct {
+	MaxTokens       int                   `toml:"max_tokens,omitempty"` // Anthropic output ceiling, 0 for model default
 	Type            string                `toml:"type,omitempty"`
 	APIKey          string                `toml:"api_key"`
 	APIKeyEnv       string                `toml:"api_key_env,omitempty"`
@@ -342,11 +343,9 @@ type BehaviorConfig struct {
 	BackgroundTokenBudget     int    `toml:"background_token_budget"`
 	WorkflowTokenBudget       int    `toml:"workflow_token_budget"`
 
-	// Loop detection aborts a run that keeps making the same tool call with
-	// the same result. These exist because the detector infers "no progress"
-	// from identical output, and a legitimate poll returning a constant value
-	// looks identical -- so an operator must be able to loosen or disable it
-	// without a rebuild. Zero means use the built-in defaults.
+	// Tune or disable the early repeat check for tools that legitimately
+	// poll the same value. The prolonged-stall safeguard remains active.
+	// Zero window and threshold values use the built-in defaults.
 	LoopDetectionDisabled  bool `toml:"loop_detection_disabled"`
 	LoopDetectionWindow    int  `toml:"loop_detection_window"`
 	LoopDetectionThreshold int  `toml:"loop_detection_threshold"`

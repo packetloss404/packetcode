@@ -1,15 +1,20 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"math/rand"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/packetcode/packetcode/internal/diaglog"
@@ -101,6 +106,53 @@ func isRetryableStatus(code int) bool {
 	return false
 }
 
+// ErrDeliveryUncertain means a generation could already have started.
+var ErrDeliveryUncertain = errors.New("generation delivery uncertain, check provider activity before retrying")
+
+// A generation POST can only be repeated on proof of non-delivery or an
+// explicit rejection. An empty response is not proof of an unsent request.
+func generationAttempt(ctx context.Context, client *http.Client, req *http.Request) (*http.Response, error) {
+	var connected atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+	req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
+	req.GetBody = nil
+	// Do not follow a redirect or let an intermediary replay a generation.
+	clientCopy := *client
+	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := clientCopy.Do(req)
+	if err != nil {
+		var op *net.OpError
+		if !connected.Load() && errors.As(err, &op) && op.Op == "dial" {
+			return nil, err
+		}
+		return nil, errors.Join(ErrDeliveryUncertain, ctx.Err())
+	}
+	if code := resp.StatusCode; code == http.StatusRequestTimeout || (code >= http.StatusInternalServerError && code != 529) {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("HTTP %d: %w", code, ErrDeliveryUncertain)
+	}
+	return resp, nil
+}
+
+// Retry overload responses only when they carry no sign of generation,
+// exhausted credit, or an incomplete rejection body.
+func retryOverload(resp *http.Response) bool {
+	const maxBody = 32 << 10
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	if err != nil || len(data) > maxBody || strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+		return false
+	}
+	lower := strings.ToLower(string(data))
+	for _, marker := range []string{"quota", "billing", "credit", "insufficient", "payment", "balance", "spend_limit", "budget", "data:", `"choices"`, `"usage"`, `"output"`} {
+		if strings.Contains(lower, marker) {
+			return false
+		}
+	}
+	return true
+}
+
 // DoWithRetry issues the request produced by newReq, retrying transient
 // failures with exponential backoff and jitter. It returns the first
 // response whose status is not retryable (including any 2xx) for the caller
@@ -108,8 +160,8 @@ func isRetryableStatus(code int) bool {
 // response arrived.
 //
 // newReq must build a fresh *http.Request on each call because the request
-// body is consumed per attempt. Retries happen only before the response
-// body is read, so a streamed response is never replayed. The returned
+// body is consumed per attempt. Generation POSTs retry only on a failed
+// dial or an explicit overload rejection before generation. The returned
 // response body is owned by the caller.
 func DoWithRetry(ctx context.Context, client *http.Client, cfg RetryConfig, newReq func() (*http.Request, error)) (*http.Response, error) {
 	cfg = cfg.normalized()
@@ -124,12 +176,19 @@ func DoWithRetry(ctx context.Context, client *http.Client, cfg RetryConfig, newR
 			return nil, err
 		}
 		started := time.Now()
-		resp, err := client.Do(req)
+		var resp *http.Response
+		generation := req.Method == http.MethodPost
+		if generation {
+			resp, err = generationAttempt(ctx, client, req)
+		} else {
+			resp, err = client.Do(req)
+		}
 		logAttempt(req, resp, err, attempt, cfg.MaxAttempts, time.Since(started))
 		if err != nil {
 			lastErr = err
-			// Legacy retry policy. Native Savant separately proves non-delivery
-			// before retrying a generation.
+			if errors.Is(err, ErrDeliveryUncertain) {
+				return nil, err
+			}
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
@@ -138,6 +197,16 @@ func DoWithRetry(ctx context.Context, client *http.Client, cfg RetryConfig, newR
 			}
 			if werr := waitBackoff(ctx, cfg, attempt, 0); werr != nil {
 				return nil, werr
+			}
+			continue
+		}
+		if generation {
+			if attempt >= cfg.MaxAttempts || (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != 529) || !retryOverload(resp) {
+				return resp, nil
+			}
+			_ = resp.Body.Close()
+			if err := cfg.WaitBounded(ctx, attempt, resp.Header.Get("Retry-After")); err != nil {
+				return nil, err
 			}
 			continue
 		}

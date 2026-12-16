@@ -262,7 +262,7 @@ func TestProvider_ChatCompletion_StreamsToolCall(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, startCount)
-	assert.GreaterOrEqual(t, deltaCount, 2)
+	assert.Equal(t, 1, deltaCount, "publish one validated argument object after the batch finishes")
 	assert.Equal(t, 1, endCount)
 	assert.Equal(t, "read_file", name)
 	assert.Equal(t, "call_1", id)

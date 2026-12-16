@@ -35,6 +35,7 @@ func (p *verifyRootProvider) ChatCompletion(ctx context.Context, req provider.Ch
 		ch <- provider.StreamEvent{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{Index: 0, ID: "c1", Name: name}}
 		ch <- provider.StreamEvent{Type: provider.EventToolCallDelta, ToolCall: &provider.ToolCallDelta{Index: 0, ArgumentsDelta: args}}
 		ch <- provider.StreamEvent{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{Index: 0}}
+		ch <- provider.StreamEvent{Type: provider.EventDone, Usage: &provider.Usage{InputTokens: 1, OutputTokens: 1}}
 	}
 	done := func(text string) {
 		ch <- provider.StreamEvent{Type: provider.EventTextDelta, TextDelta: text}

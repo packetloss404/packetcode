@@ -129,7 +129,6 @@ func TestCompactionFailurePausesPendingPrompts(t *testing.T) {
 		t.Run(map[bool]string{true: "provider failure", false: "changed session"}[failed], func(t *testing.T) {
 			r := newTestApp(t)
 			r.app.streaming = true
-			r.app.skipAutoCompactOnce = true
 			r.app.queueInput("large pending prompt")
 			msg := compactDoneMsg{sessionID: "different-session"}
 			if failed {
@@ -138,7 +137,6 @@ func TestCompactionFailurePausesPendingPrompts(t *testing.T) {
 			r.app.handleCompactDone(msg)
 			require.True(t, r.app.queuePaused)
 			require.False(t, r.app.streaming)
-			require.False(t, r.app.skipAutoCompactOnce)
 			require.Len(t, r.app.queuedInputs, 1)
 		})
 	}
@@ -173,11 +171,9 @@ func TestCompactionSaveFailurePausesPendingPrompts(t *testing.T) {
 	// A directory at the target filename makes atomic publication fail.
 	require.NoError(t, os.Mkdir(path, 0o700))
 	r.app.streaming = true
-	r.app.skipAutoCompactOnce = true
 	r.app.queueInput("pending")
 	r.app.handleCompactDone(compactDoneMsg{sessionID: cur.ID, after: []provider.Message{{Role: provider.RoleUser, Content: "summary"}}})
 	require.True(t, r.app.queuePaused)
-	require.False(t, r.app.skipAutoCompactOnce)
 	require.Len(t, r.app.queuedInputs, 1)
 	convContains(t, r.app, "compact: save failed")
 }

@@ -186,6 +186,7 @@ func (t *SpawnAgentTool) Execute(ctx context.Context, raw json.RawMessage) (Tool
 	if timeout <= 0 {
 		timeout = spawnAgentDefaultWaitTimeout
 	}
+	defer yieldForJobWait(ctx)()
 	return t.waitAndReport(ctx, snap, timeout)
 }
 

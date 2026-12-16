@@ -4,17 +4,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-// Defaults for the sliding-window loop detector. A window of 10 turns with a
-// threshold of 5 aborts a fully stuck run around its sixth tool turn — well
-// before maxToolIterations, and with a reason attached.
+// The short window catches one stuck call. The longer guard catches cycles
+// such as A, B, A, B where neither call exceeds the short-window threshold.
 const (
 	defaultLoopWindowTurns = 10
 	defaultLoopThreshold   = 5
+	maxStalledToolTurns    = 25
 )
 
 // LoopDetectionSettings builds a config from plain values, so each call site
@@ -24,11 +25,8 @@ func LoopDetectionSettings(disabled bool, window, threshold int) LoopDetectionCo
 	return LoopDetectionConfig{Disabled: disabled, WindowTurns: window, Threshold: threshold}
 }
 
-// LoopDetectionConfig tunes the loop detector. Zero values take the defaults
-// above, so callers that do not care can leave it unset. The knobs exist
-// because the failure mode of getting this wrong is aborting a legitimate run:
-// an operator must be able to loosen the threshold, or switch detection off,
-// without a rebuild.
+// LoopDetectionConfig tunes the early repeat check. Disabling that check
+// still leaves the independent safeguard against prolonged stalls.
 type LoopDetectionConfig struct {
 	Disabled    bool
 	WindowTurns int // turns retained in the sliding window
@@ -44,25 +42,16 @@ type toolObservation struct {
 	name      string
 	arguments string
 	content   string
+	failed    bool
 }
 
-// turnFingerprint is one turn's collapsed signature plus the tool names behind
-// it, kept so the abort can say which call repeated. Naming it is the point:
-// "exceeded N tool iterations" never explained itself, and for background jobs
-// this text is all the user gets in Job.Error.
+// turnFingerprint includes tool names for the diagnostic in Job.Error.
 type turnFingerprint struct {
 	signature string
 	names     []string
 }
 
 // loopDetector aborts a run whose tool calls have stopped making progress.
-//
-// maxToolIterations cannot tell "25 useful steps" from "the same failing
-// read_file 25 times" — it just runs out and reports a count. The detector
-// collapses each turn's tool calls into one signature and watches a sliding
-// window of recent turns; a signature recurring more than the threshold means
-// the model asked for exactly the same work and got exactly the same answer,
-// repeatedly.
 //
 // The signature covers the output as well as the call, which is what keeps a
 // legitimate repeat alive: polling a file while a build writes it produces
@@ -71,16 +60,16 @@ type turnFingerprint struct {
 // State belongs to a single run invocation. Hanging it off callAssembler (or
 // the Agent) would leak one user turn's window into the next.
 type loopDetector struct {
-	windowTurns int
-	threshold   int
-	recent      []turnFingerprint
+	windowTurns  int
+	threshold    int
+	recent       []string
+	stalled      int
+	failedRounds int
 }
 
-// newLoopDetector returns nil when detection is disabled; every method is
-// nil-safe, so the caller needs no branch.
 func newLoopDetector(cfg LoopDetectionConfig) *loopDetector {
 	if cfg.Disabled {
-		return nil
+		return &loopDetector{}
 	}
 	d := &loopDetector{windowTurns: cfg.WindowTurns, threshold: cfg.Threshold}
 	if d.windowTurns <= 0 {
@@ -101,15 +90,43 @@ func (d *loopDetector) observe(obs []toolObservation) error {
 		return nil
 	}
 
+	// A model can vary the arguments on every failed attempt and never
+	// repeat a fingerprint. A successful call breaks this separate streak.
+	d.failedRounds++
+	for _, o := range obs {
+		if !o.failed {
+			d.failedRounds = 0
+			break
+		}
+	}
 	fp := fingerprintTurn(obs)
-	d.recent = append(d.recent, fp)
-	if len(d.recent) > d.windowTurns {
-		d.recent = d.recent[len(d.recent)-d.windowTurns:]
+	if d.failedRounds >= maxStalledToolTurns {
+		return fmt.Errorf("loop detected: no progress after %d tool rounds with no successful calls (latest: %s)", d.failedRounds, strings.Join(fp.names, ", "))
+	}
+	// Compare with *previous* rounds before inserting this one. A new
+	// argument, tool or result resets the stall count, even on round 25.
+	previous := d.recent[max(0, len(d.recent)-maxStalledToolTurns):]
+	if slices.Contains(previous, fp.signature) {
+		d.stalled++
+		if d.stalled >= maxStalledToolTurns {
+			return fmt.Errorf("loop detected: no progress for %d tool rounds, each repeated recent calls and results (latest: %s)", d.stalled, strings.Join(fp.names, ", "))
+		}
+	} else {
+		d.stalled = 0
 	}
 
+	d.recent = append(d.recent, fp.signature)
+	keep := max(d.windowTurns, maxStalledToolTurns)
+	if len(d.recent) > keep {
+		d.recent = d.recent[len(d.recent)-keep:]
+	}
+	if d.windowTurns == 0 {
+		return nil
+	}
+	window := d.recent[max(0, len(d.recent)-d.windowTurns):]
 	repeats := 0
-	for _, prev := range d.recent {
-		if prev.signature == fp.signature {
+	for _, prev := range window {
+		if prev == fp.signature {
 			repeats++
 		}
 	}
@@ -119,7 +136,7 @@ func (d *loopDetector) observe(obs []toolObservation) error {
 	// "was called" rather than "ran": a call the policy or the user keeps
 	// refusing never runs, and is just as stuck.
 	return fmt.Errorf("loop detected: %s was called %d times in the last %d tool turns with identical arguments and identical output, so this run was stopped for making no progress — check whether the target exists or change the approach before retrying",
-		strings.Join(fp.names, ", "), repeats, len(d.recent))
+		strings.Join(fp.names, ", "), repeats, len(window))
 }
 
 // fingerprintTurn hashes the turn's (name, executed arguments, result) triples.

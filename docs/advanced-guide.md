@@ -289,6 +289,11 @@ workflow_token_budget = 0
 - `background_token_budget` is checked at completed provider/tool boundaries; `0` disables it.
 - `workflow_token_budget` prevents later steps from starting after the aggregate boundary. An already-running parallel step may finish above it.
 
+A missing usage report stops a budgeted job or workflow before another
+generation, verifier or retry. A parent waiting for `spawn_agent` or
+`collect_agent_results` lends its slot to queued work, then reacquires a
+slot before continuing. This also works with one worker.
+
 The model-facing `spawn_agent` tool uses the same manager. A synchronous spawn can wait for a compact result; asynchronous results can be joined with `collect_agent_results`. Built-in profiles classify collection as read-only and allow it automatically, though an explicit session rule can require approval.
 
 ### A practical fan-out pattern
@@ -441,17 +446,34 @@ Loops repeat a foreground prompt or slash command:
 /loop stop all
 ```
 
-Self-paced loops ask for a versioned `packetcode-loop-decision` JSON block and
-also accept the legacy `LOOP_DONE` sentinel. They stop after 25 iterations even
+Self-paced loops check a trailing `packetcode-loop-decision` JSON block in
+the final answer. A structured `continue` takes precedence. The legacy
+`LOOP_DONE` must stand alone on the last nonblank line. For slash commands
+use an interval, such as `/loop 5m /cost`. Self-paced loops stop after 25 iterations even
 when the model never returns a valid stop decision. Interval loops run
 immediately and then on the interval. Later ticks skip during foreground
 activity or while the prompt queue is paused. `/loop stop` removes the loop's
 queued iterations, and Ctrl+C stops self-paced continuation.
 
-The 25-turn scheduler ceiling is not the only loop guard. Foreground,
-background, and ACP runs also share a bounded no-progress detector that stops
-repeated tool calls with identical executed arguments and identical results,
-and names the repeated call in the error. A changing result is progress.
+The scheduler counts repeated prompts. Inside one prompt, foreground,
+background and ACP agents continue past 25 tool rounds automatically.
+Each round includes all the tools requested in one model response.
+The agent compares tool names, executed arguments and results, ignoring
+the order of parallel calls.
+
+- By default, six matching rounds in the last ten stop the task. Under
+  `[behavior]`, `loop_detection_window` and `loop_detection_threshold`
+  tune this check. Set `loop_detection_disabled = true` to disable it.
+- A separate safeguard stops cycles when 25 consecutive rounds each match
+  one of the previous 25. A new combination resets the count. This safeguard
+  stays active even when the early check is disabled.
+- A run also stops after 25 consecutive rounds with no successful call,
+  including denied calls. Changing failing arguments does not reset that
+  count. A successful call does.
+
+Changing arguments or results can keep a task running and consuming tokens.
+Use Ctrl+C to cancel foreground work or set `background_token_budget` to
+bound background jobs.
 
 **Limits:** explicit pipeline stages beyond ordered phases/steps are not
 shipped. Verification and retries are process-local orchestration, and a loop
@@ -480,10 +502,17 @@ The request estimate includes the system prompt, transcript, tool-call arguments
 /cost reset --yes           irreversibly reset the cost tally
 ```
 
-Automatic compaction runs before a turn when request occupancy reaches
-`auto_compact_threshold` and there is enough older history to summarize.
+PacketCode checks `auto_compact_threshold` before interactive prompts and
+between tool rounds. Continuations use local estimates and the last reported
+occupancy where applicable. Summary requests count against budgets. A summary
+preserves whole tool groups and normally keeps ten recent messages. At capacity
+it can shorten the tail to the most recent complete exchange. Provider stall
+detection and Ctrl+C apply throughout. If an automatic summary fails before
+an interactive prompt, `/queue resume` skips that summary once for that prompt.
+
 With [native token counting](providers.md#native-input-token-counts)
-enabled, a supported provider's input count decides whether to compact.
+enabled, a supported provider's input count decides whether to compact
+before the initial interactive prompt.
 If the local estimate would have led to a different decision, the terminal
 shows both counts. An error or three-second timeout falls back to the local
 check. Ctrl+C discards the pending turn even if a reply is already buffered.

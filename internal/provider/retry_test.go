@@ -2,8 +2,11 @@ package provider
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -149,5 +152,45 @@ func TestRetryConfigForAttempts(t *testing.T) {
 	}
 	if c := RetryConfigForAttempts(5); c.MaxAttempts != 5 {
 		t.Errorf("attempts(5) MaxAttempts = %d, want 5", c.MaxAttempts)
+	}
+}
+
+func TestGenerationRetryRequiresSafeRejection(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		body      string
+		attempts  int32
+		uncertain bool
+	}{
+		{"timeout", http.StatusRequestTimeout, "", 1, true},
+		{"proxy failure", http.StatusBadGateway, "", 1, true},
+		{"redirect", http.StatusTemporaryRedirect, "", 1, false},
+		{"overload", 529, "overloaded", 2, false},
+		{"rate limit", http.StatusTooManyRequests, "slow down", 2, false},
+		{"quota", http.StatusTooManyRequests, `{"error":{"code":"insufficient_quota"}}`, 1, false},
+		{"generation", http.StatusTooManyRequests, `{"usage":{"input_tokens":9}}`, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var n atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if n.Add(1) == 1 {
+					w.Header().Set("Location", "/redirect")
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.body)
+				}
+			}))
+			defer srv.Close()
+			resp, err := DoWithRetry(t.Context(), srv.Client(), fastRetry(3), func() (*http.Request, error) {
+				return http.NewRequest(http.MethodPost, srv.URL, strings.NewReader("prompt"))
+			})
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			if errors.Is(err, ErrDeliveryUncertain) != tc.uncertain || n.Load() != tc.attempts {
+				t.Fatalf("attempts=%d, error=%v", n.Load(), err)
+			}
+		})
 	}
 }

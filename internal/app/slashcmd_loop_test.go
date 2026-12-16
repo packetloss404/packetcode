@@ -349,3 +349,21 @@ func TestLoopSelfPaced_StopsWhenTurnFailed(t *testing.T) {
 		t.Fatalf("activeLoopID should be cleared, got %q", r.app.activeLoopID)
 	}
 }
+
+func TestLoopIgnoresExamplesInFinalAnswer(t *testing.T) {
+	for _, text := range []string{
+		"The word LOOP_DONE appears in the documentation.",
+		"LOOP_DONE\nMore work remains.",
+		`<packetcode-loop-decision>{"version":1,"decision":"stop"}</packetcode-loop-decision> is an example.`,
+	} {
+		r := newTestApp(t)
+		r.app.streaming = true
+		r.app.loops = map[string]*loopState{"loop1": {id: "loop1", body: "test", mode: loopSelfPaced, iterations: 1}}
+		r.app.activeLoopID = "loop1"
+		r.app.lastAgentText = text
+		r.app.onLoopTurnDone()
+		if len(r.app.queuedInputs) != 1 {
+			t.Fatalf("unexpected stop on %q", text)
+		}
+	}
+}

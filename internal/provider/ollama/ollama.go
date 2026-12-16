@@ -475,8 +475,8 @@ type chatChunk struct {
 	} `json:"message"`
 	Done               bool   `json:"done"`
 	DoneReason         string `json:"done_reason,omitempty"`
-	PromptEvalCount    int    `json:"prompt_eval_count,omitempty"`
-	EvalCount          int    `json:"eval_count,omitempty"`
+	PromptEvalCount    *int   `json:"prompt_eval_count,omitempty"`
+	EvalCount          *int   `json:"eval_count,omitempty"`
 	PromptEvalDuration int64  `json:"prompt_eval_duration,omitempty"` // nanoseconds
 	EvalDuration       int64  `json:"eval_duration,omitempty"`        // nanoseconds
 	LoadDuration       int64  `json:"load_duration,omitempty"`        // nanoseconds
@@ -679,15 +679,16 @@ func (p *Provider) parseOllamaStream(ctx, sctx context.Context, guard *provider.
 		}
 
 		if chunk.Done {
-			lastUsage = &provider.Usage{
-				InputTokens:  chunk.PromptEvalCount,
-				OutputTokens: chunk.EvalCount,
+			var in, out int
+			if chunk.PromptEvalCount != nil && chunk.EvalCount != nil && *chunk.PromptEvalCount >= 0 && *chunk.EvalCount >= 0 {
+				in, out = *chunk.PromptEvalCount, *chunk.EvalCount
+				lastUsage = &provider.Usage{InputTokens: in, OutputTokens: out}
 			}
 			// Record generation timings so the UI can show tokens/sec and
 			// time-to-first-token for the local model.
 			p.setLastGen(GenStats{
-				PromptTokens:       chunk.PromptEvalCount,
-				OutputTokens:       chunk.EvalCount,
+				PromptTokens:       in,
+				OutputTokens:       out,
 				PromptEvalDuration: time.Duration(chunk.PromptEvalDuration),
 				EvalDuration:       time.Duration(chunk.EvalDuration),
 				LoadDuration:       time.Duration(chunk.LoadDuration),
@@ -698,7 +699,7 @@ func (p *Provider) parseOllamaStream(ctx, sctx context.Context, guard *provider.
 			// OpenAI-compatible path rather than presenting a partial answer as
 			// complete. "stop" (and empty) is a normal completion.
 			if chunk.DoneReason == "length" {
-				if !sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("ollama response truncated (hit token limit; raise num_ctx or shorten the prompt)")}) {
+				if !sink.Send(provider.StreamEvent{Type: provider.EventError, Usage: lastUsage, Error: fmt.Errorf("ollama response truncated (hit token limit; raise num_ctx or shorten the prompt)")}) {
 					return
 				}
 				return
@@ -721,9 +722,7 @@ func (p *Provider) parseOllamaStream(ctx, sctx context.Context, guard *provider.
 		}
 		return
 	}
-	if !sink.Send(provider.StreamEvent{Type: provider.EventDone, Usage: lastUsage}) {
-		return
-	}
+	sink.Fail(fmt.Errorf("ollama stream ended before completion (missing done)"))
 }
 
 // Pricing — local inference is free.

@@ -28,16 +28,6 @@ import (
 	"github.com/packetcode/packetcode/internal/tools"
 )
 
-// maxToolIterations caps the back-and-forth between LLM and tools per
-// user message. Without a cap a misbehaving model could loop forever
-// (e.g. retrying read_file on a path that keeps not existing). 25 is high
-// enough for legitimate multi-step tasks and low enough to fail fast.
-//
-// It stays the backstop for churn that varies just enough to look like
-// progress; the degenerate repeat it names is caught far sooner, and with a
-// reason the user can act on, by loopDetector (loopdetect.go).
-const maxToolIterations = 25
-
 // EventType discriminates AgentEvent payloads.
 type EventType int
 
@@ -81,6 +71,7 @@ type AgentEvent struct {
 // Run() is safe to call repeatedly but not concurrently — the conversation
 // is intrinsically serial.
 type Agent struct {
+	requireUsage  bool
 	registry      *provider.Registry
 	toolRegistry  *tools.Registry
 	session       *session.Manager
@@ -92,6 +83,7 @@ type Agent struct {
 	systemPrompt  string
 	hooks         *hooks.Runner
 	tokenBudget   int
+	contextMgr    *ContextManager
 	sugarCache    SugarCacheConfig
 	conduitShadow ConduitShadowConfig
 	loopDetection LoopDetectionConfig
@@ -110,18 +102,20 @@ type ToolOutputStore interface {
 
 // Config bundles the agent's required dependencies.
 type Config struct {
-	Registry      *provider.Registry
-	Tools         *tools.Registry
-	Session       *session.Manager
-	CostTracker   *cost.Tracker
-	Approver      Approver
-	Policy        *permissions.Policy
-	SystemPrompt  string
-	Hooks         *hooks.Runner
-	TokenBudget   int // input+output tokens; zero disables the boundary check
-	SugarCache    SugarCacheConfig
-	ConduitShadow ConduitShadowConfig
-	LoopDetection LoopDetectionConfig // zero value enables detection with the defaults
+	RequireUsage         bool // an outer budget (e.g. a workflow) requires receipts
+	Registry             *provider.Registry
+	Tools                *tools.Registry
+	Session              *session.Manager
+	CostTracker          *cost.Tracker
+	Approver             Approver
+	Policy               *permissions.Policy
+	SystemPrompt         string
+	Hooks                *hooks.Runner
+	AutoCompactThreshold int
+	TokenBudget          int // input+output tokens; zero disables the boundary check
+	SugarCache           SugarCacheConfig
+	ConduitShadow        ConduitShadowConfig
+	LoopDetection        LoopDetectionConfig // zero value enables detection with the defaults
 	// ToolOutput bounds oversized tool results at the one chokepoint every
 	// native, MCP, and skill result passes through. Nil leaves results
 	// untouched, which is the pre-existing behavior.
@@ -147,6 +141,7 @@ func New(cfg Config) *Agent {
 		cfg.SugarCache.Privacy = provider.SugarPrivacyStandard
 	}
 	return &Agent{
+		requireUsage:  cfg.RequireUsage,
 		registry:      cfg.Registry,
 		toolRegistry:  cfg.Tools,
 		session:       cfg.Session,
@@ -156,6 +151,7 @@ func New(cfg Config) *Agent {
 		systemPrompt:  cfg.SystemPrompt,
 		hooks:         cfg.Hooks,
 		tokenBudget:   cfg.TokenBudget,
+		contextMgr:    NewContextManager(cfg.AutoCompactThreshold),
 		sugarCache:    cfg.SugarCache,
 		conduitShadow: cfg.ConduitShadow,
 		loopDetection: cfg.LoopDetection,
@@ -249,11 +245,15 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 		shadow = newConduitShadowState(a.conduitShadow, a.session, userMessage)
 	}
 
-	// The window belongs to this run: it must see one user message's turns and
-	// nothing from the message before it.
+	// Keep one detector and one user message for the whole task. A tool
+	// result requires a follow-up even when the task has taken many rounds.
 	loop := newLoopDetector(a.loopDetection)
 
-	for iter := 0; iter < maxToolIterations; iter++ {
+	for {
+		if err := ctx.Err(); err != nil {
+			events <- AgentEvent{Type: EventError, Error: err}
+			return
+		}
 		more, err := a.oneTurn(ctx, events, shadow, loop)
 		if err != nil {
 			events <- AgentEvent{Type: EventError, Error: err}
@@ -263,18 +263,11 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 			events <- AgentEvent{Type: EventDone}
 			return
 		}
-		if a.tokenBudget > 0 {
-			cur := a.session.Current()
-			if cur != nil {
-				used := cur.TokenUsage.TotalInput + cur.TokenUsage.TotalOutput
-				if used >= a.tokenBudget {
-					events <- AgentEvent{Type: EventError, Error: fmt.Errorf("token budget exhausted at turn boundary: used %d tokens (budget %d)", used, a.tokenBudget)}
-					return
-				}
-			}
+		if err := a.prepareContinuation(ctx, events); err != nil {
+			events <- AgentEvent{Type: EventError, Error: err}
+			return
 		}
 	}
-	events <- AgentEvent{Type: EventError, Error: fmt.Errorf("exceeded %d tool iterations", maxToolIterations)}
 }
 
 // PreflightRequest previews a pending user message without saving it, running
@@ -343,15 +336,15 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		}
 	}
 	_, savant := prov.(*subq.Provider)
-	if a.tokenBudget > 0 && cur != nil && cur.TokenUsage.UnconfirmedRequests > 0 {
-		return false, errors.New(UnconfirmedUsage)
+	if a.needsReceipt() && cur != nil && cur.TokenUsage.UnconfirmedRequests > 0 {
+		return false, ErrUnconfirmedUsage
 	}
 	shadow.start(ctx, prov, req)
 
 	stream, err := prov.ChatCompletion(ctx, req)
 	if err != nil {
 		shadow.providerFailure(ctx, err)
-		if savant && errors.Is(err, openaicompat.ErrSavantUncertain) {
+		if errors.Is(err, provider.ErrDeliveryUncertain) || errors.Is(err, openaicompat.ErrSavantUncertain) {
 			err = errors.Join(err, a.recordTurnUsage(prov, modelID, req.SessionID, nil, session.RequestContext{Unconfirmed: true}, events))
 		}
 		return false, fmt.Errorf("chat completion: %w", err)
@@ -384,7 +377,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			asm.append(ev.ToolCall)
 
 		case provider.EventToolCallEnd:
-			asm.end(ev.ToolCall.Index)
+			asm.end(ev.ToolCall)
 
 		case provider.EventDone:
 			completed = true
@@ -393,13 +386,14 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			}
 
 		case provider.EventError:
+			if ev.Error == nil {
+				ev.Error = errors.New("provider stream error")
+			}
 			shadow.providerFailure(ctx, ev.Error)
 			if ev.Usage != nil {
 				lastUsage = ev.Usage
 			}
-			if savant || lastUsage != nil {
-				err = a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, session.RequestContext{Unconfirmed: savant && lastUsage == nil}, events)
-			}
+			err = a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, session.RequestContext{Unconfirmed: lastUsage == nil}, events)
 			return false, errors.Join(ev.Error, err)
 		}
 	}
@@ -412,29 +406,28 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		content = ""
 	}
 	assistantMsg := provider.Message{Role: provider.RoleAssistant, Content: content, Reasoning: fullReasoning.String(), ToolCalls: calls}
-	if completed || lastUsage != nil || savant {
-		request := session.RequestContext{}
-		if completed && ctx.Err() == nil && (!savant || lastUsage == nil) {
-			request = estimateMissingCounts(req, assistantMsg, lastUsage)
-		}
-		request.Unconfirmed = savant && lastUsage == nil
-		if err := a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, request, events); err != nil {
-			return false, err
-		}
+	request := session.RequestContext{}
+	if completed && ctx.Err() == nil && (!savant || lastUsage == nil) {
+		request = estimateMissingCounts(req, assistantMsg, lastUsage)
 	}
-	if savant {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		if !completed {
-			return false, errors.New("interrupted SubQ stream")
-		}
-		if active := a.session.Current(); active == nil || active.ID != req.SessionID {
-			return false, errors.New("session changed during SubQ request")
-		}
-		if lastUsage == nil && a.tokenBudget > 0 {
-			return false, errors.New(UnconfirmedUsage)
-		}
+	request.Unconfirmed = lastUsage == nil
+	if err := a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, request, events); err != nil {
+		return false, err
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	if !completed {
+		return false, errors.New("interrupted provider stream")
+	}
+	if active := a.session.Current(); active == nil || active.ID != req.SessionID {
+		return false, errors.New("session changed during generation")
+	}
+	if a.needsReceipt() && lastUsage == nil {
+		return false, ErrUnconfirmedUsage
+	}
+	if err := asm.validate(); err != nil {
+		return false, err
 	}
 	for _, call := range calls {
 		if err := validateToolCall(call); err != nil {
@@ -465,7 +458,9 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	return true, nil
 }
 
-const UnconfirmedUsage = "SubQ usage unconfirmed. Check provider activity before retrying."
+const UnconfirmedUsage = "Provider usage unconfirmed. Check provider activity before retrying."
+
+func (a *Agent) needsReceipt() bool { return a.requireUsage || a.tokenBudget > 0 }
 
 func (a *Agent) recordTurnUsage(prov provider.Provider, modelID, sessionID string, u *provider.Usage, request session.RequestContext, events chan<- AgentEvent) error {
 	request.Window = prov.ContextWindow(modelID)
@@ -533,7 +528,7 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 			IsError: true,
 		}}
 		shadow.toolResult(ctx, call, tools.ToolResult{Content: "unknown tool", IsError: true})
-		return toolObservation{name: call.Name, arguments: call.Arguments, content: unknown},
+		return toolObservation{name: call.Name, arguments: call.Arguments, content: unknown, failed: true},
 			a.session.AddMessage(provider.Message{
 				Role:       provider.RoleTool,
 				ToolCallID: call.ID,
@@ -661,7 +656,7 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	if excerpt, capped := a.captureToolOutput(call.Name, res.Content); capped {
 		modelContent = excerpt
 	}
-	return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content},
+	return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content, failed: res.IsError},
 		a.session.AddMessage(provider.Message{
 			Role:         provider.RoleTool,
 			ToolCallID:   call.ID,
@@ -685,7 +680,7 @@ func (a *Agent) captureToolOutput(toolName, content string) (string, bool) {
 // that same text as the turn's observation, so a re-proposed and re-refused
 // call still registers as the non-progress it is.
 func (a *Agent) rejected(call provider.ToolCall, params json.RawMessage, reason string) (toolObservation, error) {
-	return toolObservation{name: call.Name, arguments: string(params), content: reason},
+	return toolObservation{name: call.Name, arguments: string(params), content: reason, failed: true},
 		a.session.AddMessage(provider.Message{
 			Role:       provider.RoleTool,
 			ToolCallID: call.ID,
@@ -788,7 +783,10 @@ func validateToolCall(call provider.ToolCall) error {
 // history remains complete; oversized tool results use the immutable bounded
 // projection recorded when the result first entered the session.
 func (a *Agent) buildMessages() []provider.Message {
-	cur := a.session.Current()
+	return a.messagesFor(a.session.Current())
+}
+
+func (a *Agent) messagesFor(cur *session.Session) []provider.Message {
 	var msgs []provider.Message
 	if a.systemPrompt != "" {
 		msgs = append(msgs, provider.Message{
@@ -815,48 +813,73 @@ func (a *Agent) buildMessages() []provider.Message {
 // invariant is that each call gets a Start, zero-or-more Deltas, and an
 // End at some point in the stream.
 type callAssembler struct {
-	calls map[int]*provider.ToolCall
+	calls   map[int]*provider.ToolCall
+	closed  map[int]bool
+	invalid bool
 }
 
 func newCallAssembler() *callAssembler {
-	return &callAssembler{calls: map[int]*provider.ToolCall{}}
+	return &callAssembler{calls: map[int]*provider.ToolCall{}, closed: make(map[int]bool)}
 }
 
 func (a *callAssembler) start(d *provider.ToolCallDelta) {
-	if d == nil {
+	if d == nil || a.calls[d.Index] != nil {
+		a.invalid = true
 		return
 	}
-	if _, ok := a.calls[d.Index]; ok {
-		return
-	}
-	a.calls[d.Index] = &provider.ToolCall{
-		ID:   d.ID,
-		Name: d.Name,
-	}
+	a.append(d)
 }
 
 func (a *callAssembler) append(d *provider.ToolCallDelta) {
-	if d == nil {
+	if d == nil || d.Index < 0 || a.closed[d.Index] {
+		a.invalid = true
 		return
 	}
-	c, ok := a.calls[d.Index]
-	if !ok {
-		// Some providers skip the explicit Start event and emit the first
-		// chunk as a Delta. Treat it as an implicit Start.
-		c = &provider.ToolCall{ID: d.ID, Name: d.Name}
+	c := a.calls[d.Index]
+	if c == nil {
+		c = &provider.ToolCall{}
 		a.calls[d.Index] = c
 	}
-	if d.ID != "" && c.ID == "" {
+	if d.ID != "" {
+		if c.ID != "" && c.ID != d.ID {
+			a.invalid = true
+			return
+		}
 		c.ID = d.ID
 	}
-	if d.Name != "" && c.Name == "" {
+	if d.Name != "" {
+		if c.Name != "" && c.Name != d.Name {
+			a.invalid = true
+			return
+		}
 		c.Name = d.Name
 	}
 	c.Arguments += d.ArgumentsDelta
 }
 
-func (a *callAssembler) end(_ int) {
-	// Nothing to do — finalisation happens in finalize().
+func (a *callAssembler) end(d *provider.ToolCallDelta) {
+	if d == nil || a.calls[d.Index] == nil {
+		a.invalid = true
+		return
+	}
+	a.append(d)
+	a.closed[d.Index] = true
+}
+
+// Validate only after collecting usage. Output indices can be sparse for
+// providers that number text or reasoning blocks alongside their calls.
+func (a *callAssembler) validate() error {
+	if a.invalid {
+		return errors.New("invalid or conflicting tool call fragments")
+	}
+	ids := make(map[string]bool)
+	for i, c := range a.calls {
+		if !a.closed[i] || strings.TrimSpace(c.ID) == "" || ids[c.ID] {
+			return errors.New("incomplete tool call or duplicate tool call ID")
+		}
+		ids[c.ID] = true
+	}
+	return nil
 }
 
 // finalize returns the assembled calls in Index order.

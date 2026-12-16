@@ -61,7 +61,26 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 			j.InputTokens, j.OutputTokens, j.CostUSD, nil, nil)
 		return
 	}
-	defer func() { <-m.sem }()
+	// This job's tools execute serially. While waiting for another job,
+	// release our slot and reacquire it before the agent can continue.
+	// Cancellation must also interrupt reacquisition behind unrelated jobs.
+	held := true
+	defer func() {
+		if held {
+			<-m.sem
+		}
+	}()
+	jobCtx = tools.WithJobWait(jobCtx, func() func() {
+		<-m.sem
+		held = false
+		return func() {
+			select {
+			case m.sem <- struct{}{}:
+				held = true
+			case <-jobCtx.Done():
+			}
+		}
+	})
 
 	// jobCtx already wired into m.cancel by Spawn(). No additional
 	// registration needed; just check it hasn't been cancelled while
@@ -217,19 +236,21 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	policy := policyForWorkspace(permissionPolicy, workspaceOfJob(j, m.cfg.Root))
 
 	a := agent.New(agent.Config{
-		LoopDetection: m.cfg.LoopDetection,
-		Registry:      subRegistry,
-		Tools:         toolReg,
-		Session:       subSession,
-		CostTracker:   m.cfg.CostTracker,
-		Approver:      approver,
-		Policy:        policy,
-		SystemPrompt:  systemPrompt,
-		Hooks:         hookRunner,
-		TokenBudget:   m.cfg.TokenBudget,
-		SugarCache:    m.cfg.SugarCache,
-		ConduitShadow: m.cfg.ConduitShadow,
-		ToolOutput:    jobToolOutput(outputStore),
+		RequireUsage:         req.RequireUsage,
+		AutoCompactThreshold: m.cfg.AutoCompactThreshold,
+		LoopDetection:        m.cfg.LoopDetection,
+		Registry:             subRegistry,
+		Tools:                toolReg,
+		Session:              subSession,
+		CostTracker:          m.cfg.CostTracker,
+		Approver:             approver,
+		Policy:               policy,
+		SystemPrompt:         systemPrompt,
+		Hooks:                hookRunner,
+		TokenBudget:          m.cfg.TokenBudget,
+		SugarCache:           m.cfg.SugarCache,
+		ConduitShadow:        m.cfg.ConduitShadow,
+		ToolOutput:           jobToolOutput(outputStore),
 	})
 
 	events := a.Run(jobCtx, j.Prompt)
@@ -294,6 +315,9 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			}
 		case agent.EventUsageUnconfirmed:
 			unconfirmed = true
+			m.mu.Lock()
+			j.UsageUnconfirmed = true
+			m.mu.Unlock()
 		case agent.EventDone:
 			sawDone = true
 			// Flush the assistant text accumulated since the last tool

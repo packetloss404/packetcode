@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/packetcode/packetcode/internal/agent"
 )
 
 // ParseSlashCommand inspects a raw input line and, if it starts with "/"
@@ -123,7 +125,7 @@ func ParseSpawnOptions(args []string) (SpawnOptions, error) {
 	return opts, nil
 }
 
-const defaultCompactKeep = 10
+const defaultCompactKeep = agent.DefaultCompactKeep
 
 // parseCompactFlags reads the optional `--keep <N>` flag for /compact.
 // Default keep is 10. Extra positional tokens are an error so typos like

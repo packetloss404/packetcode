@@ -12,6 +12,10 @@ import (
 	"github.com/packetcode/packetcode/internal/session"
 )
 
+// DefaultCompactKeep is the usual tail size for a summary.
+// A tool call and all its results always stay together.
+const DefaultCompactKeep = 10
+
 // charsPerToken is the heuristic the context manager uses to estimate
 // tokens from string lengths. Three bytes per token is intentionally more
 // conservative than the common four-characters English-prose heuristic:
@@ -150,7 +154,7 @@ func (cm *ContextManager) Compact(
 	return out, err
 }
 
-var ErrUnconfirmedUsage = errors.New(UnconfirmedUsage)
+var ErrUnconfirmedUsage = errors.New("provider usage unconfirmed, check provider activity before retrying")
 
 // CompactWithUsage is Compact plus the provider-reported usage of the
 // summarization request. App-level callers use it to keep cumulative token and
@@ -211,7 +215,7 @@ func (cm *ContextManager) CompactSession(ctx context.Context, prov provider.Prov
 	}
 	stream, err := prov.ChatCompletion(ctx, req)
 	if err != nil {
-		if native && errors.Is(err, openaicompat.ErrSavantUncertain) {
+		if errors.Is(err, provider.ErrDeliveryUncertain) || errors.Is(err, openaicompat.ErrSavantUncertain) {
 			err = errors.Join(ErrUnconfirmedUsage, err)
 		}
 		return nil, nil, fmt.Errorf("compact: request: %w", err)
@@ -233,14 +237,14 @@ func (cm *ContextManager) CompactSession(ctx context.Context, prov provider.Prov
 			if ev.Usage != nil {
 				usage = ev.Usage
 			}
-			if native && usage == nil {
+			if usage == nil {
 				ev.Error = errors.Join(ErrUnconfirmedUsage, ev.Error)
 			}
 			return nil, usage, fmt.Errorf("compact: stream: %w", ev.Error)
 		}
 	}
 
-	if native && usage == nil && (!done || ctx.Err() != nil) {
+	if usage == nil && (!done || ctx.Err() != nil) {
 		return nil, nil, errors.Join(ErrUnconfirmedUsage, ctx.Err())
 	}
 	if ctx.Err() != nil {
@@ -248,6 +252,13 @@ func (cm *ContextManager) CompactSession(ctx context.Context, prov provider.Prov
 	}
 	if !done {
 		return nil, usage, fmt.Errorf("compact: interrupted stream")
+	}
+	if strings.TrimSpace(summary.String()) == "" {
+		err := errors.New("compact: empty summary")
+		if usage == nil {
+			return nil, nil, errors.Join(ErrUnconfirmedUsage, err)
+		}
+		return nil, usage, err
 	}
 	summaryMsg := provider.Message{
 		Role:    provider.RoleAssistant,
