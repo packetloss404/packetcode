@@ -178,7 +178,7 @@ func (p *Provider) fetchModels(ctx context.Context, key string) ([]provider.Mode
 		return nil, p.endpointError
 	}
 	if key == "" {
-		return nil, errors.New("Sugar API key is empty")
+		return nil, errors.New("empty Sugar API key")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.client.BaseURL+"/models", nil)
 	if err != nil {
@@ -190,16 +190,16 @@ func (p *Provider) fetchModels(ctx context.Context, key string) ([]provider.Mode
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("Sugar catalog request failed")
+		return nil, errors.New("failed to fetch the Sugar catalog")
 	}
 	defer resp.Body.Close()
 	// Avoid disclosing a reflected key in a setup error, picker or log.
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Sugar catalog returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("unexpected HTTP %d from the Sugar catalog", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalogBytes+1))
 	if err != nil || len(data) > maxCatalogBytes {
-		return nil, errors.New("Sugar catalog unreadable or too large")
+		return nil, errors.New("unreadable or oversized Sugar catalog")
 	}
 	var result struct {
 		Data []modelRow `json:"data"`

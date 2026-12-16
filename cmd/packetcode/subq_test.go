@@ -2,10 +2,6 @@ package main
 
 import (
 	"fmt"
-	"github.com/packetcode/packetcode/internal/agent"
-	"github.com/packetcode/packetcode/internal/provider"
-	"github.com/packetcode/packetcode/internal/session"
-	"github.com/packetcode/packetcode/internal/tools"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,9 +12,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/provider/custom"
 	"github.com/packetcode/packetcode/internal/provider/subq"
+	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/tools"
 )
 
 func TestSubQFactoryAndRuntime(t *testing.T) {

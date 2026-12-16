@@ -5,9 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/packetcode/packetcode/internal/provider/openaicompat"
-	"github.com/packetcode/packetcode/internal/session"
-	"github.com/packetcode/packetcode/internal/tools"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,10 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/packetcode/packetcode/internal/cost"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/openaicompat"
 	"github.com/packetcode/packetcode/internal/provider/subq"
-	"github.com/stretchr/testify/require"
+	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/tools"
 )
 
 const savantReceipt = `{"prompt_tokens":40,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":10},"completion_tokens_details":{"reasoning_tokens":12}}`

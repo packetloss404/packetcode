@@ -15,8 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/provider"
 )
 
 const validAnswer = `data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}
@@ -132,7 +133,9 @@ func TestSubQNoReplay(t *testing.T) {
 	var redirected atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1) }))
 	defer other.Close()
-	p := mock(t, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other.URL, 307) })
+	p := mock(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	})
 	_, listErr := p.ListModels(t.Context())
 	require.Error(t, listErr)
 	require.Error(t, p.ValidateKey(t.Context(), "test"))
