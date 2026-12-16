@@ -317,12 +317,12 @@ func verifyTOMLPatch(before, after string, edits []tomlEdit) error {
 	return nil
 }
 
-// Apply a provider selection to the current disk settings first, then make
+// Apply selected changes to the current disk settings first, then make
 // the same assignment in memory. A failed write must leave a working key
 // intact. A retry must also work if a model switch already took effect in
 // this session. Starting from disk keeps command-line overrides out of a
 // new config, as well as preserving unrelated edits to an existing one.
-func (c *Config) saveProviderSettings(path string, assign func(*Config)) error {
+func (c *Config) saveSelectedSettings(path string, assign func(*Config)) error {
 	if path == "" {
 		var err error
 		path, err = ConfigPath()
@@ -349,7 +349,7 @@ func (c *Config) saveProviderSettings(path string, assign func(*Config)) error {
 // entered by the user together. For keyless providers or inherited keys,
 // pass an empty enteredKey to leave the stored credential alone.
 func (c *Config) SetSetupSelection(slug, modelID, enteredKey string) error {
-	return c.saveProviderSettings("", func(cfg *Config) {
+	return c.saveSelectedSettings("", func(cfg *Config) {
 		activeModelEdit(slug, modelID)(cfg)
 		if enteredKey != "" {
 			providerKeyEdit(slug, enteredKey)(cfg)
@@ -364,7 +364,7 @@ func (c *Config) SetProviderKey(slug, apiKey string) error {
 }
 
 func (c *Config) setProviderKeyIn(path, slug, apiKey string) error {
-	return c.saveProviderSettings(path, providerKeyEdit(slug, apiKey))
+	return c.saveSelectedSettings(path, providerKeyEdit(slug, apiKey))
 }
 
 func providerKeyEdit(slug, apiKey string) func(*Config) {
@@ -380,7 +380,7 @@ func (c *Config) SetProviderReasoningEffort(slug, effort string) error {
 }
 
 func (c *Config) setProviderReasoningEffortIn(path, slug, effort string) error {
-	return c.saveProviderSettings(path, providerEffortEdit(slug, effort))
+	return c.saveSelectedSettings(path, providerEffortEdit(slug, effort))
 }
 
 func providerEffortEdit(slug, effort string) func(*Config) {
@@ -396,7 +396,7 @@ func (c *Config) SetActiveModel(slug, modelID string) error {
 }
 
 func (c *Config) setActiveModelIn(path, slug, modelID string) error {
-	return c.saveProviderSettings(path, activeModelEdit(slug, modelID))
+	return c.saveSelectedSettings(path, activeModelEdit(slug, modelID))
 }
 
 func activeModelEdit(slug, modelID string) func(*Config) {
@@ -414,4 +414,15 @@ func (c *Config) setProvider(slug string, mutate func(*ProviderConfig)) {
 	provider := c.Providers[slug]
 	mutate(&provider)
 	c.Providers[slug] = provider
+}
+
+// SetBudget changes only the advisory monthly USD budget and warning level.
+func (c *Config) SetBudget(usd float64, percent int) error {
+	if !(usd >= 0 && usd <= 1e9) || percent < 1 || percent > 100 {
+		return fmt.Errorf("invalid spending budget or percentage")
+	}
+	return c.saveSelectedSettings("", func(cfg *Config) {
+		cfg.Behavior.MonthlyBudgetUSD = usd
+		cfg.Behavior.BudgetWarningPercent = percent
+	})
 }

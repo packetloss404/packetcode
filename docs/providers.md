@@ -18,6 +18,14 @@ packetcode supports these provider slugs:
 | `ollama` | No | Uses a reachable Ollama server. |
 | custom slug | Optional | Uses a user-configured OpenAI-compatible `/v1` endpoint. |
 
+`/limits` reads the last supported foreground response for the selected
+provider and model. The shared HTTP and Savant transports recognize numeric
+`X-RateLimit-Limit-*` and `X-RateLimit-Remaining-*` values for requests
+and tokens. Timed resets accept a duration or an HTTP date. Unsupported
+headers show as unreported. The command makes no provider request and
+cannot determine an account balance. [Local budgets and usage history](manual.md#cost)
+depend on recorded usage and available prices.
+
 ## Generation reliability
 
 PacketCode checks the complete tool batch before proposing any call. A
@@ -162,6 +170,10 @@ in the picker, and `packetcode doctor` reports the credential source as the
 - `/effort` shows the active model's advertised reasoning levels;
   `/effort high` (or `max`/`ultra` when offered) changes and persists the
   level, while `/effort default` returns to the model's catalog default.
+- `/reasoning concise` and `/reasoning detailed` display explicit Responses
+  summary events when supplied. Off is the default. This is a local display
+  choice and leaves the reasoning request and context replay unchanged.
+  Raw reasoning deltas never substitute for a missing summary.
 - Cost is reported as `$0` because a subscription bills a flat rate rather than
   per token. Your ChatGPT plan's usage limits still apply.
 

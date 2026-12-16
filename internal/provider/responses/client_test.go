@@ -268,6 +268,9 @@ data: {"type":"response.completed","response":{"usage":{"input_tokens":1,"output
 	for ev := range ch {
 		switch ev.Type {
 		case provider.EventReasoningDelta:
+			if !ev.Summary {
+				t.Fatal("summary lost its type")
+			}
 			reasoning.WriteString(ev.TextDelta)
 		case provider.EventTextDelta:
 			text.WriteString(ev.TextDelta)

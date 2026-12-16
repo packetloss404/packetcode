@@ -8,13 +8,15 @@ import (
 	"time"
 )
 
-// RateLimitNotice carries timing and classification only. No upstream error
+// RateLimitNotice carries timing, classification and parsed counters. No upstream error
 // text, account identifiers, headers or credentials cross this boundary.
 type RateLimitNotice struct {
-	Status    int
-	Quota     bool
-	RetryAt   time.Time // zero if the request will not be retried
-	AllowedAt time.Time // server-supplied Retry-After, when known
+	Requests, Tokens LimitWindow
+	Observed         time.Time
+	Status           int
+	Quota            bool
+	RetryAt          time.Time // zero if the request will not be retried
+	AllowedAt        time.Time // server-supplied Retry-After, when known
 }
 type limitObserverKey struct{}
 
@@ -57,7 +59,8 @@ func retryTime(hint string, now time.Time) time.Time {
 func (cfg RetryConfig) ReportLimit(ctx context.Context, attempt int, resp *http.Response, quota bool) (bool, error) {
 	now := time.Now()
 	hint := resp.Header.Get("Retry-After")
-	notice := RateLimitNotice{Status: resp.StatusCode, Quota: quota, AllowedAt: retryTime(hint, now)}
+	notice := responseLimits(resp, now)
+	notice.Quota = quota
 	if quota || attempt >= cfg.MaxAttempts {
 		notice.publish(ctx)
 		return false, nil
@@ -66,4 +69,56 @@ func (cfg RetryConfig) ReportLimit(ctx context.Context, attempt int, resp *http.
 	notice.RetryAt = now.Add(delay)
 	notice.publish(ctx)
 	return true, waitDelay(ctx, delay)
+}
+
+// LimitWindow retains only validated numeric headers. Missing values remain
+// distinct from an account reporting zero tokens or requests remaining.
+type LimitWindow struct {
+	Limit, Remaining       int64
+	HasLimit, HasRemaining bool
+	Reset                  time.Time
+}
+
+func (w LimitWindow) Known() bool { return w.HasLimit || w.HasRemaining || !w.Reset.IsZero() }
+
+func readWindow(header http.Header, kind string, now time.Time) LimitWindow {
+	number := func(name string) (int64, bool) {
+		n, err := strconv.ParseInt(strings.TrimSpace(header.Get("X-RateLimit-"+name+"-"+kind)), 10, 64)
+		if err != nil || n < 0 {
+			return 0, false
+		}
+		return n, true
+	}
+	var w LimitWindow
+	w.Limit, w.HasLimit = number("Limit")
+	w.Remaining, w.HasRemaining = number("Remaining")
+	reset := strings.TrimSpace(header.Get("X-RateLimit-Reset-" + kind))
+	if d, err := time.ParseDuration(reset); err == nil && d > 0 && d <= 365*24*time.Hour {
+		w.Reset = now.Add(d)
+	} else if at, err := http.ParseTime(reset); err == nil && at.After(now) {
+		w.Reset = at
+	}
+	return w
+}
+
+func responseLimits(resp *http.Response, now time.Time) RateLimitNotice {
+	return RateLimitNotice{Status: resp.StatusCode, Observed: now,
+		Requests: readWindow(resp.Header, "Requests", now), Tokens: readWindow(resp.Header, "Tokens", now),
+		AllowedAt: retryTime(resp.Header.Get("Retry-After"), now)}
+}
+
+type successfulLimitKey struct{}
+
+// WithSuccessfulLimitObserver subscribes to successful responses separately
+// so retry observers continue to receive rejections only.
+func WithSuccessfulLimitObserver(ctx context.Context, observe func(RateLimitNotice)) context.Context {
+	return context.WithValue(ctx, successfulLimitKey{}, observe)
+}
+
+// ObserveSuccessfulLimits clears a stale throttle notice on the next success.
+func ObserveSuccessfulLimits(ctx context.Context, resp *http.Response) {
+	fn, _ := ctx.Value(successfulLimitKey{}).(func(RateLimitNotice))
+	if resp.StatusCode/100 == 2 && fn != nil && ctx.Err() == nil {
+		fn(responseLimits(resp, time.Now()))
+	}
 }

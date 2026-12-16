@@ -37,7 +37,8 @@ func (a *App) handleCostCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	a.refreshTopBar()
-	a.conversation.AppendSystem("cost tally cleared")
+	a.warnedLevel = 0
+	a.conversation.AppendSystem("cost tally cleared · daily usage history cleared")
 	return a, nil
 }
 

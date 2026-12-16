@@ -58,6 +58,7 @@ const (
 // ToolResult. The UI buffers chunks per CallID and, on EventToolCallExecuted,
 // drops the live preview in favor of the authoritative result.
 type AgentEvent struct {
+	Summary    bool // True only for a provider-generated summary delta.
 	Type       EventType
 	Text       string            // EventTextDelta
 	ToolCall   provider.ToolCall // EventToolCall*
@@ -364,6 +365,9 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	if a.needsReceipt() && cur != nil && cur.TokenUsage.UnconfirmedRequests > 0 {
 		return false, ErrUnconfirmedUsage
 	}
+	if err := checkGoalBudget(ctx, cur); err != nil {
+		return false, err
+	}
 	shadow.start(ctx, prov, req)
 
 	stream, err := prov.ChatCompletion(ctx, req)
@@ -393,7 +397,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			// the next request; providers that expose only reasoning summaries
 			// store it for display and never echo it.
 			fullReasoning.WriteString(ev.TextDelta)
-			events <- AgentEvent{Type: EventReasoningDelta, Text: ev.TextDelta}
+			events <- AgentEvent{Type: EventReasoningDelta, Summary: ev.Summary, Text: ev.TextDelta}
 
 		case provider.EventToolCallStart:
 			asm.start(ev.ToolCall)
@@ -447,6 +451,9 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	}
 	if active := a.session.Current(); active == nil || active.ID != req.SessionID {
 		return false, errors.New("session changed during generation")
+	}
+	if _, budgeted := ctx.Value(goalBudgetKey{}).(goalBudget); budgeted && (lastUsage == nil || *lastUsage == (provider.Usage{})) {
+		return false, ErrUnconfirmedUsage
 	}
 	if a.needsReceipt() && lastUsage == nil {
 		return false, ErrUnconfirmedUsage

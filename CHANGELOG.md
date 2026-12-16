@@ -7,6 +7,12 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Ask a tool-free side question with `/btw` or fork a chat with `/fork`.
+  A local fork can open in a separate Git worktree.
+- Track a bounded task with `/goal`. Choose provider summary detail with
+  `/reasoning` independently of model effort.
+- Inspect daily token and cost estimates with `/stats` and provider-reported
+  limits with `/limits`. Optional local monthly budget warnings are advisory.
 - Browse local changes with `/diff` and launch a focused four-reviewer
   workflow with `/review`. The latter uses five jobs including synthesis.
 - Use `Tab` or `/steer` to guide an active turn, and `/model --session`

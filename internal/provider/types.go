@@ -223,6 +223,7 @@ type Usage struct {
 // A terminal error can carry billed usage, for example a reasoning-only
 // completion that exhausted its output budget.
 type StreamEvent struct {
+	Summary   bool // Only explicit provider-generated reasoning summaries.
 	Type      EventType
 	TextDelta string
 	ToolCall  *ToolCallDelta

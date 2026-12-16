@@ -20,7 +20,14 @@ func (m *Model) SetVerbose(enabled bool) {
 	}
 	m.flushExploration()
 	m.verbose = enabled
-	if !enabled && m.pending != nil && m.pending.Kind == KindAgent {
+	if !enabled && m.pending != nil && !m.pending.summary {
+		m.ClearPendingReasoning()
+	}
+}
+
+func (m *Model) ClearPendingReasoning() {
+	if m.pending != nil && m.pending.Kind == KindAgent {
+		m.pending.summary = false
 		m.pending.Reasoning = ""
 		if m.pending.Content == "" {
 			m.pending = nil

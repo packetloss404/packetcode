@@ -91,7 +91,7 @@ func (m *Manager) Rewind(id string, version time.Time, index int, root string, f
 		return nil, errors.New("checkpoint changed, open /rewind again")
 	}
 	now := time.Now().UTC()
-	next := &Session{FormatVersion: currentFormatVersion, ID: uuid.NewString(), Name: "Rewind · " + cur.Name,
+	next := &Session{FormatVersion: currentFormatVersion, ID: uuid.NewString(), Name: "Rewind · " + cur.Name, ForkedFrom: cur.ForkedFrom,
 		CreatedAt: now, UpdatedAt: now, Provider: cur.Provider, Model: cur.Model,
 		ComputerID: cur.ComputerID, WorkingDir: cur.WorkingDir, WorkspaceIdentity: cur.WorkspaceIdentity,
 		Messages: cloneMessages(cur.Messages[:index])}

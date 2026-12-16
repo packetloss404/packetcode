@@ -91,6 +91,12 @@ func (c *Config) ValidationProblems() []string {
 	}
 
 	b := c.Behavior
+	if !(b.MonthlyBudgetUSD >= 0 && b.MonthlyBudgetUSD <= 1e9) {
+		problems = append(problems, "[behavior] monthly_budget_usd must be between 0 and 1000000000")
+	}
+	if b.BudgetWarningPercent < 0 || b.BudgetWarningPercent > 100 {
+		problems = append(problems, "[behavior] budget_warning_percent must be 1 to 100 or 0 for the default")
+	}
 	if b.AutoCompactThreshold < 0 || b.AutoCompactThreshold > 100 {
 		problems = append(problems, fmt.Sprintf("[behavior] auto_compact_threshold %d is outside 0..100; the default of 80 is used", b.AutoCompactThreshold))
 	}

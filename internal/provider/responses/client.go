@@ -563,7 +563,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interf
 
 		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
 			if ev.Delta != "" {
-				if !sink.Send(provider.StreamEvent{Type: provider.EventReasoningDelta, TextDelta: ev.Delta}) {
+				if !sink.Send(provider.StreamEvent{Type: provider.EventReasoningDelta, Summary: ev.Type == "response.reasoning_summary_text.delta", TextDelta: ev.Delta}) {
 					return
 				}
 			}

@@ -27,6 +27,12 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	}
 
 	switch cmd {
+	case "goal":
+		return a.handleGoal(args)
+	case "btw":
+		return a.handleBTW(slashCommandArguments(original, cmd))
+	case "fork":
+		return a.handleFork(args)
 	case "steer":
 		a.steerTurn(slashCommandArguments(original, cmd))
 		return a, nil
@@ -48,6 +54,8 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a.handleProviderCommand(args)
 	case "model", "models":
 		return a.handleModelCommand(args)
+	case "reasoning":
+		return a.handleReasoningCommand(args)
 	case "verbose":
 		return a.handleVerboseCommand(args)
 	case "effort":
@@ -66,6 +74,10 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a.handleUndoCommand(args)
 	case "compact":
 		return a.handleCompactCommand(args)
+	case "stats":
+		return a.handleStats(args)
+	case "limits":
+		return a.handleLimits(args)
 	case "cost":
 		return a.handleCostCommand(args)
 	case "trust":

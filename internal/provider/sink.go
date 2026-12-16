@@ -26,12 +26,13 @@ import (
 // Not safe for concurrent use: each parser owns one and runs in one goroutine,
 // which is what lets Send stay this small.
 type StreamSink struct {
-	ctx             context.Context
-	ch              chan<- StreamEvent
-	credentials     []string
-	filter          *redact.Filter
-	text, reasoning string
-	args            map[int]string
+	ctx              context.Context
+	ch               chan<- StreamEvent
+	credentials      []string
+	filter           *redact.Filter
+	text, reasoning  string
+	reasoningSummary bool
+	args             map[int]string
 }
 
 // NewStreamSink binds a channel to a context for the life of one stream.
@@ -68,6 +69,10 @@ func (s *StreamSink) Send(ev StreamEvent) bool {
 		pending := &s.text
 		if ev.Type == EventReasoningDelta {
 			pending = &s.reasoning
+			// A retained credential prefix can span event kinds. Never
+			// promote a mixed chunk to a provider summary.
+			s.reasoningSummary = ev.Summary && (*pending == "" || s.reasoningSummary)
+			ev.Summary = s.reasoningSummary
 		}
 		safe, tail, _ := s.filter.Split(*pending + ev.TextDelta)
 		*pending = strings.Clone(tail)
@@ -88,7 +93,7 @@ func (s *StreamSink) Send(ev StreamEvent) bool {
 		if len(s.args) > 0 {
 			return s.refuseCall()
 		}
-		for _, delta := range []StreamEvent{{Type: EventReasoningDelta, TextDelta: s.reasoning}, {Type: EventTextDelta, TextDelta: s.text}} {
+		for _, delta := range []StreamEvent{{Type: EventReasoningDelta, Summary: s.reasoningSummary, TextDelta: s.reasoning}, {Type: EventTextDelta, TextDelta: s.text}} {
 			if delta.TextDelta != "" && !s.send(delta) {
 				return false
 			}

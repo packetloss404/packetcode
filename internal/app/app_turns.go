@@ -21,6 +21,7 @@ func (a *App) startTurn(text string, emitUser bool) (tea.Model, tea.Cmd) {
 
 // turnOptions describes one turn's two texts and where its text came from.
 type turnOptions struct {
+	goal *goalState
 	// display is the transcript line; text is what the model receives.
 	display  string
 	text     string
@@ -62,6 +63,22 @@ func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
 // and a skill expansion (up to MaxBodyBytes) is sent without being echoed
 // into the conversation pane.
 func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
+	if opt.goal == nil && a.goal.running() {
+		// A queued goal may have been dropped during compaction. Never
+		// interpret an unrelated prompt's reply as a goal decision.
+		a.finishGoal("yielding to user prompt")
+	}
+	if opt.goal != nil {
+		if opt.goal != a.goal || !a.goal.running() {
+			a.pauseQueuedInputs()
+			return a, nil
+		}
+		if why := a.goal.limit(a.deps.Sessions.Current()); why != "" {
+			a.finishGoal(why)
+			a.pauseQueuedInputs()
+			return a, nil
+		}
+	}
 	text := opt.text
 	// Resolve model-facing additions before checking the threshold. Large file
 	// mentions and the plan-mode instruction must count toward the upcoming
@@ -132,6 +149,9 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	// key handler and EventError / agentDoneMsg paths can reach it.
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = context.WithValue(ctx, skillTurnKey{}, a.skillTurnID)
+	if opt.goal != nil && opt.goal.tokens > 0 {
+		ctx = agent.WithGoalBudget(ctx, opt.goal.initial, opt.goal.tokens, opt.goal.unconfirmed)
+	}
 	a.cancelTurn = cancel
 	a.steering = &agent.Steering{}
 	stream := a.agent.RunWithSteering(a.observeLimits(ctx), turnText, a.steering)
@@ -211,6 +231,7 @@ func (a *App) enqueueTurn(opt turnOptions, front bool) {
 		return
 	}
 	q := queuedInput{
+		goal:         opt.goal,
 		Text:         opt.text,
 		Display:      opt.display,
 		Authored:     opt.authored,
@@ -269,6 +290,7 @@ func (a *App) startNextQueuedInput() (tea.Model, tea.Cmd) {
 	return a.startTurnWith(turnOptions{
 		skipAutoCompact: cur != nil && next.CompactSessionID == cur.ID,
 		display:         next.Label(),
+		goal:            next.goal,
 		text:            next.Text,
 		emitUser:        false,
 		authored:        next.Authored,
@@ -353,6 +375,7 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 	switch ev.Type {
 	case agent.EventSteered:
 		a.pendingSteers = max(0, a.pendingSteers-1)
+		a.flushGoalText()
 		a.conversation.FinaliseAgent()
 		a.lastAgentText = ""
 		a.conversation.AppendUser(ev.Text)
@@ -365,10 +388,22 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 			a.spinner.Stop()
 		}
 		a.lastAgentText += ev.Text
-		a.conversation.AppendAgentText(modelID, providerSlug, ev.Text)
+		delta := ev.Text
+		if a.goal.running() {
+			delta = a.goal.visibleText(delta)
+		}
+		if delta != "" {
+			a.conversation.AppendAgentText(modelID, providerSlug, delta)
+		}
 
 	case agent.EventReasoningDelta:
-		if !a.conversation.Verbose() {
+		if ev.Summary && (a.reasoningMode == "concise" || a.reasoningMode == "detailed") {
+			a.spinner.Stop()
+			a.conversation.AppendAgentSummary(modelID, providerSlug, ev.Text, a.reasoningMode == "concise")
+			return a, nil
+		}
+		// Preserve opt-in legacy traces only until a summary preference is set.
+		if ev.Summary || a.reasoningMode != "" || !a.conversation.Verbose() {
 			// Between tool batches the proposal stopped the spinner. Restart
 			// it once while waiting for a visible answer, never per token.
 			if a.streaming && a.cancelTurn != nil && !a.spinner.Active() && a.lastAgentText == "" {
@@ -380,6 +415,7 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		a.conversation.AppendAgentReasoning(modelID, providerSlug, ev.Text)
 
 	case agent.EventToolCallProposed:
+		a.flushGoalText()
 		// A tool preamble is never the final answer of a self-paced loop.
 		a.lastAgentText = ""
 		// A proposed tool is visible progress and replaces generic thinking.
@@ -416,6 +452,7 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 	case agent.EventUsageUnconfirmed:
 		a.conversation.AppendSystem(ev.Text)
 	case agent.EventUsageUpdate:
+		a.checkBudgetWarning()
 		a.refreshTopBar()
 
 	case agent.EventDone:

@@ -104,6 +104,12 @@ func createWorktree(ctx context.Context, root, worktreesDir, id string) (worktre
 		}
 		return info, fmt.Errorf("worktree repo check: %s", nonEmptyString(strings.TrimSpace(out), err.Error()))
 	}
+	// Git resolves Windows path aliases which filepath.Rel cannot compare.
+	_, out, err = gitOutput(ctx, gitPath, root, "rev-parse", "--show-prefix")
+	prefix := strings.TrimRight(out, "\r\n")
+	if err != nil || strings.ContainsAny(prefix, "\r\n") || prefix != "" && !filepath.IsLocal(prefix) {
+		return info, fmt.Errorf("invalid workspace prefix %q: %s", prefix, out)
+	}
 	base, out, err := gitOutput(ctx, gitPath, repoRoot, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return info, fmt.Errorf("worktree base ref: %s", nonEmptyString(strings.TrimSpace(out), err.Error()))
@@ -155,11 +161,7 @@ func createWorktree(ctx context.Context, root, worktreesDir, id string) (worktre
 	// while a read-only sibling kept services/api, so the two disagreed
 	// about every relative path in the prompt. The remote path already did
 	// this; the local one did not.
-	jobRoot := path
-	if rel, relErr := filepath.Rel(repoRoot, root); relErr == nil && rel != "." &&
-		rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		jobRoot = filepath.Join(path, rel)
-	}
+	jobRoot := filepath.Join(path, prefix)
 	return worktreeInfo{
 		Root:   jobRoot,
 		Path:   path,
@@ -381,4 +383,26 @@ func parsePorcelainFiles(status string) []string {
 		}
 	}
 	return out
+}
+
+// CreateForkWorktree uses the same local managed worktree layout as a write
+// job. It checks out committed HEAD and never changes the current checkout.
+func CreateForkWorktree(ctx context.Context, root, baseDir string) (string, string, error) {
+	info, err := createWorktree(ctx, root, baseDir, "fork-"+newShortID())
+	if err != nil {
+		return "", "", err
+	}
+	// The source directory could be untracked, or a symlink in HEAD.
+	// Never bind a fork to a missing directory or outside the new checkout.
+	if info.Root != info.Path {
+		for dir := info.Root; dir != info.Path; dir = filepath.Dir(dir) {
+			if err := ensureChildPath(info.Path, dir); err != nil {
+				return info.Path, info.Branch, err
+			}
+			if err := validateExistingDir(dir, "fork workspace"); err != nil {
+				return info.Path, info.Branch, err
+			}
+		}
+	}
+	return info.Root, info.Branch, nil
 }

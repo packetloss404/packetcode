@@ -895,3 +895,19 @@ func firstNonEmpty(a, b string) string {
 	}
 	return b
 }
+
+// ForFork keeps configured rules and restrictive user decisions while
+// dropping session-only approvals and bypass mode in the new conversation.
+func (p *Policy) ForFork() *Policy {
+	next := &Policy{profile: ProfileAsk}
+	if p.Profile() == ProfileSafe {
+		next.profile = ProfileSafe
+	}
+	for _, r := range p.Rules() {
+		if r.Reason == "session rule" && r.Decision == DecisionAllow {
+			continue
+		}
+		next.rules = append(next.rules, r)
+	}
+	return next
+}

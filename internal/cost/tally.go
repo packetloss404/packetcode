@@ -32,8 +32,10 @@ import (
 
 // Tally is the on-disk root document.
 type Tally struct {
-	Sessions  map[string]SessionCost `json:"sessions"`
-	StartTime int64                  `json:"start_time"`
+	Daily        map[string][]DailyUsage `json:"daily,omitempty"`
+	HistorySince int64                   `json:"history_since,omitempty"`
+	Sessions     map[string]SessionCost  `json:"sessions"`
+	StartTime    int64                   `json:"start_time"`
 }
 
 // SessionCost keeps aggregate high-water marks for callers passing cumulative
@@ -199,6 +201,7 @@ func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, inp
 		Provider: providerSlug, Model: modelID,
 	}
 	if delta.Input > 0 || delta.Output > 0 || delta.CacheCreation > 0 || delta.CacheRead > 0 {
+		t.recordDay(time.Now(), delta)
 		index := -1
 		for i, usage := range cur.UsageByModel {
 			if usage.Provider == providerSlug && usage.Model == modelID {

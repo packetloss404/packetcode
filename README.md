@@ -381,9 +381,11 @@ command output and hides provider reasoning. Approvals, diffs, errors and
 the final answer stay visible. Multi-step edits and commands end with a
 short count of files edited, commands run and failures.
 
-Use `/transcript` to inspect saved output or `/verbose on` to see reasoning
-and detailed tool output as it arrives. `/verbose off` restores the concise
-view. These display settings leave `/effort` unchanged.
+Use `/transcript` to inspect saved output or `/verbose on` to see detailed
+tool results. Provider summaries default to off. Try `/reasoning concise`
+for a short excerpt or `/reasoning detailed` for the full summary when
+available. `/reasoning off` hides reasoning even with verbose tools. These
+display settings leave `/effort` unchanged.
 
 Type a prompt and press `Enter`; use `Ctrl+J` or `\` then `Enter` for a portable newline. `Alt+Enter` also works when the terminal reports Alt distinctly. `Shift+Enter` works only where the terminal maps it to `Ctrl+J`; true shifted-key reporting is reserved for the Bubble Tea v2 migration. Finalized turns are committed to native terminal scrollback while the active response remains in a small live region.
 
@@ -423,6 +425,20 @@ Typing `@` at a token boundary opens project-file completion. The selected `@pat
 - `/rewind` opens a checkpoint picker. The original chat stays available.
   [File recovery](docs/manual.md#rewind-a-conversation) covers live local
   native edits only.
+
+### Side questions, forks and goals
+
+- `/btw What does that error mean?` asks the active model using recent chat
+  text. The separate request has no tools and can incur usage charges.
+- `/fork` continues a copy of the conversation. `/fork --worktree` creates
+  a checkout of committed HEAD and prints how to resume the copy there.
+- `/goal --turns 3 fix the parser --done-when parser tests pass` lets the
+  model request follow-up turns while it reports progress. Check
+  `/goal status` or use `/goal stop`. The [manual](docs/manual.md#bounded-goals)
+  explains token budgets and stopping conditions.
+- `/stats 7` shows local usage by day and model. `/limits` separates provider
+  reports from estimated monthly spend. `/limits budget 25 80` warns at 80%
+  and 100% of a $25 local budget. Requests can continue past both thresholds.
 
 ## Permission Modes
 
@@ -519,7 +535,13 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/review [--staged\|--include-untracked] [--include-nits]` | Run a five-job read-only review. |
 | `/steer <correction>` | Guide an active turn after its current tool batch. |
 | `/rewind` | Preview a previous prompt and choose what to restore. |
-| `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
+| `/btw <question>` or `/btw --cancel` | Ask or cancel a separate tool-free question. |
+| `/fork [--worktree] [session-id]` | Branch a conversation and keep its original. |
+| `/goal [--turns N] [--tokens N] <task> [--done-when <criteria>]` | Pursue a task. Use `/goal status` or `/goal stop`. |
+| `/stats [days]` | Show 1–90 days of local usage and estimated cost. |
+| `/limits [budget <USD\|off> [percent]]` | Inspect provider limits and configure local budget warnings. |
+| `/reasoning [off\|concise\|detailed]` | Choose provider summary detail for this run. |
+| `/verbose [on\|off]` | Toggle detailed tool output and legacy provider traces. |
 | `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra\|persistent]` | Show or set reasoning effort for models that expose it. |
 | `/spawn [--computer <name>] [--provider <slug>] [--model <id>] [--write] [--] <prompt>` | Start a local or remote background agent. |
 | `/agents [id]` | Open Agent View or one transcript. |

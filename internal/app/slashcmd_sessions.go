@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/packetcode/packetcode/internal/cost"
+	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
 	"github.com/packetcode/packetcode/internal/tools"
@@ -56,6 +57,15 @@ func (a *App) resumeSessionByID(fullID, label string) (tea.Model, tea.Cmd) {
 		a.restorePreviousSession(prev)
 		a.conversation.AppendSystem(label + ": " + err.Error())
 		return a, nil
+	}
+	// Detached forks can be resumed long after their creation. Clear
+	// approvals on entry and on return, including via the session picker.
+	if prev != nil && prev.ID != s.ID && (prev.ForkedFrom != "" || s.ForkedFrom != "") {
+		a.preTrustPolicy = nil
+		if a.planMode {
+			a.planPrevProfile = permissions.ProfileAsk
+		}
+		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().ForFork())
 	}
 	a.refreshTopBar()
 	a.showResumedSession(s)

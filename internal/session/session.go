@@ -28,6 +28,7 @@ import (
 
 // Session is the in-memory + on-disk record of a single conversation.
 type Session struct {
+	ForkedFrom    string    `json:"forked_from,omitempty"`
 	FormatVersion int       `json:"format_version,omitempty"`
 	ID            string    `json:"id"`
 	Name          string    `json:"name"`
@@ -198,6 +199,13 @@ func ValidateWorkspace(s *Session, computerID, workingDir string, workspaceIdent
 		if computerID != "" {
 			return fmt.Errorf("session %s is not bound to a Packet Computer; start a new SSH session", s.ID)
 		}
+		if s.WorkspaceIdentity == forkWorkspace {
+			expected, err := os.Stat(s.WorkingDir)
+			actual, otherErr := os.Stat(workingDir)
+			if err != nil || otherErr != nil || !expected.IsDir() || !os.SameFile(expected, actual) {
+				return fmt.Errorf("resume this fork in its Git worktree at %s", s.WorkingDir)
+			}
+		}
 		return nil
 	}
 	if computerID == "" {
@@ -245,6 +253,30 @@ func (m *Manager) UsageTarget(id string) (*Manager, error) {
 
 // Load reads a session by ID and sets it as current.
 func (m *Manager) Load(id string) (*Session, error) {
+	s, err := m.read(id, true)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.current = s
+	copy := cloneSession(s)
+	m.mu.Unlock()
+	return copy, nil
+}
+
+// ReadSnapshot leaves both the active session and the source file untouched.
+func (m *Manager) ReadSnapshot(id string) (*Session, error) {
+	m.mu.RLock()
+	if m.current != nil && m.current.ID == id {
+		s := cloneSession(m.current)
+		m.mu.RUnlock()
+		return s, nil
+	}
+	m.mu.RUnlock()
+	return m.read(id, false)
+}
+
+func (m *Manager) read(id string, upgrade bool) (*Session, error) {
 	if err := validateSessionID(id); err != nil {
 		return nil, err
 	}
@@ -280,17 +312,14 @@ func (m *Manager) Load(id string) (*Session, error) {
 	if len(s.ContextSamples) > contextSampleLimit {
 		s.ContextSamples = s.ContextSamples[len(s.ContextSamples)-contextSampleLimit:]
 	}
-	if migrateSession(&s, m.modelToolResultLimit) {
+	if migrateSession(&s, m.modelToolResultLimit) && upgrade {
 		// Persist the additive projection/version upgrade without making an old
 		// conversation appear newly active in the session list.
 		if err := writeSessionFile(m.dir, &s); err != nil {
 			return nil, fmt.Errorf("migrate session: %w", err)
 		}
 	}
-	m.mu.Lock()
-	m.current = &s
-	m.mu.Unlock()
-	return cloneSession(&s), nil
+	return &s, nil
 }
 
 // Save writes the current session to disk atomically.
@@ -740,4 +769,38 @@ func writeSessionFile(dir string, s *Session) error {
 		return fmt.Errorf("save session: %w", err)
 	}
 	return nil
+}
+
+const forkWorkspace = "local-git-fork-v1"
+
+// SaveFork starts a separate transcript and billing lineage. Do not clone
+// live permissions, usage, handoff state or provider cache identity.
+func (m *Manager) SaveFork(source *Session, worktree string) (*Session, error) {
+	if source == nil || source.Provider == "" || source.Model == "" {
+		return nil, fmt.Errorf("fork needs a session with a provider and model")
+	}
+	now := time.Now().UTC()
+	child := &Session{
+		FormatVersion: currentFormatVersion, ID: uuid.NewString(), Name: "Fork · " + source.Name, ForkedFrom: source.ID,
+		CreatedAt: now, UpdatedAt: now, Provider: source.Provider, Model: source.Model,
+		ComputerID: source.ComputerID, WorkingDir: source.WorkingDir, WorkspaceIdentity: source.WorkspaceIdentity,
+		Messages: cloneMessages(source.Messages),
+	}
+	if worktree != "" {
+		if source.ComputerID != "" {
+			return nil, fmt.Errorf("cannot transfer a remote conversation to a local worktree")
+		}
+		root, err := filepath.EvalSymlinks(worktree)
+		if err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(root) {
+			return nil, fmt.Errorf("expected an absolute worktree root")
+		}
+		child.WorkingDir, child.WorkspaceIdentity = root, forkWorkspace
+	}
+	if err := writeSessionFile(m.dir, child); err != nil {
+		return nil, err
+	}
+	return child, nil
 }

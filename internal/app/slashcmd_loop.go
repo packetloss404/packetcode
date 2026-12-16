@@ -65,6 +65,10 @@ func loopTick(id string, d time.Duration) tea.Cmd {
 }
 
 func (a *App) handleLoopCommand(args []string) (tea.Model, tea.Cmd) {
+	if a.goal.running() {
+		a.conversation.AppendSystem("loop: stop the active goal first")
+		return a, nil
+	}
 	if a.loops == nil {
 		a.loops = map[string]*loopState{}
 	}

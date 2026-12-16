@@ -520,6 +520,7 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 	// Let the App post async messages (jobs.Manager Subscribe callbacks)
 	// into the Bubble Tea Update loop.
 	a.SetSendFunc(func(m tea.Msg) { prog.Send(m) })
+	defer a.CancelPendingRequests()
 	if _, err := prog.Run(); err != nil {
 		return err
 	}

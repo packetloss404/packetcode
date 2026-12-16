@@ -88,6 +88,7 @@ type statusLineMsg struct {
 }
 
 type queuedInput struct {
+	goal *goalState
 	// Text is what the model receives. Display is what the transcript shows
 	// and what /queue lists; they differ for a skill expansion, where Text is
 	// the framed body and Display is the command the user typed.
@@ -176,7 +177,14 @@ type Deps struct {
 }
 
 type App struct {
-	deps Deps
+	reasoningMode string
+	latestLimits  map[[2]string]provider.RateLimitNotice
+	warnedMonth   string
+	warnedLevel   int
+	goal          *goalState
+	side          *sideQuestion
+	fork          *forkRequest
+	deps          Deps
 
 	// UI components.
 	topbar        topbar.Model
@@ -626,6 +634,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.startTurn(msg.Text, true)
 
 	case jobUpdateMsg:
+		if msg.Snap.State.IsTerminal() {
+			a.checkBudgetWarning()
+		}
 		if a.agentView.Visible() && a.jobs != nil {
 			a.agentView.SetJobs(a.jobs.List())
 		}
@@ -664,6 +675,7 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.streaming = false
 		a.spinner.Stop()
+		a.flushGoalText()
 		a.conversation.FinaliseAgent()
 		if !a.turnFailed && !a.conversation.Verbose() {
 			if summary := a.activity.summary(); summary != "" {
@@ -687,6 +699,11 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// A self-paced loop that owns this turn decides whether to run again
 		// -- unless the turn did not finish on its own terms.
+		if a.goal.running() {
+			if cmd := a.goalDone(); cmd != nil {
+				return a, cmd
+			}
+		}
 		if a.activeLoopID != "" {
 			if a.turnFailed {
 				a.stopLoopAfterFailedTurn()
@@ -732,7 +749,12 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handlePreflightDone(msg)
 
 	case compactDoneMsg:
-		return a.handleCompactDone(msg)
+		model, cmd := a.handleCompactDone(msg)
+		a.checkBudgetWarning()
+		if a.goal.running() && !a.streaming {
+			a.finishGoal("compaction stopped")
+		}
+		return model, cmd
 
 	case approval.ResultMsg:
 		a.resolveApprovalResult(msg)
@@ -762,6 +784,12 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case catalogSwitchDone:
 		return a.handleCatalogSwitchDone(msg)
 
+	case sideAnswer:
+		a.finishSide(msg)
+		a.checkBudgetWarning()
+		return a, nil
+	case forkReady:
+		return a.finishFork(msg)
 	case reviewReady:
 		return a.startReview(msg)
 
@@ -1514,4 +1542,14 @@ func agentLoopDetection(cfg *config.Config) agent.LoopDetectionConfig {
 		cfg.Behavior.LoopDetectionWindow,
 		cfg.Behavior.LoopDetectionThreshold,
 	)
+}
+
+// CancelPendingRequests closes independent UI operations after the event loop exits.
+func (a *App) CancelPendingRequests() {
+	if a.side != nil {
+		a.side.cancel()
+	}
+	if a.fork != nil {
+		a.fork.cancel()
+	}
 }

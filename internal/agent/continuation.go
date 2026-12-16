@@ -33,6 +33,9 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 	if cur == nil {
 		return errors.New("session closed during tool execution")
 	}
+	if err := checkGoalBudget(ctx, cur); err != nil {
+		return err
+	}
 	if err := a.checkBudget(cur); err != nil {
 		return err
 	}
@@ -83,6 +86,9 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 	if active == nil || active.ID != cur.ID {
 		return errors.New("session changed during automatic context compaction")
 	}
+	if err := checkGoalBudget(ctx, active); err != nil {
+		return err
+	}
 	if err := a.checkBudget(active); err != nil {
 		return err
 	}
@@ -116,4 +122,26 @@ func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *se
 		}
 	}
 	return a.contextMgr.EstimateRequest("", req.Messages, req.Tools).Total
+}
+
+type goalBudgetKey struct{}
+type goalBudget struct{ baseline, limit, missing int }
+
+// WithGoalBudget scopes a receipt-based limit to this run. The budget
+// includes tool follow-ups and compaction, never another session's usage.
+func WithGoalBudget(ctx context.Context, baseline, limit, missing int) context.Context {
+	return context.WithValue(ctx, goalBudgetKey{}, goalBudget{baseline, limit, missing})
+}
+func checkGoalBudget(ctx context.Context, s *session.Session) error {
+	budget, ok := ctx.Value(goalBudgetKey{}).(goalBudget)
+	if !ok {
+		return nil
+	}
+	if s == nil || s.TokenUsage.UnconfirmedRequests > budget.missing {
+		return ErrUnconfirmedUsage
+	}
+	if s.TokenUsage.TotalInput+s.TokenUsage.TotalOutput-budget.baseline >= budget.limit {
+		return errors.New("goal token budget reached")
+	}
+	return nil
 }

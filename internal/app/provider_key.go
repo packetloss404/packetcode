@@ -182,6 +182,11 @@ func (a *App) handleProviderKeyValidated(msg providerKeyValidatedMsg) (tea.Model
 		a.conversation.AppendSystem(fmt.Sprintf("provider: %s fallback key saved. Still using %s.", msg.slug, source))
 	} else {
 		a.deps.Registry.Register(msg.validated)
+		for key := range a.latestLimits {
+			if key[0] == msg.slug {
+				delete(a.latestLimits, key)
+			}
+		}
 		a.conversation.AppendSystem(fmt.Sprintf("provider: %s key saved ✓", msg.slug))
 	}
 	a.prompt.Hide()

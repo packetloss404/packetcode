@@ -88,6 +88,9 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 	a.spinner.Stop()
 	a.clearOperation()
 	if canceled {
+		if turn.opt.goal != nil {
+			a.finishGoal("token count cancelled")
+		}
 		a.conversation.AppendSystem("Token count cancelled. Prompt discarded.")
 		a.pauseQueuedInputs()
 		return a, nil
@@ -95,6 +98,9 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 	cur := a.deps.Sessions.Current()
 	prov, model := a.deps.Registry.Active()
 	if cur == nil || cur.ID != turn.sessionID || !cur.UpdatedAt.Equal(turn.updated) || prov == nil || prov.Slug() != turn.slug || model != turn.model {
+		if turn.opt.goal != nil {
+			a.finishGoal("session or model changed")
+		}
 		a.conversation.AppendSystem("Session or model changed during token counting. Submit the prompt again.")
 		a.pauseQueuedInputs()
 		return a, nil

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -53,6 +54,7 @@ type Message struct {
 	// Reasoning is the model's streamed reasoning summary (Codex/Responses),
 	// rendered dim above Content in a KindAgent bubble. Display-only.
 	Reasoning string
+	summary   bool
 
 	// Queued marks an optimistic user message submitted while a turn is still
 	// running; rendered dim with a "(queued)" marker.
@@ -190,7 +192,30 @@ func (m *Model) AppendAgentReasoning(model, providerSlug, chunk string) {
 	if !m.verbose {
 		return
 	}
+	m.appendReasoning(model, providerSlug, chunk, false)
+}
+
+// AppendAgentSummary renders only the provider's summary, with a bounded
+// excerpt in concise mode. Count runes so multibyte text stays intact.
+func (m *Model) AppendAgentSummary(model, providerSlug, chunk string, concise bool) {
+	if concise {
+		remaining := 240
+		if m.pending != nil && m.pending.Kind == KindAgent {
+			remaining -= utf8.RuneCountInString(m.pending.Reasoning)
+		}
+		if remaining < 0 {
+			return
+		}
+		if utf8.RuneCountInString(chunk) > remaining {
+			chunk = string([]rune(chunk)[:remaining]) + "…"
+		}
+	}
+	m.appendReasoning(model, providerSlug, chunk, true)
+}
+
+func (m *Model) appendReasoning(model, providerSlug, chunk string, summary bool) {
 	if m.pending != nil && m.pending.Kind == KindAgent {
+		m.pending.summary = summary
 		m.pending.Reasoning += chunk
 		return
 	}
@@ -200,6 +225,7 @@ func (m *Model) AppendAgentReasoning(model, providerSlug, chunk string) {
 		Author:    fmt.Sprintf("packetcode (%s)", model),
 		Color:     theme.ProviderColor(providerSlug),
 		Reasoning: chunk,
+		summary:   summary,
 	}
 }
 
@@ -420,7 +446,11 @@ func renderMessage(msg Message, width int) string {
 	case KindAgent:
 		out := ""
 		if strings.TrimSpace(msg.Reasoning) != "" {
-			out = flatBlock("✻", theme.TextDim, theme.StyleDim.Italic(true).Render("Thinking… "+strings.TrimRight(terminaltext.Clean(msg.Reasoning), "\n")), width)
+			label := "Thinking… "
+			if msg.summary {
+				label = "Summary · "
+			}
+			out = flatBlock("✻", theme.TextDim, theme.StyleDim.Italic(true).Render(label+strings.TrimRight(terminaltext.Clean(msg.Reasoning), "\n")), width)
 		}
 		if strings.TrimSpace(msg.Content) != "" {
 			answer := flatBlock("⏺", msg.Color, terminaltext.Clean(msg.Content), width)

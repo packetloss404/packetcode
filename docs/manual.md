@@ -208,8 +208,13 @@ tools and commands run, including failed commands. Changes made inside a
 shell command are outside the file count. A successful command only
 indicates a successful exit.
 
-- `/verbose` toggles detail. `/verbose on` shows provider reasoning when
-  supplied and detailed tool results as they arrive.
+- `/reasoning` shows the current provider summary setting. Summaries default
+  to off. `/reasoning concise` displays up to 240 characters per response,
+  followed by an ellipsis for longer summaries. `/reasoning detailed` shows
+  the full provider summary. A model that supplies no summary stays quiet.
+- `/verbose` toggles detailed tool results. For compatibility, it can show
+  older providers' reasoning traces until you explicitly select a summary
+  setting. Use `/reasoning off` with `/verbose on` for detailed tools alone.
 - `/verbose off` restores the default. The choice lasts until PacketCode exits,
   including across `/clear` and `/resume`. It does not rewrite scrollback.
 - `/transcript` opens saved messages and tool output for inspection.
@@ -287,6 +292,52 @@ the next automatic retry after throttling. A quota or billing rejection
 stops retries. If the server supplies a valid `Retry-After`, a terminal
 notice can show its suggested retry time in local time. This is separate
 from the monetary estimate in `/cost`.
+
+### Side questions and forks
+
+Use `/btw What is a cache read?` during a turn or while idle. One separate,
+potentially billable request goes to the active model with the literal
+question and up to eight recent user or assistant text excerpts. The normal
+prompt hook runs. PacketCode supplies no tools, tool results or reasoning,
+and does not expand `@file` references in the question. The answer and its
+usage appear separately. Neither becomes a message in the main session.
+Cancel with `/btw --cancel`. The timeout is two minutes.
+
+When idle, `/fork` creates and switches to an independent copy of the
+current conversation. Supply a full session ID or unique eight-character
+prefix to copy a saved chat instead. The copy starts with its own usage and
+cache identity. Switching between a fork and another chat clears session
+approvals and bypass mode. Configured rules and session denials still apply.
+
+`/fork --worktree` leaves the current session active. It creates a local Git
+branch from committed HEAD and prints the directory and `packetcode --resume`
+command for the new chat. Run that command in the printed directory. The
+fork is bound to it. Uncommitted files stay in the original checkout. This
+option needs a writable local Git workspace. Remote chats remain bound to
+their original Packet Computer and workspace.
+
+### Bounded goals
+
+```text
+/goal --turns 3 --tokens 50000 fix the parser --done-when parser tests pass
+/goal status
+/goal stop
+```
+
+By default a goal gets up to five foreground turns, each of which may
+include several tool calls. Supply a specific completion check after
+`--done-when`. The default asks the model to finish and verify its work.
+Normal tool approvals still apply. The model reports progress and requests
+another turn or reports completion or a blocker. Check its evidence before
+relying on a completion claim.
+
+PacketCode stops on a repeated progress report, a missing or invalid
+decision, failure, cancellation, queued user input or an exhausted budget.
+`--tokens` counts reported input and output from this goal, including tool
+follow-ups and compaction. The check occurs between requests, so the last
+request can exceed the budget. Missing usage stops a token-budgeted goal.
+Use `Ctrl+C` to cancel the foreground operation or `/goal stop` to end the
+goal. Goal automation lasts only for the current run.
 
 ### Inspect and review local changes
 
@@ -548,7 +599,33 @@ Complete session history remains persisted even when older oversized tool result
 `/cost` shows cumulative tracked API usage, including separate cache
 creation/read counts where a provider supplies them. Cache counts are subsets
 of input tokens, not additional tokens. Resetting requires confirmation with
-`--yes` before the total is cleared.
+`--yes` before the total and daily history are cleared.
+
+`/stats` shows the last seven UTC days. Use `/stats 30` for a longer view
+(up to 90 days). Each row counts reported input and output once. The model
+breakdown includes cached input and the price estimate at receipt time.
+Undated totals remain in `/cost`. Days with missing receipts and models
+without known rates are labeled. The daily history in `cost-tally.json`
+stores numeric totals and model identifiers without prompts or responses.
+
+`/limits` shows the most recent foreground report for the current provider
+and model when the transport exposes request or token limits. An unreported
+limit means PacketCode has no figure. Values can become stale. The separate
+monthly estimate combines locally recorded usage across all providers for
+the current UTC calendar month. Missing receipts and unknown prices can
+make it incomplete.
+
+`/limits budget 25 80` saves a monthly USD budget and warns at 80% and 100%.
+The warning level defaults to 80 and accepts 1–100. Each level warns once
+per month in the running app. Warnings are advisory and never stop requests.
+Use `/limits budget off` to disable them. Equivalent settings in `config.toml`
+are shown below.
+
+```toml
+[behavior]
+monthly_budget_usd = 25.0
+budget_warning_percent = 80
+```
 
 ### Undo the last file edit
 
@@ -1069,7 +1146,13 @@ Before destructive or broad work, a safe rhythm is:
 | `/steer <correction>` | Guide the active turn. |
 | `/rewind` | Preview checkpoints and restore a conversation. |
 | `/models` | Alias that opens the model picker. |
-| `/verbose [on\|off]` | Toggle live reasoning and detailed tool output for this run. |
+| `/btw <question>` or `/btw --cancel` | Ask or cancel a separate tool-free question. |
+| `/fork [--worktree] [session-id]` | Branch a conversation and keep its original. |
+| `/goal [--turns N] [--tokens N] <task> [--done-when <criteria>]` | Pursue a task. Use `/goal status` or `/goal stop`. |
+| `/stats [days]` | Show 1–90 days of local usage and estimated cost. |
+| `/limits [budget <USD\|off> [percent]]` | Inspect provider limits and configure local budget warnings. |
+| `/reasoning [off\|concise\|detailed]` | Choose provider summary detail for this run. |
+| `/verbose [on\|off]` | Toggle detailed tool output and legacy provider traces. |
 | `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra\|persistent]` | Show or set supported reasoning effort. |
 | `/spawn [--computer name] [--provider slug] [--model id] [--write] [--] <prompt>` | Start a local or Packet Computer background agent. |
 | `/agents [id]` | Open Agent View or an agent transcript. |

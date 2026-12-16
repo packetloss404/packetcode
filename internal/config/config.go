@@ -323,8 +323,10 @@ type BehaviorConfig struct {
 	AutoCompactThreshold int  `toml:"auto_compact_threshold"`
 	// NativeTokenCount opts in to a separate provider request before the
 	// interactive auto-compaction decision. Local estimation is the default.
-	NativeTokenCount bool `toml:"native_token_count"`
-	MaxInputRows     int  `toml:"max_input_rows"`
+	NativeTokenCount     bool    `toml:"native_token_count"`
+	MonthlyBudgetUSD     float64 `toml:"monthly_budget_usd"`
+	BudgetWarningPercent int     `toml:"budget_warning_percent"`
+	MaxInputRows         int     `toml:"max_input_rows"`
 
 	// Provider request resilience. Total attempts (incl. the first) for a
 	// streaming request on transient errors; 0 means use the default of 3.

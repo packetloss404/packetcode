@@ -56,6 +56,7 @@ func (c *Client) sendSavant(ctx context.Context, payload []byte, body chatReques
 			}
 			continue
 		}
+		provider.ObserveSuccessfulLimits(ctx, resp)
 		code := resp.StatusCode
 		if code >= 500 && code != 529 || code == 408 {
 			_ = resp.Body.Close()

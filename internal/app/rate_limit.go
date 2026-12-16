@@ -20,9 +20,8 @@ func (a *App) observeLimits(ctx context.Context) context.Context {
 	if send == nil {
 		return ctx
 	}
-	return provider.WithRateLimitObserver(ctx, func(n provider.RateLimitNotice) {
-		send(rateLimitMsg{turn, n})
-	})
+	observe := func(n provider.RateLimitNotice) { send(rateLimitMsg{turn, n}) }
+	return provider.WithSuccessfulLimitObserver(provider.WithRateLimitObserver(ctx, observe), observe)
 }
 
 func (a *App) rateLimit(msg rateLimitMsg) (tea.Model, tea.Cmd) {
@@ -30,6 +29,16 @@ func (a *App) rateLimit(msg rateLimitMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	n := msg.notice
+	if p, id := a.deps.Registry.Active(); p != nil {
+		if a.latestLimits == nil {
+			a.latestLimits = map[[2]string]provider.RateLimitNotice{}
+		}
+		a.latestLimits[[2]string{p.Slug(), id}] = n
+	}
+	if n.Status/100 == 2 {
+		a.retryAt = time.Time{}
+		return a, nil
+	}
 	reason := "Rate limited"
 	if n.Quota {
 		reason = "Provider reported a quota or billing limit"

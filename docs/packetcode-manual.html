@@ -519,7 +519,7 @@ packetcode sugar login</code></pre>
 
         <h3 id="coding-output">Coding output</h3>
         <p>PacketCode groups routine exploration, previews long successful command output and hides provider reasoning by default. Diffs, approvals, diagnostics, errors and the final answer stay visible. A recap counts files edited by file tools, commands run and failures on multi-step turns.</p>
-        <p>Use <code>/transcript</code> to inspect saved output. Use <code>/verbose on</code> to see provider reasoning and detailed tool results as they arrive. <code>/verbose off</code> returns to the concise view. This setting lasts until exit and leaves <code>/effort</code> unchanged.</p>
+        <p>Use <code>/transcript</code> to inspect saved output. Use <code>/verbose on</code> for detailed tool output. It can also show older providers' reasoning traces until you set a summary preference. Provider summaries default to off. <code>/reasoning concise</code> shows up to 240 characters per response and <code>/reasoning detailed</code> shows the full summary when available. <code>/reasoning off</code> hides reasoning even with verbose tools. These display settings last until exit and leave <code>/effort</code> unchanged.</p>
 
         <h3 id="mentions-and-commands">File mentions and slash commands</h3>
         <p>Type <code>@</code> at a token boundary to search project files:</p>
@@ -540,6 +540,15 @@ packetcode sugar login</code></pre>
 /queue resume
 /queue clear</code></pre>
         <p>A failed turn or compaction pauses pending prompts. New prompts join the paused queue. Review it, then use <code>/queue resume</code> while idle, drop individual entries, or clear the queue to start fresh.</p>
+        <h3 id="side-questions-and-forks">Side questions and forks</h3>
+        <p><code>/btw What does that error mean?</code> sends a separate, potentially billable question to the active model with up to eight recent chat excerpts. It has no tools. The answer and usage appear separately and stay out of the main chat history. Use <code>/btw --cancel</code> to cancel. The timeout is two minutes.</p>
+        <p><code>/fork</code> continues a copy of the current conversation. Give a saved session ID to copy a different chat. Switching into or out of a fork clears session approvals and bypass mode. <code>/fork --worktree</code> keeps the original active and creates a local branch from committed HEAD. Uncommitted changes stay in the original checkout. Run the displayed resume command in the printed directory.</p>
+        <h3 id="bounded-goals">Bounded goals</h3>
+        <pre><code>/goal --turns 3 --tokens 50000 fix the parser --done-when parser tests pass
+/goal status
+/goal stop</code></pre>
+        <p>A goal allows five turns by default. The model must report progress to continue. Check its evidence for completion. Repeated progress, unclear decisions, blockers, failure, queued prompts and cancellation stop follow-ups. A token budget counts reported input and output including tools and compaction. The check runs between requests, so a request can exceed the budget. Missing usage stops a budgeted goal. Goals do not restart on launch.</p>
+        <h3 id="steer-active-turn">Steer an active turn</h3>
         <p>To steer the active agent, type a correction and press <kbd>Tab</kbd> with completion closed, or use <code>/steer</code> followed by the correction. The change takes effect after the current response and tool batch. Enter queues a separate turn. The retry indicator counts down temporary provider throttles and reports quota stops where supported.</p>
         <p>Queued prompts run in order. The listing shows up to the first 20 with one-based indexes.</p>
       </section>
@@ -703,6 +712,8 @@ action = "ask"</code></pre>
 /undo
 /transcript
 /clear</code></pre>
+        <p><code>/stats</code> shows seven UTC days of local usage by day and model. Choose up to 90 days with <code>/stats 30</code> or another window. Cache counts are included in input. Missing prices and receipts can make estimates incomplete. Older undated totals stay in <code>/cost</code>. A confirmed cost reset also clears daily history.</p>
+        <p><code>/limits</code> shows available request and token limits from the latest supported foreground response for the current provider and model. The local monthly estimate includes all providers and uses UTC months. <code>/limits budget 25 80</code> saves a $25 advisory budget. PacketCode warns at 80% and 100% without blocking requests. Disable warnings with <code>/limits budget off</code>.</p>
         <p><code>/rewind</code> previews an earlier prompt and opens the preceding history in a new session. The original stays available through <code>/resume</code>. Cancel is selected initially. File recovery is optional for verified local native edits from this run. It can remove newly created files. It excludes remote files, shell changes and background jobs. Restarting, resuming or undoing invalidates older file checkpoints.</p>
         <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup; Git remains the durable rollback mechanism. Where a provider reports them, cache creation/read counts flow through sessions, jobs, <code>/cost</code>, and statusline JSON as subsets of input, not extra tokens. Pricing is an estimate, and unknown/local/subscription-backed models may display <code>$0</code> even when provider plan limits apply.</p>
       </section>
@@ -889,7 +900,7 @@ reason = "refuse broad recursive deletes"</code></pre>
               <tr><td><code>~/.packetcode/commands/</code></td><td>User Markdown commands.</td></tr>
               <tr><td><code>~/.packetcode/workflows/</code></td><td>User workflow definitions.</td></tr>
               <tr><td><code>~/.packetcode/theme.toml</code></td><td>Optional semantic colors.</td></tr>
-              <tr><td><code>~/.packetcode/cost-tally.json</code></td><td>Cumulative usage/cost high-water marks.</td></tr>
+              <tr><td><code>~/.packetcode/cost-tally.json</code></td><td>Cumulative usage and up to 90 days of numeric usage history by model.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1157,7 +1168,13 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/review [--staged|--include-untracked] [--include-nits]</code></td><td>Run a five-job review.</td></tr>
               <tr><td><code>/steer &lt;correction&gt;</code></td><td>Guide an active turn.</td></tr>
               <tr><td><code>/rewind</code></td><td>Choose a checkpoint and preview recovery.</td></tr>
-              <tr><td><code>/verbose [on|off]</code></td><td>Toggle live reasoning and detailed tool results.</td></tr>
+              <tr><td><code>/btw &lt;question&gt;</code> or <code>/btw --cancel</code></td><td>Ask or cancel a tool-free side question.</td></tr>
+              <tr><td><code>/fork [--worktree] [session-id]</code></td><td>Branch a conversation and keep the original.</td></tr>
+              <tr><td><code>/goal</code></td><td>Start a bounded task, check status or stop it.</td></tr>
+              <tr><td><code>/stats [days]</code></td><td>Inspect usage and cost by day and model.</td></tr>
+              <tr><td><code>/limits [budget &lt;USD|off&gt; [percent]]</code></td><td>Inspect provider limits and set local budget warnings.</td></tr>
+              <tr><td><code>/reasoning [off|concise|detailed]</code></td><td>Choose provider summary detail.</td></tr>
+              <tr><td><code>/verbose [on|off]</code></td><td>Toggle detailed tool results and legacy provider traces.</td></tr>
               <tr><td><code>/effort [default|low|medium|high|xhigh|max|ultra|persistent]</code></td><td>Show or set supported reasoning effort.</td></tr>
               <tr><td><code>/spawn [--computer name] [--provider slug] [--model id] [--write] [--] &lt;prompt&gt;</code></td><td>Start a local or Packet Computer background agent.</td></tr>
               <tr><td><code>/agents [id]</code>, <code>/jobs [id]</code>, <code>/cancel &lt;id|all&gt;</code></td><td>Inspect or cancel background work.</td></tr>

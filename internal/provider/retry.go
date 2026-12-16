@@ -201,6 +201,7 @@ func DoWithRetry(ctx context.Context, client *http.Client, cfg RetryConfig, newR
 			continue
 		}
 		if generation {
+			ObserveSuccessfulLimits(ctx, resp)
 			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != 529 {
 				return resp, nil
 			}
