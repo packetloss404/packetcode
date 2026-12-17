@@ -544,6 +544,11 @@ go test -count=1 -timeout 120s -skip Live ./internal/session ./internal/cost ./i
 
 ### Remaining plans and fixes
 
+**Handoff update, December 17.** The [current backlog](../backlog.md#savant-review-follow-up)
+tracks these recommendations and their acceptance checks. The [audit handoff](../handoff.md#december-17-savant-review-follow-up)
+records the verification at `b51e824`. The review results above refer to
+their pinned revisions.
+
 1. **Keep sessions consistent across clients and processes.** Route open-session
    ACP renames through the live owner and preserve estimated and unconfirmed
    usage in ACP output. Next, add a per-session writer lease or disk revision
@@ -559,8 +564,8 @@ go test -count=1 -timeout 120s -skip Live ./internal/session ./internal/cost ./i
    assertion. Exercise native Savant protocol negotiation and ambiguous-send
    handling with the existing no-replay contract. Recheck the HTTP/1 and HTTP/2
    paths used in this pilot. Preserve reasoning replay provenance across provider
-   switches. The working-tree Ollama interrupted-pull regression passed in this
-   session, so review that ongoing change through its own release checks.
+   switches. The interrupted Ollama pull fix landed in `7d73d39`. Its
+   [regression test](../../internal/provider/ollama/manage_test.go) passed again at `b51e824`.
 4. **Close the remaining tool-boundary and MCP gaps.** Apply the attachment
    policy to the resolved file and run configured checks on final approved
    arguments. Review stdio MCP catalog pagination and process reaping. Keep

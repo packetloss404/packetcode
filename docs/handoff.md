@@ -6,11 +6,32 @@ retired the ACP client. An external ACP launcher must keep stdin private.
 
 ## December 17 Savant review follow-up
 
-The [Savant implementation results](research/subq-tooling.md#verified-implementation)
-record the three fixes and their before-and-after regressions. Resume from the
-[remaining plans and fixes](research/subq-tooling.md#remaining-plans-and-fixes)
-for ACP and shared state, workflow result delivery, provider verification, and
-the next product proposals.
+**Resume with [ACP session ownership](backlog.md#1-session-ownership-and-accounting).**
+Rename an open chat, submit a prompt, then reload it. The current rename
+uses a second manager, so the active owner's next save can restore the old
+name. The [maintainer handoff](maintainer-handoff.md#recommended-next-work)
+points to the same [ordered backlog](backlog.md#savant-review-follow-up).
+
+**Completed on main.** [`b51e824`](https://github.com/packetloss404/packetcode/commit/b51e8241ce23f59220923be114efc83b0d92ffd9)
+covers failed-save publication, literal patch matching and retention of
+rejected drafts. Six tests reproduced the defects on `7d73d39`. The
+same-location whitespace control passed on both trees. All seven passed
+after the fixes. See the [test evidence](research/subq-tooling.md#verified-implementation).
+The interrupted Ollama pull had already been fixed in `7d73d39`.
+
+**Handoff check.** A clean Windows export of `b51e824` passed those
+seven named tests and `TestPullModelFailsClosed`. The separate
+`TestParseSSE_CancelledConsumerDoesNotStrandTheParser` skipped before
+its assertion. [Parser cancellation](backlog.md#3-provider-reliability)
+still needs a deterministic test. This check used local fixtures only.
+
+**Review scope.** The [pilot](research/subq-tooling.md#packetcode-repository-review-pilot)
+sampled `7c47775`. Its 793-file request timed out without a review or a
+receipt. The [component run](research/subq-tooling.md#savant-component-review-at-abf6285)
+covered 802 eligible files at `abf6285` across 46 completed component
+reviews and two syntheses. Thirty tracked paths were excluded. Keep
+revision, exclusions and test evidence with future reviews. The
+[three proposed tools](backlog.md#5-product-proposals) remain designs.
 
 ## September 11 usability and developer update
 

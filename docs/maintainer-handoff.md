@@ -11,6 +11,17 @@ branch uses GitHub's managed Pages deployment. The [publication gate](testing.md
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
 
+### Unreleased work on main
+
+The [ten planned P2s](backlog.md#implemented-since-v091) landed through
+`7d73d39`. The [December 17 Savant handoff](handoff.md#december-17-savant-review-follow-up)
+adds three fixes in [`b51e824`](https://github.com/packetloss404/packetcode/commit/b51e8241ce23f59220923be114efc83b0d92ffd9).
+Failed saves no longer publish the affected session, tally or registry
+changes. A unique literal patch match wins over a different normalized
+location. Invalid image and plan drafts stay queued for review.
+The next issue is **ACP renames reverting on autosave**. Cross-process
+write conflicts also remain open.
+
 ### PacketCode v0.9.1
 
 [v0.9.1](https://github.com/packetloss404/packetcode/releases/tag/v0.9.1)
@@ -66,8 +77,17 @@ The [December 15 checks](testing.md#subq-savant-remediation)
 cover whole-batch validation, ambiguous delivery, per-request receipts,
 effort isolation, compatibility negotiation and shared-window admission.
 Use the [offline contract](research/subq-provider.md) when changing the
-adapter. Keep the custom gateway path independent. Live entitlement, usage
-delivery, costs, caching, quota and effective context capacity remain unverified.
+adapter. Keep the custom gateway path independent.
+
+**December 17 live evidence.** On the [pilot route](research/subq-tooling.md#live-subq-dispatch),
+authenticated discovery and smaller generations succeeded over HTTP/2.
+The native adapter forces HTTP/1 to prevent transparent retries. Delivery
+of its generation requests was uncertain on that route. The separate
+HTTP/2 [component review](research/subq-tooling.md#completed-coverage)
+returned 52 usage receipts with zero cached input. Those results leave
+native transport reliability, cache hits, billed cost, quota and effective
+capacity near 4M open. Preserve the no-replay rule when testing negotiation.
+Use offline fixtures unless a new live run is explicitly authorized.
 
 [v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)
 is the first locally signed release. Commit `8bd0223` passed native checks
@@ -562,11 +582,17 @@ amount. Missing usage reports are tracked separately from missing rates.
 
 ## Recommended Next Work
 
-All [ten P2s](backlog.md#implemented-since-v091) are implemented. Run
-the [workflow, transcript and stop checks](testing.md#workflow-transcript-and-stop-checks)
+Follow the [Savant review queue](backlog.md#savant-review-follow-up).
+Start in [the ACP session renamer](../cmd/packetcode/acp.go). Reproduce a
+rename followed by a prompt and reload, then route the change through the
+live owner. Complete usage reporting and shared-writer checks before
+moving to workflow result delivery, provider reliability and tool boundaries.
+The [product proposals](backlog.md#5-product-proposals) remain separate
+from the fixes. Other [additional work](backlog.md#additional-work) is unranked.
+
+Run the [workflow, transcript and stop checks](testing.md#workflow-transcript-and-stop-checks)
 and [local tool and provider checks](testing.md#local-tool-and-provider-checks)
-alongside the release checks. The [additional work](backlog.md#additional-work)
-has no agreed implementation order yet.
+alongside the release checks.
 
 Use the [MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio)
 and [shell sandbox and HTTP MCP checks](testing.md#shell-sandbox-and-remote-mcp)

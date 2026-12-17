@@ -15,9 +15,9 @@ covers work that needs a design decision or an external dependency.
 
 All ten P2s in the agreed sequence are implemented and unreleased.
 Items 1–6 covered the proposed v0.10.0 scope. Items 7–10 followed in the
-same development cycle. See [additional work](#additional-work) for
-unranked follow-ups and the [publication gate](testing.md#publication-gate)
-before cutting a release.
+same development cycle. The [Savant review follow-up](#savant-review-follow-up)
+records the next recommended work. Other [additional work](#additional-work)
+remains unranked.
 
 ### Implemented since v0.9.1
 
@@ -55,6 +55,93 @@ before cutting a release.
     `Ctrl+O` opens per-chat model controls. Ollama supports layer progress,
     cancellation and confirmed removal. Offline tests cover the embedded
     catalog, pricing boundaries and model-specific requests.
+
+### Savant fixes on main
+
+[`b51e824`](https://github.com/packetloss404/packetcode/commit/b51e8241ce23f59220923be114efc83b0d92ffd9)
+fixed three findings from the review. Session appends and setters, cost
+resets and computer registry changes now publish after saving. Patch preview
+and execution prefer the unique literal location when normalization points
+elsewhere. Rejected image and plan drafts keep their queue position.
+See the [before-and-after tests](research/subq-tooling.md#verified-implementation).
+Item 10 already fixed interrupted Ollama pulls in `7d73d39`.
+
+## Savant review follow-up
+
+The [December 17 handoff](handoff.md#december-17-savant-review-follow-up)
+recommends the following order. The [pilot](research/subq-tooling.md#fixes-to-prioritize)
+and [component review](research/subq-tooling.md#checks-reproduced-on-the-pinned-revision)
+record the original evidence. The ten completed P2s above remain closed.
+
+### 1. Session ownership and accounting
+
+- **Start with ACP rename.** Route a rename through the open session's
+  manager. Keep the disk path for closed sessions. Rename, send a prompt,
+  then reload and list the chat. Both views must retain the name.
+- Carry estimated context and unconfirmed request counts through ACP usage
+  and prompt results. Compare a measured zero with a missing receipt.
+- Protect concurrent resumes with a writer lease or a revision check under
+  lock. Two independent writers must either preserve both appends or report
+  a conflict and retain the unsaved draft. The save-failure fix in `b51e824`
+  only covers changes within one writer.
+- Serialize cost-ledger reload, mutation and save across processes, including
+  reset. Test two independent trackers. Limit Sugar device sign-in writes to
+  the fields it owns and verify a concurrent SubQ effort change survives.
+
+### 2. Workflow cancellation and child results
+
+- Bind the workspace identity at run start and check every step, retry and
+  verifier against it. Changing a computer registration between stages must
+  never redirect a later job.
+- Preserve the failure that triggered sibling cancellation regardless of
+  display order. Test a middle child failing first. Add a stuck-child test
+  to bound the wait after cancellation and report any unconfirmed outcome.
+- Acknowledge a collected result only after the parent receives it. Cancel
+  collection before releasing a child and verify its result remains available
+  for the next authorized collection. Keep job visibility rules intact.
+
+### 3. Provider reliability
+
+- Make [the parser cancellation test](../internal/provider/openaicompat/cancel_leak_test.go)
+  observe a running parser deterministically. Fail if the fixture cannot
+  establish that condition. Verify the parser exits when the consumer stops.
+- Exercise [native SubQ transport](../internal/provider/subq/subq.go) with
+  local HTTP/1.1 and HTTP/2 servers. Cover negotiation, a reset after POST
+  delivery and a missing receipt. A generation with uncertain delivery
+  must never be replayed automatically. Keep [live checks](#providers-and-local-models)
+  separately authorized.
+- Test provider switches using synthetic history. Only replay stored
+  reasoning on a compatible route with known provenance.
+
+### 4. Tool boundaries and MCP
+
+- Recheck attachment policy on the resolved `@file` target. Verify an
+  allowed-looking alias cannot attach a protected file. Run configured
+  pre-tool checks on the final approved arguments and verify an edited
+  denied command never executes.
+- Check stdio MCP pagination with multiple pages and repeated cursors.
+  Verify child processes are reaped after cancellation and shutdown.
+  These are source-review follow-ups that need focused local fixtures.
+- Separately, reproduce the [nested 404 skip-link issue](../site/404.html)
+  in the browser suite. Activating the link should focus the current
+  page's main content without navigating to the site root.
+
+### 5. Product proposals
+
+Start with an **unsaved job indicator** in Agent View that clears after a
+successful retry, then a **redacted config diff** before saving. Other
+[component proposals](research/subq-tooling.md#best-feature-ideas-from-the-synthesis)
+cover checkpoint exclusions, research freshness and Sugar fallback reasons.
+The [pilot proposals](research/subq-tooling.md#best-feature-ideas-from-the-run)
+add workflow receipts, a provider-switch preview and receipt reconciliation.
+
+The three Savant tools are designs. Evaluate them in this order.
+
+| Proposal | First proof |
+| --- | --- |
+| [Evidence Preview](research/subq-tooling.md#evidence-preview) | Show selected ranges, omissions and estimated input. Verify citations against the exact excerpts sent and reject a stale preview. |
+| [Patch Trial](research/subq-tooling.md#patch-trial) | Run the same named regression and guard tests before and after a patch. A skipped or unmatched test cannot establish a fix. |
+| [Repository Review](research/subq-tooling.md#repository-review) | Pin a commit, record coverage and exclusions, then synthesize bounded component reviews. Separate reproduced defects, hypotheses and ideas. Benchmark whole-source input before making it a default. |
 
 ## Additional work
 
@@ -312,9 +399,12 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 
 ## Providers and Local Models
 
-- **SubQ Savant live verification** requires a separately authorized test
-  account and synthetic inputs. Check streamed usage, tool replay, cache
-  hits, actual pricing and latency near the context ceiling. Keep Snap out
+- **SubQ Savant live verification.** The [December 17 pilot](research/subq-tooling.md#live-subq-dispatch)
+  received usage over a diagnostic HTTP/2 path. The [component review](research/subq-tooling.md#completed-coverage)
+  reported zero cached input. Recheck the native adapter after the
+  [transport work](#3-provider-reliability). Use a separately authorized
+  test account and synthetic inputs to check streamed usage, tool replay,
+  cache hits, actual pricing and latency near the context ceiling. Keep Snap out
   of generation benchmarks. The [native integration](research/subq-provider.md)
   shipped in v0.8.0. The [remediation checks](testing.md#subq-savant-remediation)
   cover subsequent fixes offline. PacketBench implementation is separate.
