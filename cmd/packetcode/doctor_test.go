@@ -571,6 +571,22 @@ func TestDoctorMCPEnvFromMissingWarnsWithoutLeaking(t *testing.T) {
 	}
 }
 
+func TestDoctorDistinguishesInteractiveDefault(t *testing.T) {
+	var report doctorReport
+	addPermissionChecks(&report, config.Default())
+	detail := assertDoctorCheck(t, report, "permissions.profile", doctorOK).Detail
+	if !strings.Contains(detail, "local TUI profile: auto") || !strings.Contains(detail, "run, ACP and SSH profile: ask") {
+		t.Fatalf("unexpected permission defaults: %s", detail)
+	}
+}
+
+func TestConflictingInteractivePermissionsFailBeforeSetup(t *testing.T) {
+	err := run("", "", "", false, true, "ask", "")
+	if err == nil || !strings.Contains(err.Error(), "--trust or --permission-mode") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestDoctorPermissionPolicyChecks(t *testing.T) {
 	restore := isolateDoctorEnv(t)
 	defer restore()

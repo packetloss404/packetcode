@@ -161,6 +161,7 @@ func (a *App) statusLineSnapshot() statusline.Snapshot {
 			Label:          a.operationLabel,
 			ElapsedSeconds: opElapsed,
 			QueuedInputs:   len(a.queuedInputs),
+			QueuePaused:    a.queuePaused,
 		},
 		DurationSeconds: int(time.Since(a.startedAt).Seconds()),
 		Version:         a.deps.Version,

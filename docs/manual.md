@@ -508,13 +508,22 @@ Permission policy decides which tools may run and when to ask first.
 You can also [isolate local shell commands on Linux](#local-shell-sandbox).
 By default, approved commands run with your account's access.
 
+Without permission settings, local chat starts in **Auto**. It can edit
+files and run shell commands without asking. Start with
+`packetcode --permission-mode ask` for Manual, or save `profile = "ask"`
+under `[permissions]`. Existing `balanced` profiles stay in Manual. Explicit
+profiles also apply to `run`, ACP and SSH, which otherwise default to Ask.
+The footer stays visible during work and retries. Use `/permissions` to
+inspect any tool rules that override the mode.
+
 | Footer mode | Config profile | What happens |
 | --- | --- | --- |
 | Manual | `ask` | Reads and searches run; edits, commands, MCP calls, and model-initiated `spawn_agent` calls ask. |
 | Accept Edits | `accept_edits` | File writes and patches run; commands, MCP calls, and model-initiated `spawn_agent` calls ask. |
 | Auto | `auto` | File edits and shell commands run; MCP and other approval-gated tools still ask. |
 | Plan | `read_only` | Research tools run; mutations are denied and the model is told to propose a plan. |
-| Bypass Permissions | `bypass` | Tools run unless an explicit deny rule matches. |
+| Read-only | `read_only` | Mutations are denied without asking the model to plan. |
+| Bypass Permissions | `bypass` | Permission rules and remote MCP consent still apply. |
 
 Press `Shift+Tab` to cycle the first four modes. It also works during an active turn, and a newly selected policy can resolve an approval already on screen. It does not interrupt a command that has already started.
 

@@ -36,16 +36,17 @@ const (
 	EventTextDelta        EventType = iota
 	EventReasoningDelta             // streaming chunk of the model's reasoning summary
 	EventToolCallProposed           // LLM emitted a complete tool call (pre-approval)
-	EventToolCallApproved           // user approved (or trust mode auto-approved)
-	EventToolCallRejected           // user rejected
+	EventToolCallApproved           // approver accepted the requested call
+	EventToolCallRejected           // policy, hook or approver rejected the call
 	EventToolOutputChunk            // incremental, live stdout/stderr from a running tool
 	EventToolCallExecuted           // tool finished, result available
 	EventUsageUpdate                // usage tokens recorded
 	EventUsageUnconfirmed
-	EventSteered  // user correction saved between complete tool groups
-	EventDone     // turn complete (no more tool calls)
-	EventError    // unrecoverable error; channel about to close
-	EventQuestion // a validated ask_user request awaits a human reply
+	EventSteered               // user correction saved between complete tool groups
+	EventDone                  // turn complete (no more tool calls)
+	EventError                 // unrecoverable error; channel about to close
+	EventQuestion              // a validated ask_user request awaits a human reply
+	EventToolApprovalRequested // policy and hooks passed the call to the approver
 )
 
 // AgentEvent is the unified message the agent emits to the TUI.
@@ -63,7 +64,7 @@ type AgentEvent struct {
 	Summary    bool // True only for a provider-generated summary delta.
 	Type       EventType
 	Text       string            // EventTextDelta
-	ToolCall   provider.ToolCall // EventToolCall*
+	ToolCall   provider.ToolCall // EventToolCall* and EventToolApprovalRequested
 	ToolResult tools.ToolResult  // EventToolCallExecuted
 	Usage      provider.Usage    // EventUsageUpdate
 	Quote      *provider.Quote   // Single-request estimate captured alongside Usage.
@@ -720,6 +721,7 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	// cannot convert it into a tool grant. Explicit denies applied above.
 	_, question := tool.(*tools.AskUserTool)
 	if policyResult.Decision == permissions.DecisionAsk && !question {
+		events <- AgentEvent{Type: EventToolApprovalRequested, ToolCall: call}
 		decision := a.currentApprover().Approve(ctx, ApprovalRequest{
 			Tool:     tool,
 			ToolCall: call,

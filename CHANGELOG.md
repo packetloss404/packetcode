@@ -5,6 +5,25 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Changed
+
+- Local interactive sessions without permission settings start in Auto.
+  File edits and shell commands can run without prompting. Use
+  `--permission-mode ask` to review them. Existing saved profiles and
+  the Ask defaults for `run`, ACP and SSH remain in effect.
+- The mode footer stays visible while working or retrying, distinguishes
+  Read-only from Plan and Manual, and adapts to narrow terminals.
+
+### Fixed
+
+- Pickers keep loading behind approval prompts and stay visible over long
+  drafts. Agent View keeps the selected job in view and distinguishes
+  unsuccessful jobs from completed work.
+- Paused drafts show their count, unknown context limits show `ctx ?`,
+  and background jobs only report approvals when a prompt is requested.
+- Transcript search accepts fast typing. Resuming a chat no longer prints
+  raw question payloads and replies in the conversation preview.
+
 ## [0.9.0] - 2026-12-17
 
 ### Added

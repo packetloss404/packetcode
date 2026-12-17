@@ -44,12 +44,18 @@ func RenderDefaultWidth(s Snapshot, width int) string {
 	}
 
 	// Choose the most descriptive identity that still leaves room for every
-	// critical live-state segment. If even the compact identity cannot fit,
-	// the final ANSI-safe truncation below remains the hard guarantee.
+	// critical live-state segment.
 	for _, identity := range identityVariants {
 		segments[0].text = identity
 		if defaultSelectionWidth(segments, selected) <= width {
 			break
+		}
+	}
+	if defaultSelectionWidth(segments, selected) > width {
+		for i, segment := range segments {
+			if segment.compact != "" {
+				segments[i].text = segment.compact
+			}
 		}
 	}
 
@@ -70,22 +76,48 @@ func RenderDefaultWidth(s Snapshot, width int) string {
 	}
 
 	line := joinSelectedDefaultSegments(segments, selected)
-	if runewidth.StringWidth(line) > width {
-		line = runewidth.Truncate(line, width, "…")
+	if runewidth.StringWidth(line) <= width {
+		return line
 	}
-	return line
+	// Long model names must not push live state off the right edge.
+	delete(selected, 0)
+	live := joinSelectedDefaultSegments(segments, selected)
+	if live == "" {
+		return runewidth.Truncate(line, width, "…")
+	}
+	room := width - runewidth.StringWidth(live) - len(" | ")
+	if room < 2 {
+		return runewidth.Truncate(live, width, "…")
+	}
+	return runewidth.Truncate(segments[0].text, room, "…") + " | " + live
 }
 
 type defaultSegment struct {
 	text     string
+	compact  string
 	priority int
 }
 
-func defaultSegments(s Snapshot) ([]defaultSegment, []string) {
+func defaultIdentities(s Snapshot) []string {
 	model := firstNonEmpty(s.Model.DisplayName, s.Model.ID, "no model")
 	label := model
 	if p := strings.TrimSpace(s.Provider.DisplayName); p != "" {
 		label = p + "·" + model
+	}
+
+	// A missing model limit gives us no evidence of remaining capacity.
+	if s.ContextWindow.Max <= 0 {
+		usage := ""
+		if n := s.ContextWindow.Used; n >= 1000 {
+			usage = fmt.Sprintf(" (%dK used)", n/1000)
+		} else if n > 0 {
+			usage = fmt.Sprintf(" (%d used)", n)
+		}
+		return compactUniqueStrings([]string{
+			"[" + label + "] ctx ?" + usage,
+			"[" + model + "] ctx ?" + usage,
+			model + " ctx ?",
+		})
 	}
 
 	pct := s.ContextWindow.UsedPercentage
@@ -109,8 +141,11 @@ func defaultSegments(s Snapshot) ([]defaultSegment, []string) {
 		fmt.Sprintf("[%s] %s %d%%", model, icon, pct),
 		fmt.Sprintf("%s %d%%", model, pct),
 	}
-	identities = compactUniqueStrings(identities)
+	return compactUniqueStrings(identities)
+}
 
+func defaultSegments(s Snapshot) ([]defaultSegment, []string) {
+	identities := defaultIdentities(s)
 	dir := s.Project
 	if dir == "" && s.WorkingDir != "" {
 		dir = filepath.Base(s.WorkingDir)
@@ -129,6 +164,17 @@ func defaultSegments(s Snapshot) ([]defaultSegment, []string) {
 		segs = append(segs, defaultSegment{text: "● " + effort + " · /effort", priority: 70})
 	}
 
+	if s.Operation.QueuePaused && s.Operation.QueuedInputs > 0 {
+		hint := fmt.Sprintf("%d paused", s.Operation.QueuedInputs)
+		queue := defaultSegment{text: hint, priority: 100}
+		// /queue resume is unavailable until the foreground turn ends.
+		if !s.Operation.Active {
+			queue.compact = hint
+			queue.text += " · /queue resume"
+		}
+		segs = append(segs, queue)
+	}
+
 	if s.Jobs.Active > 0 {
 		noun := "agent"
 		if s.Jobs.Active != 1 {
@@ -141,7 +187,7 @@ func defaultSegments(s Snapshot) ([]defaultSegment, []string) {
 	if s.Operation.Active {
 		op := firstNonEmpty(s.Operation.Label, "working")
 		seg := fmt.Sprintf("◷ %s %ds", op, s.Operation.ElapsedSeconds)
-		if s.Operation.QueuedInputs > 0 {
+		if s.Operation.QueuedInputs > 0 && !s.Operation.QueuePaused {
 			seg += fmt.Sprintf(" (+%d queued)", s.Operation.QueuedInputs)
 		}
 		segs = append(segs, defaultSegment{text: seg, priority: 100})

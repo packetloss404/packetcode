@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/packetcode/packetcode/internal/provider"
 )
@@ -64,7 +65,12 @@ func (a *App) rateLimit(msg rateLimitMsg) (tea.Model, tea.Cmd) {
 
 func (a *App) retryHint(now time.Time) string {
 	if left := a.retryAt.Sub(now); left > 0 && a.cancelTurn != nil {
-		return fmt.Sprintf("%s · retrying in %ds · Ctrl+C cancel", a.retryReason, (left+time.Second-1)/time.Second)
+		seconds := (left + time.Second - 1) / time.Second
+		hint := fmt.Sprintf("%s · retrying in %ds · Ctrl+C cancel", a.retryReason, seconds)
+		if a.width > 0 && ansi.StringWidth(hint) > a.width {
+			return ansi.Truncate(fmt.Sprintf("Retry in %ds · Ctrl+C cancel", seconds), a.width, "…")
+		}
+		return hint
 	}
 	return ""
 }

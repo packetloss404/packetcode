@@ -113,9 +113,9 @@ capsule_max_bytes = 8192
 profile = "off" # optional local Linux shell isolation
 
 [permissions]
-profile = "balanced"
+profile = "review"
 
-[permissions.profiles.balanced]
+[permissions.profiles.review]
 default = "ask"
 read_file = "allow"
 search_codebase = "allow"
@@ -248,6 +248,21 @@ Write-capable background agents create git worktrees under `~/.packetcode/worktr
 Background job snapshots under `~/.packetcode/jobs/` also persist compact artifact metadata. Artifact previews are bounded and intended for manifests, not raw log or diff storage.
 
 `[permissions]` controls tool-call policy. `profile` can name a built-in profile (`balanced`/`ask`, `accept_edits`, `auto`, `read_only`, or `bypass`) or a custom `[permissions.profiles.<name>]` table.
+
+Without permission settings the local TUI starts in Auto. Headless `run`,
+ACP and SSH sessions start in Ask. A saved profile applies across clients.
+Earlier configs with `profile = "balanced"` keep Manual mode. To choose
+Auto for one local launch use `packetcode --permission-mode auto`. To
+review edits and commands every time, save the following in `config.toml`.
+
+```toml
+[permissions]
+profile = "ask"
+```
+
+The interactive `--permission-mode` flag overrides saved trust mode and
+the selected profile for that launch. Profile denies and global tool rules
+still apply. Use either `--trust` or `--permission-mode` in a single launch.
 
 - `balanced` / `ask` allows read/search/list and prompts for writes, shell commands, background-agent spawns, and MCP tools.
 - `accept_edits` auto-approves `write_file` and `patch_file`, but asks for `execute_command`, `spawn_agent`, and MCP tools.

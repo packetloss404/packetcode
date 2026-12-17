@@ -1054,7 +1054,7 @@ func addAutomationChecks(r *doctorReport, cfg *config.Config) {
 	if cfg.Behavior.TrustMode {
 		r.add("approvals.trust_mode", "approvals", doctorWarn, "trust mode enabled", "write tools and shell commands auto-approve", "Set [behavior].trust_mode = false unless intentional", "docs/getting-started.md")
 	} else {
-		r.add("approvals.trust_mode", "approvals", doctorOK, "trust mode disabled", "approval prompts remain enabled", "", "docs/getting-started.md")
+		r.add("approvals.trust_mode", "approvals", doctorOK, "trust mode disabled", "approvals follow the selected permission profile", "", "docs/getting-started.md")
 	}
 	if cfg.StatusLine.IsEnabled() {
 		r.add("automation.statusline", "automation", doctorOK, "statusline configured", "command present, not executed by doctor", "", "docs/hooks-and-statusline.md")
@@ -1085,12 +1085,16 @@ func addPermissionChecks(r *doctorReport, cfg *config.Config) {
 	if cfg == nil {
 		return
 	}
-	policy, err := permissions.FromConfig(cfg)
+	policy, err := permissions.ForTUI(cfg, false, "")
 	if err != nil {
-		r.add("permissions.config", "permissions", doctorFail, "permission policy config invalid", err.Error(), "Use profile balanced, accept_edits, read_only, or bypass and actions ask, allow, or deny", "docs/configuration.md")
+		r.add("permissions.config", "permissions", doctorFail, "permission policy config invalid", err.Error(), "Use profile ask, accept_edits, auto, read_only, or bypass and actions ask, allow, or deny", "docs/configuration.md")
 		return
 	}
-	r.add("permissions.profile", "permissions", doctorOK, "permission policy loaded", strings.Join(policy.SummaryLines(), "; "), "", "docs/configuration.md")
+	detail := "local TUI " + strings.Join(policy.SummaryLines(), "; ")
+	if !cfg.HasPermissionSettings() && !cfg.Behavior.TrustMode {
+		detail += "; run, ACP and SSH profile: ask"
+	}
+	r.add("permissions.profile", "permissions", doctorOK, "permission policy loaded", detail, "", "docs/configuration.md")
 }
 
 func hooksConfigured(cfg *config.Config) bool {

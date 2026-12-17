@@ -154,6 +154,7 @@ type OperationInfo struct {
 	Label          string `json:"label,omitempty"`
 	ElapsedSeconds int    `json:"elapsed_seconds"`
 	QueuedInputs   int    `json:"queued_inputs"`
+	QueuePaused    bool   `json:"-"` // Native hint only. Keep external status commands' input stable.
 }
 
 func New(cfg config.StatusLineConfig, cwd string) *Runner {

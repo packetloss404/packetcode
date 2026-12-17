@@ -37,7 +37,8 @@ func Default() *Config {
 			BackgroundDefaultModel:    "",
 		},
 		Permissions: PermissionConfig{
-			Profile:  "balanced",
+			// Keep an omitted profile distinct from an explicit "balanced".
+			// Local interactive sessions and non-interactive clients differ.
 			Profiles: map[string]PermissionProfile{},
 			Rules:    nil,
 			Tools:    map[string]string{},

@@ -1,6 +1,9 @@
 package app
 
 import (
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/ui/theme"
 )
@@ -15,6 +18,7 @@ import (
 //	modeAuto        → profile "auto"  (file edits + shell auto; MCP/gated prompt)
 //	modePlan        → planMode + "safe" (read-only; propose a plan)
 //	modeBypass      → profile "full"  (everything auto; deny rules a floor)
+//	modeReadOnly    → profile "safe" without plan instructions
 //
 // Shift+Tab cycles the first four (normal → accept edits → auto → plan).
 // modeBypass is deliberately NOT in the cycle — it is the dangerous "skip
@@ -29,6 +33,7 @@ const (
 	modeAuto
 	modePlan
 	modeBypass
+	modeReadOnly
 )
 
 // currentPermMode derives the active mode from the plan flag and the policy
@@ -45,6 +50,8 @@ func (a *App) currentPermMode() permMode {
 		return modeAuto
 	case permissions.ProfileFull:
 		return modeBypass
+	case permissions.ProfileSafe:
+		return modeReadOnly
 	default:
 		return modeNormal
 	}
@@ -140,21 +147,44 @@ func (a *App) applyPermMode(target permMode) {
 // dim affordance so the Shift+Tab shortcut is discoverable. Bypass is red and
 // names its own exit, since it is not part of the Shift+Tab cycle.
 func (a *App) permModeHint() string {
-	return renderPermModeHint(a.currentPermMode())
+	return renderPermModeHint(a.currentPermMode(), a.width-2, a.canOpenAgentsFromInput())
 }
 
-func renderPermModeHint(mode permMode) string {
-	dim := theme.StyleDim
+func (a *App) canOpenAgentsFromInput() bool {
+	return a.jobs != nil && !a.streaming && a.input.Value() == ""
+}
+
+func renderPermModeHint(mode permMode, width int, agents bool) string {
+	if width <= 0 {
+		return ""
+	}
+	label := theme.StyleSecondary.Render("⏸ manual mode on")
+	action := "shift+tab to cycle"
+	scope := ""
 	switch mode {
 	case modeAcceptEdits:
-		return theme.StyleSuccess.Render("⏵⏵ accept edits on") + dim.Render(" (shift+tab to cycle) · ← for agents")
+		label = theme.StyleSuccess.Render("⏵⏵ accept edits on")
 	case modeAuto:
-		return theme.StyleWarning.Render("⏵⏵ auto mode on") + dim.Render(" (shift+tab to cycle) · ← for agents")
+		label = theme.StyleWarning.Render("⏵⏵ auto mode on")
+		scope = " · edits + shell"
 	case modePlan:
-		return theme.StyleAccent.Render("⏸ plan mode on") + dim.Render(" (shift+tab to cycle) · ← for agents")
+		label = theme.StyleAccent.Render("⏸ plan mode on")
+	case modeReadOnly:
+		label = theme.StyleAccent.Render("⏸ read-only mode on")
 	case modeBypass:
-		return theme.StyleError.Render("⏵⏵ bypass permissions on") + dim.Render(" (shift+tab to cycle) · ← for agents")
-	default:
-		return theme.StyleSecondary.Render("⏸ manual mode on") + dim.Render(" · ← for agents")
+		label = theme.StyleError.Render("⏵⏵ bypass permissions on")
+		action = "shift+tab to exit"
 	}
+	// Keep the active mode and keyboard control ahead of secondary hints.
+	remaining := width - lipgloss.Width(label)
+	for _, hint := range []string{scope + " · " + action, " · " + action, " · shift+tab"} {
+		if lipgloss.Width(hint) <= remaining {
+			const shortcut = " · ← for agents"
+			if agents && lipgloss.Width(hint+shortcut) <= remaining {
+				hint += shortcut
+			}
+			return label + theme.StyleDim.Render(hint)
+		}
+	}
+	return ansi.Truncate(label, width, "…")
 }

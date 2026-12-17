@@ -975,6 +975,49 @@ func TestManager_SnapshotMetadataMonotonicAcrossLifecycle(t *testing.T) {
 	assert.False(t, cancelled.NeedsApproval)
 }
 
+func TestManager_AutoToolsNeverMarkJobBlocked(t *testing.T) {
+	prov := &scriptedProvider{turns: [][]provider.StreamEvent{{
+		{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{Index: 0, ID: "c1", Name: "read_file"}},
+		{Type: provider.EventToolCallDelta, ToolCall: &provider.ToolCallDelta{Index: 0, ArgumentsDelta: `{"path":"README.md"}`}},
+		{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{Index: 0}},
+		{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{Index: 1, ID: "c2", Name: "execute_command"}},
+		{Type: provider.EventToolCallDelta, ToolCall: &provider.ToolCallDelta{Index: 1, ArgumentsDelta: `{"command":"echo done"}`}},
+		{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{Index: 1}},
+		{Type: provider.EventDone, Usage: &provider.Usage{InputTokens: 1, OutputTokens: 1}},
+	}, scriptedHello()[0]}}
+	parent := &fakeApprover{}
+	updates := make(chan Snapshot, 32)
+	mgr, _ := newTestManager(t, prov, func(c *Config) {
+		c.Root = initTestGitRepo(t)
+		c.WorktreesDir = t.TempDir()
+		c.Tools = makeMainRegistry(t, c.Root)
+		c.Approver = parent
+		c.PermissionPolicy = permissions.DefaultPolicy().WithProfile(permissions.ProfileAuto)
+		c.OnUpdate = func(s Snapshot) { updates <- s }
+	})
+	job, issue := mgr.Spawn(SpawnRequest{Prompt: "read then run", AllowWrite: true})
+	require.Nil(t, issue)
+	done := waitTerminal(t, mgr, job.ID, StateCompleted)
+	require.Empty(t, parent.snapshotCalls())
+
+	// Subscribers run asynchronously. Check every update for this single
+	// job, including any transient blocked state before tool completion.
+	var proposed []string
+	deadline := time.After(testwait.Timeout(2 * time.Second))
+	for seq := job.Seq; seq <= done.Seq; seq++ {
+		select {
+		case snap := <-updates:
+			require.False(t, snap.Blocked(), "%s: %s", snap.LastActivity, snap.LastMessage)
+			if snap.LastActivity == "tool proposed" {
+				proposed = append(proposed, snap.LastMessage)
+			}
+		case <-deadline:
+			t.Fatal("missing job activity update")
+		}
+	}
+	require.ElementsMatch(t, []string{"read_file", "execute_command"}, proposed)
+}
+
 func TestManager_SnapshotMarksPendingApproval(t *testing.T) {
 	prov := &scriptedProvider{turns: [][]provider.StreamEvent{
 		{

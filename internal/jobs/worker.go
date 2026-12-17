@@ -262,7 +262,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	})
 
 	events := a.Run(jobCtx, j.Prompt)
-	m.consumeEvents(j, jobCtx, events, subSession, runtimeBackend)
+	m.consumeEvents(j, jobCtx, events, subSession, runtimeBackend, j.AllowWrite && parentApprover != nil)
 }
 
 // consumeEvents drains the agent event channel, updating job
@@ -271,7 +271,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 // we mark Failed; on ctx cancellation we mark whatever classifyCancelled
 // decides — Cancelled only when a stop was actually requested, otherwise
 // Abandoned.
-func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent.AgentEvent, sess *session.Manager, runtimeBackend computers.RuntimeBackend) {
+func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent.AgentEvent, sess *session.Manager, runtimeBackend computers.RuntimeBackend, canPrompt bool) {
 	filter := m.cfg.OutputFilter
 	var lastAssistantText strings.Builder
 	var inflightAssistant strings.Builder
@@ -295,16 +295,13 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			m.updateActivity(j, "responding", inflightAssistant.String(), false, false)
 		case agent.EventToolCallProposed:
 			reasoningActive = false
-			needsApproval := j.AllowWrite && ev.ToolCall.Name != "ask_user"
-			activity := "tool proposed"
-			if needsApproval {
-				activity = "needs approval"
+			m.updateActivity(j, "tool proposed", ev.ToolCall.Name, false, false)
+		case agent.EventToolApprovalRequested:
+			// The job adapter resolves read-only requests and missing
+			// parent approvers locally without prompting anyone.
+			if canPrompt {
+				m.updateActivity(j, "needs approval", ev.ToolCall.Name, false, true)
 			}
-			// NeedsInput stays false here: it means "the agent asked the user
-			// something", which no tool proposal is. Setting both made
-			// Snapshot.AwaitingAnswer true for every pending approval and drew
-			// the question icon in Agent View for a plain y/n prompt.
-			m.updateActivity(j, activity, ev.ToolCall.Name, false, needsApproval)
 		case agent.EventQuestion:
 			m.updateActivity(j, "needs input", ev.Text, true, false)
 		case agent.EventToolCallApproved:

@@ -36,7 +36,7 @@ func (a *App) handleTrustCommand(args []string) (tea.Model, tea.Cmd) {
 		}
 		a.approver.SetTrust(false)
 		a.setSessionPermissionPolicy(restore.WithProfile(permissions.ProfileFull))
-		a.conversation.AppendSystem("trust mode enabled — prompted tools will auto-approve unless policy denies them")
+		a.conversation.AppendSystem("trust mode enabled — bypass active. Permission rules and remote MCP consent still apply.")
 	} else {
 		if a.sessionPermissionPolicy().Profile() != permissions.ProfileFull && !a.approver.IsTrusted() && a.preTrustPolicy == nil {
 			a.conversation.AppendSystem("trust mode already disabled")

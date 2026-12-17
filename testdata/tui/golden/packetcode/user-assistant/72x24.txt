@@ -6,7 +6,7 @@
 ❯ Ask packetcode anything... (/ commands · @ files)
 ────────────────────────────────────────────────────────────────────────
   [Codex (ChatGPT)·gpt-5.6-sol] 🟢 12% (33K/272K) | ● high · /effort
-  ⏸ manual mode on · ← for agents
+  ⏵⏵ auto mode on · edits + shell · shift+tab to cycle · ← for agents
 
 -- cell styles --
 1:1 fg=00d9ff
@@ -18,5 +18,5 @@
 6:4-51 fg=494960
 7:1-72 fg=3c3c5c
 8:3-68 fg=8888a0
-9:3-18 fg=8888a0
-9:19-33 fg=494960
+9:3-17 fg=fbbf24
+9:18-69 fg=494960

@@ -136,6 +136,19 @@ func dispatchSubcommand(args []string, stdout, stderr io.Writer) (int, bool) {
 }
 
 func run(providerOverride, modelOverride, resumeID string, continueLast, trust bool, permissionMode, computerName string) error {
+	if trust && permissionMode != "" {
+		return fmt.Errorf("choose either --trust or --permission-mode")
+	}
+	var override permissions.Profile
+	if trust {
+		override = permissions.ProfileFull
+	} else if permissionMode != "" {
+		profile, err := permissions.ParseProfile(permissionMode)
+		if err != nil {
+			return err
+		}
+		override = profile
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -152,15 +165,6 @@ func run(providerOverride, modelOverride, resumeID string, continueLast, trust b
 	for _, p := range cfg.CompatProblems() {
 		fmt.Fprintf(os.Stderr, "packetcode: config %s\n", p)
 	}
-	if permissionMode != "" {
-		profile, err := permissions.ParseProfile(permissionMode)
-		if err != nil {
-			return err
-		}
-		cfg.Permissions.Profile = permissions.ProfileConfigName(profile)
-		cfg.Permissions.Default = ""
-	}
-
 	// Optional user theme. A missing file is silent; a parse error
 	// logs one stderr line and falls through to the built-in Terminal
 	// Noir defaults — a bad theme never prevents packetcode from
@@ -204,18 +208,7 @@ func run(providerOverride, modelOverride, resumeID string, continueLast, trust b
 		fmt.Fprintf(os.Stderr, "packetcode: config %s\n", p)
 	}
 
-	if trust {
-		cfg.Behavior.TrustMode = true
-	}
-	if permissionMode != "" {
-		profile, err := permissions.ParseProfile(permissionMode)
-		if err != nil {
-			return err
-		}
-		cfg.Permissions.Profile = permissions.ProfileConfigName(profile)
-		cfg.Permissions.Default = ""
-	}
-	permissionPolicy, err := permissions.FromConfig(cfg)
+	permissionPolicy, err := permissions.ForTUI(cfg, computerName != "", override)
 	if err != nil {
 		return fmt.Errorf("permissions: %w", err)
 	}

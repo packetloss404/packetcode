@@ -238,3 +238,57 @@ func TestRenderDefault_ShowsReasoningEffort(t *testing.T) {
 	})
 	assert.Contains(t, line, "● high · /effort")
 }
+
+func TestRenderDefaultUnknownContext(t *testing.T) {
+	for _, tc := range []struct {
+		used int
+		want string
+	}{
+		{0, "ctx ?"},
+		{312, "ctx ? (312 used)"},
+		{12_400, "ctx ? (12K used)"},
+	} {
+		s := Snapshot{
+			Model:         ModelInfo{ID: "local"},
+			ContextWindow: ContextInfo{Used: tc.used, UsedPercentage: 100},
+		}
+		line := RenderDefault(s)
+		assert.Contains(t, line, tc.want)
+		assert.NotContains(t, line, "0K/0K")
+		assert.NotContains(t, line, "%")
+		assert.NotContains(t, line, "🔴")
+		assert.NotContains(t, RenderDefaultWidth(s, 20), "%")
+	}
+}
+
+func TestRenderDefaultPausedQueue(t *testing.T) {
+	s := Snapshot{
+		Model:     ModelInfo{ID: "local-model"},
+		Operation: OperationInfo{QueuedInputs: 2, QueuePaused: true},
+	}
+	assert.Contains(t, RenderDefaultWidth(s, 68), "2 paused · /queue resume")
+	assert.NotContains(t, RenderDefaultWidth(s, 26), "/queue")
+	s.Model.ID = strings.Repeat("long-model-", 12)
+	for _, width := range []int{18, 36, 68} {
+		line := RenderDefaultWidth(s, width)
+		assert.Contains(t, line, "2 paused")
+		assert.LessOrEqual(t, runewidth.StringWidth(line), width)
+	}
+	s.Operation.Active = true
+	s.Jobs.Active = 1
+	line := RenderDefaultWidth(s, 68)
+	assert.Contains(t, line, "2 paused")
+	assert.Contains(t, line, "1 agent")
+	assert.Contains(t, line, "working")
+	assert.NotContains(t, line, "/queue resume")
+	assert.NotContains(t, line, "queued")
+	s.Operation.QueuedInputs = 0
+	assert.NotContains(t, RenderDefault(s), "paused")
+}
+
+func TestPausedQueueKeepsExternalOperationJSONStable(t *testing.T) {
+	op := OperationInfo{QueuedInputs: 3, QueuePaused: true}
+	data, err := json.Marshal(op)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"active":false,"elapsed_seconds":0,"queued_inputs":3}`, string(data))
+}

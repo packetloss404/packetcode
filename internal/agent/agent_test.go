@@ -314,22 +314,21 @@ func TestAgent_ToolCallApprovedAndExecuted(t *testing.T) {
 
 	evs := collect(a.Run(context.Background(), "do the thing"))
 
-	var sawProposed, sawApproved, sawExecuted bool
+	var toolEvents []EventType
 	for _, ev := range evs {
 		switch ev.Type {
 		case EventToolCallProposed:
-			sawProposed = true
 			assert.Equal(t, "do_thing", ev.ToolCall.Name)
-		case EventToolCallApproved:
-			sawApproved = true
+		case EventToolApprovalRequested, EventToolCallApproved:
+			assert.Equal(t, "c1", ev.ToolCall.ID)
 		case EventToolCallExecuted:
-			sawExecuted = true
 			assert.Equal(t, "tool ran", ev.ToolResult.Content)
+		default:
+			continue
 		}
+		toolEvents = append(toolEvents, ev.Type)
 	}
-	assert.True(t, sawProposed)
-	assert.True(t, sawApproved)
-	assert.True(t, sawExecuted)
+	assert.Equal(t, []EventType{EventToolCallProposed, EventToolApprovalRequested, EventToolCallApproved, EventToolCallExecuted}, toolEvents)
 	assert.Equal(t, int32(1), atomic.LoadInt32(&rt.executed))
 	assert.JSONEq(t, `{"x":1}`, rt.lastInput)
 
@@ -362,7 +361,9 @@ func TestAgent_SetPolicyDuringRunAppliesToLaterToolCall(t *testing.T) {
 	// while Run is active, before the model's subsequent tool call is handled.
 	a.SetPolicy(permissions.DefaultPolicy().WithProfile(permissions.ProfileAuto))
 	close(prov.release)
-	_ = collect(events)
+	for _, ev := range collect(events) {
+		assert.NotEqual(t, EventToolApprovalRequested, ev.Type, "Auto must not advertise a pending approval")
+	}
 
 	if got := atomic.LoadInt32(&tool.executed); got != 1 {
 		t.Fatalf("tool executions = %d, want 1 after live switch to auto", got)

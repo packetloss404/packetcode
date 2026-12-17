@@ -238,7 +238,13 @@ func (a *App) resetChatState(previous *session.Session, nextID string) {
 	a.statusLineLastRun = time.Time{}
 	a.topbar.SetCustomLine("")
 
-	policy := a.sessionPermissionPolicy().ForFork()
+	active := a.sessionPermissionPolicy()
+	policy := active.ForFork()
+	// Keep the startup Auto mode across chats, never a one-off escalation.
+	// ForFork still removes remembered grants and preserves denies.
+	if a.permissionBase != nil && a.permissionBase.Profile() == permissions.ProfileAuto && active.Profile() == permissions.ProfileAuto {
+		policy = policy.WithProfile(permissions.ProfileAuto)
+	}
 	a.activeSkillGrant = nil
 	a.preTrustPolicy = nil
 	// Leaving plan mode in the next chat cannot restore a bypass or
@@ -332,6 +338,14 @@ func (a *App) appendSessionTranscript(providerSlug, modelID string, messages []p
 			}
 			for _, call := range msg.ToolCalls {
 				res, idx, ok := matchingToolResult(messages, i+1, call)
+				// Match the live conversation. Questions and answers belong
+				// in the explicit transcript, not the automatic resume preview.
+				if call.Name == "ask_user" {
+					if ok {
+						consumedToolResults[idx] = true
+					}
+					continue
+				}
 				if !ok {
 					a.conversation.AppendSystem(fmt.Sprintf("tool call pending: %s %s", call.Name, call.Arguments))
 					continue
@@ -340,7 +354,7 @@ func (a *App) appendSessionTranscript(providerSlug, modelID string, messages []p
 				a.conversation.AppendRecordedTool(call.Name, call.Arguments, res.Content)
 			}
 		case provider.RoleTool:
-			if consumedToolResults[i] {
+			if consumedToolResults[i] || msg.Name == "ask_user" {
 				continue
 			}
 			name := msg.Name

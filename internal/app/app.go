@@ -389,7 +389,7 @@ func New(deps Deps) (*App, error) {
 	policy := deps.PermissionPolicy
 	if policy == nil {
 		var err error
-		policy, err = permissions.FromConfig(deps.Config)
+		policy, err = permissions.ForTUI(deps.Config, deps.RemoteWorkspace, "")
 		if err != nil {
 			return nil, fmt.Errorf("permissions: %w", err)
 		}
@@ -398,10 +398,10 @@ func New(deps Deps) (*App, error) {
 		policy = permissions.DefaultPolicy()
 	}
 	basePolicy := policy
-	if deps.Config != nil && deps.Config.Behavior.TrustMode {
+	if policy.Profile() == permissions.ProfileFull && deps.Config != nil {
 		cfgCopy := *deps.Config
 		cfgCopy.Behavior.TrustMode = false
-		if p, err := permissions.FromConfig(&cfgCopy); err == nil && p != nil {
+		if p, err := permissions.ForTUI(&cfgCopy, deps.RemoteWorkspace, ""); err == nil && p != nil {
 			basePolicy = p
 		}
 	}
@@ -1020,20 +1020,17 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	// Delegate to the focused subcomponent. Focus precedence:
-	//   approval > picker > jobsPanel > agentView > conversation/input.
-	// The approval prompt blocks the agent loop; the picker covers
-	// everything beneath it while it owns the keyboard; the jobs
-	// transcript modal scrolls on j/k when open; otherwise the
-	// conversation + input consume.
+	// handleKey already routed keyboard input to the foremost modal.
+	// A picker behind an approval still needs its loader replies and
+	// refresh timers, or it can remain stuck loading after dismissal.
 	var cmds []tea.Cmd
-	if a.approval.Visible() {
-		var cmd tea.Cmd
-		a.approval, cmd = a.approval.Update(msg)
-		cmds = append(cmds, cmd)
-	} else if a.picker.Visible() {
+	if a.picker.Visible() {
 		var cmd tea.Cmd
 		a.picker, cmd = a.picker.Update(msg)
+		cmds = append(cmds, cmd)
+	} else if a.approval.Visible() {
+		var cmd tea.Cmd
+		a.approval, cmd = a.approval.Update(msg)
 		cmds = append(cmds, cmd)
 	} else if a.jobsPanel.Visible() {
 		var cmd tea.Cmd
@@ -1072,7 +1069,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Bubble Tea can group ordinary characters into a single KeyRunes.
 	// Bracket these like paste so a literal word cannot trigger a modal
 	// shortcut (including "enter" in the agent task composer).
-	if msg.Type == tea.KeyRunes && !msg.Alt && len(msg.Runes) > 1 {
+	// The transcript reader distinguishes typed /query from actual paste.
+	typedSearch := a.jobsPanel.Visible() && len(msg.Runes) > 0 && msg.Runes[0] == '/'
+	if msg.Type == tea.KeyRunes && !msg.Alt && len(msg.Runes) > 1 && !typedSearch {
 		msg.Paste = true
 	}
 
@@ -1323,10 +1322,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 	}
-	// Claude Code exposes Agent View from the empty prompt with Left Arrow and
-	// advertises the shortcut in every permission-mode footer. Preserve normal
-	// cursor movement whenever the input contains text.
-	if msg.String() == "left" && a.jobs != nil && !a.streaming && a.input.Value() == "" {
+	// Preserve normal cursor movement whenever the input contains text.
+	if msg.String() == "left" && a.canOpenAgentsFromInput() {
 		a.showAgentView()
 		return a, nil
 	}
@@ -1517,7 +1514,13 @@ func (a *App) View() string {
 	} else if a.jobsPanel.Visible() {
 		overlay = a.jobsPanel.View()
 	} else if a.agentView.Visible() {
-		overlay = a.agentView.View()
+		// Agent View budgets for a one-line composer with two borders.
+		// Fit extra draft lines without changing the navigation viewport.
+		agents := a.agentView
+		if extra := lipgloss.Height(in) - 3; extra > 0 {
+			agents.Resize(a.width, max(1, a.height-extra))
+		}
+		overlay = agents.View()
 	} else if a.workflowView.Visible() {
 		overlay = a.workflowView.View()
 	} else if hint := a.retryHint(time.Now()); hint != "" {
@@ -1531,9 +1534,8 @@ func (a *App) View() string {
 		aboveInput = a.autocomplete.View()
 	}
 
-	// Claude Code-style permission-mode footer, below the statusline. Suppress
-	// it while a modal overlay owns the screen to avoid clutter.
-	if overlay == "" {
+	// Shift+Tab remains live during work and provider retry countdowns.
+	if !a.modalOwnsKeyboard() {
 		if hint := a.permModeHint(); hint != "" {
 			if status != "" {
 				status += "\n"
@@ -1544,9 +1546,9 @@ func (a *App) View() string {
 
 	frame := layout.Frame(pending, overlay, aboveInput, in, status)
 	// Bubble Tea clips the top of an oversized inline frame. Hide the
-	// underlying draft and pending output if they would obscure any part
-	// of the approval, including the request identity and first detail.
-	if a.approval.Visible() && (lipgloss.Height(frame) > a.height || lipgloss.Width(frame) > a.width) {
+	// underlying draft and pending output if they would obscure the
+	// approval request or the picker's scope, search and first choices.
+	if (a.approval.Visible() || a.picker.Visible()) && (lipgloss.Height(frame) > a.height || lipgloss.Width(frame) > a.width) {
 		return overlay
 	}
 	return frame
@@ -1572,7 +1574,7 @@ func (a *App) resize(w, h int) {
 		modalH = 8
 	}
 	a.jobsPanel.Resize(w, modalH)
-	a.agentView.Resize(w, modalH)
+	a.agentView.Resize(w, h)
 	a.workflowView.Resize(w, modalH)
 	a.picker.Resize(w, h)
 	a.prompt.Resize(w, h)

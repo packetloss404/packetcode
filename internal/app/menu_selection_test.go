@@ -240,6 +240,18 @@ func TestMenuIdleCtrlCClosesOnlyCurrentView(t *testing.T) {
 	require.Equal(t, "draft", a.input.Value())
 }
 
+func TestTranscriptSearchAcceptsBatchedTypingButIgnoresPaste(t *testing.T) {
+	a := newTestApp(t).app
+	a.resize(80, 24)
+	a.jobsPanel.Show(fakeJobsSnapForTest(), nil)
+	query := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/needle"), Paste: true}
+	a.handleKey(query)
+	require.NotContains(t, a.jobsPanel.View(), "/needle")
+	query.Paste = false
+	a.handleKey(query)
+	require.Contains(t, a.jobsPanel.View(), "/needle")
+}
+
 func TestMenuLiteralShortcutsDoNotOpenOrCloseModals(t *testing.T) {
 	r := newTestApp(t)
 	for _, word := range []string{"ctrl+p", "ctrl+c", "left", "up", "esc", "enter"} {

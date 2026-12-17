@@ -103,6 +103,21 @@ func TestAgentView_RendersStatusBadges(t *testing.T) {
 	assert.Contains(t, out, "$0.01")
 }
 
+func TestAgentView_OnlySuccessfulJobsCountAsCompleted(t *testing.T) {
+	now := time.Now()
+	m := New()
+	m.Resize(100, 30)
+	m.Show([]Job{
+		snap("done1111", StateCompleted, now, "done"),
+		snap("fail1111", StateFailed, now, "failed"),
+		snap("stop1111", StateCancelled, now, "cancelled"),
+		snap("lost1111", StateAbandoned, now, "unknown"),
+	})
+	require.Contains(t, m.View(), "1 completed · 1 failed · 1 cancelled · 1 abandoned")
+	m.Resize(72, 24)
+	require.Contains(t, m.View(), "1 completed · 3 other")
+}
+
 func TestAgentView_RendersWorktreeDetailsFromSnapshot(t *testing.T) {
 	now := time.Now()
 	s := jobspkg.Snapshot{
@@ -152,6 +167,42 @@ func TestAgentView_SelectionMovesAcrossGroups(t *testing.T) {
 
 	next, _ = next.Update(key("up"))
 	assert.Equal(t, "run11111", next.SelectedID(), "up should skip the active group header")
+}
+
+func TestAgentView_SelectionStaysVisibleAcrossMultilineRows(t *testing.T) {
+	now := time.Now()
+	var jobs []Job
+	for _, id := range []string{"one", "two", "three", "four", "five", "six"} {
+		jobs = append(jobs, snap(id, StateRunning, now, "review"))
+	}
+	m := New()
+	m.Resize(72, 24)
+	m.Show(jobs)
+	for _, j := range jobs[1:] {
+		m, _ = m.Update(key("down"))
+		require.Contains(t, ansi.Strip(m.View()), "▶ ✻ "+j.ID+" ")
+	}
+	_, cancel := m.Update(key("c"))
+	require.Equal(t, CancelMsg{JobID: "six"}, runCmd(t, cancel))
+
+	// A live update can add detail lines above the current selection.
+	jobs[4].TodosTotal = 3
+	jobs[4].TodoCurrent = "checking changes"
+	jobs[4].WorktreePath = "review-tree"
+	m.SetJobs(jobs)
+	require.Contains(t, ansi.Strip(m.View()), "▶ ✻ six ")
+	m.Resize(72, 14)
+	require.Contains(t, ansi.Strip(m.View()), "▶ ✻ six ")
+	m, _ = m.Update(key("up"))
+	require.Contains(t, ansi.Strip(m.View()), "▶ ✻ five ")
+	m.Resize(72, 11)
+	require.Contains(t, ansi.Strip(m.View()), "▶ ✻ five ")
+	m.Resize(72, 18)
+	require.Contains(t, m.View(), "three")
+	m.Resize(72, 30)
+	m, _ = m.Update(key("g"))
+	require.Contains(t, ansi.Strip(m.View()), "▶ ✻ one ")
+	require.Contains(t, m.View(), "Needs input")
 }
 
 func TestAgentView_CloseEmitsMessageAndHides(t *testing.T) {

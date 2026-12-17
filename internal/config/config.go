@@ -47,9 +47,10 @@ type Config struct {
 	// untagged: it is not configuration, it is one more place a key may come
 	// from, and writing it back into config.toml would copy secrets out of the
 	// file the user chose to keep them in.
-	dotEnv         *DotEnv
-	dotEnvProblems []string
-	compatProblems []string
+	dotEnv                    *DotEnv
+	dotEnvProblems            []string
+	compatProblems            []string
+	permissionSettingsPresent bool
 }
 
 // SandboxConfig only controls agent-launched local shells. The zero value
@@ -424,7 +425,7 @@ type BehaviorConfig struct {
 // PermissionConfig controls the approval policy applied to tool calls.
 type PermissionConfig struct {
 	// Profile names the active built-in or custom profile. Built-ins:
-	// balanced/ask, safe/read_only, edit/accept_edits, full/trusted.
+	// balanced/ask, safe/read_only, edit/accept_edits, auto, full/trusted.
 	Profile string `toml:"profile,omitempty"`
 	// Profiles maps custom profile names to tool-action maps. Supported
 	// actions are allow, ask, and deny. Keys are tool names, "default",
@@ -441,6 +442,17 @@ type PermissionConfig struct {
 }
 
 type PermissionProfile map[string]string
+
+// HasPermissionSettings also counts misspelled settings and explicitly
+// empty profiles. An unreadable policy must not opt a user into Auto.
+func (c *Config) HasPermissionSettings() bool {
+	if c == nil {
+		return false
+	}
+	p := c.Permissions
+	return c.permissionSettingsPresent || p.Profile != "" || p.Default != "" ||
+		len(p.Rules) > 0 || len(p.Tools) > 0 || len(p.Profiles) > 0
+}
 
 type PermissionRule struct {
 	Tool          string   `toml:"tool,omitempty"`
@@ -544,6 +556,12 @@ func LoadFrom(path string) (*Config, error) {
 		md, err := toml.Decode(string(data), cfg)
 		if err != nil {
 			return nil, fmt.Errorf("parse config: %w", err)
+		}
+		for _, k := range md.Keys() {
+			if len(k) > 1 && strings.EqualFold(k[0], "permissions") {
+				cfg.permissionSettingsPresent = true
+				break
+			}
 		}
 		var unknown []toml.Key
 		for _, k := range md.Undecoded() {

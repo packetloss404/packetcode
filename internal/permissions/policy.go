@@ -62,6 +62,10 @@ type Policy struct {
 }
 
 func New(cfg config.PermissionConfig) (*Policy, error) {
+	return newPolicy(cfg, "")
+}
+
+func newPolicy(cfg config.PermissionConfig, override Profile) (*Policy, error) {
 	profileName := strings.TrimSpace(cfg.Profile)
 	if profileName == "" {
 		profileName = "balanced"
@@ -70,6 +74,21 @@ func New(cfg config.PermissionConfig) (*Policy, error) {
 	profile, rules, err := configProfile(profileName, cfg)
 	if err != nil {
 		return nil, err
+	}
+	if override != "" {
+		profile, err = ParseProfile(string(override))
+		if err != nil {
+			return nil, err
+		}
+		// CLI modes replace the selected profile's grants, including a
+		// custom wildcard allow. Keep its denies and all global rules.
+		denies := rules[:0]
+		for _, rule := range rules {
+			if rule.Decision == DecisionDeny {
+				denies = append(denies, rule)
+			}
+		}
+		rules = denies
 	}
 	for _, rule := range cfg.Rules {
 		converted := Rule{
@@ -96,7 +115,9 @@ func New(cfg config.PermissionConfig) (*Policy, error) {
 		if !validDecision(decision) {
 			return nil, fmt.Errorf("permissions.default has invalid action %q", cfg.Default)
 		}
-		rules = append(rules, Rule{Tool: "*", Decision: decision, Reason: "inline default"})
+		if override == "" || decision == DecisionDeny {
+			rules = append(rules, Rule{Tool: "*", Decision: decision, Reason: "inline default"})
+		}
 	}
 	toolKeys := make([]string, 0, len(cfg.Tools))
 	for tool := range cfg.Tools {
@@ -917,7 +938,7 @@ func ProfileSummary(profile Profile) string {
 	case ProfileAuto:
 		return "file edits and shell auto; MCP and approval-gated tools prompt"
 	case ProfileFull:
-		return "all tools auto-approve unless an explicit deny rule matches"
+		return "tools auto-approve subject to rules and remote MCP consent"
 	default:
 		return "unknown profile"
 	}

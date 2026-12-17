@@ -56,10 +56,8 @@ var profileRank = map[permissions.Profile]int{
 // client can narrow its session but never widen it past what the operator
 // started with. Two cases used to answer "unrestricted" instead:
 //
-//   - An empty profile. permissions.New treats "" as "balanced" (ask), so the
-//     policy was ask while the ceiling said full -- and config.Default() sets
-//     "balanced" explicitly, so the only way to reach "" was to write
-//     profile = "" by hand.
+//   - An empty profile. ACP keeps the "balanced" (ask) fallback even
+//     though the local interactive TUI defaults to Auto.
 //   - A custom profile. Its base is ask with the operator's rules layered on
 //     (permissions.configProfile), so ask is the exact ceiling, not a guess.
 //

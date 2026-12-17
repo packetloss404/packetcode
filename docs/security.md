@@ -7,13 +7,23 @@ before trusting them.
 
 ## Modes and Profiles
 
+With no permission settings, the local TUI starts in **Auto**. File edits
+and shell commands can run without confirmation, including commands that
+change files outside the project or access the network. The local shell
+sandbox is off by default. For unfamiliar projects, start with
+`packetcode --permission-mode read-only` or use `--permission-mode ask` to
+review proposed commands and edits. Check `/permissions` for active rules.
+Saved profiles such as `balanced` remain in effect. With no configuration,
+`run`, ACP and `--computer` use Ask.
+
 | TUI mode | Config profile | Behavior |
 | --- | --- | --- |
 | Manual | `ask` | Read/search/list auto; edits, shell, MCP, and agents ask. |
 | Accept Edits | `accept_edits` | File edits auto; shell, MCP, and agents ask. |
 | Auto | `auto` | File edits and shell auto; MCP and other approval-gated tools ask. |
 | Plan | `read_only` plus plan instruction | Read/search/list auto; mutations denied. |
-| Bypass Permissions | `bypass` | Tools auto unless a deny rule matches. |
+| Read-only | `read_only` | Blocks mutations without requesting a plan. |
+| Bypass Permissions | `bypass` | Permission rules and remote MCP consent still apply. |
 
 Shift+Tab cycles the first four, including during an active foreground turn. The new profile applies to subsequent tool actions and re-evaluates a visible approval. An already-running command is not interrupted. Plan's safety profile applies immediately; its model-facing planning instruction is naturally strongest on turns started in Plan mode.
 

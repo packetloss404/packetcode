@@ -35,6 +35,11 @@ See the [full changelog](CHANGELOG.md#090---2026-12-17).
 3. Try `/spawn Review the tests for missing edge cases`. Open `/agents`,
    select the job, press Enter and search its transcript with `/`.
 
+**Building from source?** A local chat with no permission settings now starts
+in **Auto**. PacketCode can edit files and run shell commands without asking.
+Use `packetcode --permission-mode ask` for a project you haven't reviewed.
+The published v0.9.0 build still defaults to Manual.
+
 For a single read-only review in a script, run
 
 ```bash
@@ -545,12 +550,17 @@ pages with `read_tool_output` when available. See [output and process limits](do
 
 ## Permission Modes
 
-The mode footer always shows the effective policy:
+The footer shows the current mode while you type, during a turn and while
+waiting for a retry. Saved profiles still apply, including `balanced`
+(Manual). Use `/permissions profile auto` for the current session or set
+`profile = "auto"` under `[permissions]` to save it. An explicit saved
+profile also applies to `run`, ACP and SSH, which otherwise default to Ask.
 
 - **Manual** (`ask`): read-only tools run; edits, commands, MCP tools, and agent spawns ask.
 - **Accept Edits** (`accept_edits`): file writes and patches run; shell, MCP, and agent spawns ask.
 - **Auto** (`auto`): file edits and shell commands run; MCP and other approval-gated surfaces still ask.
 - **Plan** (`read_only` plus plan instruction): research only; mutating tools are denied.
+- **Read-only** (`read_only`) blocks mutations without requesting a plan.
 - **Bypass Permissions** (`bypass`) lets ordinary tools run unless an explicit deny rule matches. Remote MCP still requires consent. Enter deliberately with `/trust on` or `--trust`.
 
 Shift+Tab can change mode while a turn is running. The new policy applies to subsequent tool actions and re-evaluates an approval already on screen. A command that has already started is not interrupted.

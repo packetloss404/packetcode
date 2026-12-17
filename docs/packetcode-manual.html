@@ -407,7 +407,7 @@
     <main id="main-content">
       <section class="quick-banner" aria-labelledby="at-a-glance">
         <h2 id="at-a-glance">At a glance</h2>
-        <p>Run packetcode from the project you want it to inspect. Type a request and press <kbd>Enter</kbd>. Use <kbd>Shift</kbd>+<kbd>Tab</kbd> to move from Manual to Accept Edits, Auto, or Plan. The footer always shows the effective policy.</p>
+        <p>Run packetcode from the project you want it to inspect. Type a request and press <kbd>Enter</kbd>. With no permission settings, local chat starts in <strong>Auto</strong>. File edits and shell commands can run without asking. Use <code>packetcode --permission-mode ask</code> for Manual or <kbd>Shift</kbd>+<kbd>Tab</kbd> to change modes.</p>
         <pre><code>packetcode --provider codex --model gpt-6.3-astra
 /effort high
 /spawn audit the current diff
@@ -680,13 +680,15 @@ supports_tools = true</code></pre>
               <tr><td>Accept Edits</td><td><code>accept_edits</code></td><td>Native writes and patches run; shell, MCP, and model-initiated <code>spawn_agent</code> ask.</td></tr>
               <tr><td>Auto</td><td><code>auto</code></td><td>Native edits and shell run; MCP, model-initiated <code>spawn_agent</code>, and explicitly gated tools ask.</td></tr>
               <tr><td>Plan</td><td><code>read_only</code></td><td>Research runs; mutations are denied and the model receives a planning instruction.</td></tr>
-              <tr><td>Bypass Permissions</td><td><code>bypass</code></td><td>Tools run unless an explicit deny rule matches.</td></tr>
+              <tr><td>Read-only</td><td><code>read_only</code></td><td>Blocks mutations without requesting a plan.</td></tr>
+              <tr><td>Bypass Permissions</td><td><code>bypass</code></td><td>Permission rules and remote MCP consent still apply.</td></tr>
             </tbody>
           </table>
         </div>
         <p><kbd>Shift</kbd>+<kbd>Tab</kbd> cycles the first four modes, including during a turn. It affects subsequent tool calls and re-evaluates a visible approval, but cannot interrupt a command already running. Bypass is deliberately outside the cycle. Entering Bypass from Plan exits Plan atomically; <code>/trust off</code> restores the pre-Bypass profile (the profile that preceded Plan in that case) and preserves session rules, while <code>/permissions reset</code> is the revocation command.</p>
 
         <h3 id="permission-commands">Inspect and alter session policy</h3>
+        <p>Use <code>/permissions profile auto</code> for this chat. A saved <code>profile = "balanced"</code> still selects Manual. Saved permission profiles also apply to <code>run</code>, ACP and SSH, which default to Ask. The footer shows the active mode during work and retries.</p>
         <pre><code>/permissions
 /permissions profiles
 /permissions profile ask

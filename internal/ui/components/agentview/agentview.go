@@ -151,6 +151,10 @@ func (m Model) Visible() bool { return m.visible }
 
 // Resize stores terminal dimensions for row clipping and scrolling.
 func (m *Model) Resize(w, h int) {
+	if h > m.height {
+		// Refill space above the selection after a short window expands.
+		m.scrollOffset = 0
+	}
 	m.width = w
 	m.height = h
 	m.ensureCursorVisible()
@@ -321,34 +325,34 @@ func (m Model) View() string {
 		return ""
 	}
 	w := m.modalWidth()
-	innerW := w - 2
-	if innerW < 20 {
-		innerW = 20
-	}
-
-	waiting, working, completed := m.groupCounts()
 	title := theme.StyleAccent.Bold(true).Render("⚡ packetcode agents")
-	meta := theme.StyleSecondary.Render(fmt.Sprintf("%d awaiting input · %d working · %d completed", waiting, working, completed))
+	meta := theme.StyleSecondary.Render(m.summary(w - 2))
 	header := title + "\n" + meta
-	body := m.renderRows(innerW)
+	body := m.renderRows(w - 2)
 	footer := theme.StyleDim.Render(m.footerText())
 
 	content := strings.Join([]string{header, "", body, "", footer}, "\n")
 	return lipgloss.NewStyle().Padding(0, 1).Width(w).Render(content)
 }
 
-func (m Model) groupCounts() (waiting, working, completed int) {
+func (m Model) summary(w int) string {
+	var counts [groupAbandoned + 1]int
 	for _, job := range m.jobs {
-		switch groupForJob(job) {
-		case groupNeedsInput:
-			waiting++
-		case groupActive:
-			working++
-		default:
-			completed++
+		counts[groupForJob(job)]++
+	}
+	waiting, working, completed := counts[groupNeedsInput], counts[groupActive], counts[groupCompleted]
+	base := fmt.Sprintf("%d awaiting input · %d working · %d completed", waiting, working, completed)
+	detail := base
+	for _, g := range []group{groupFailed, groupCancelled, groupAbandoned} {
+		if counts[g] > 0 {
+			detail += fmt.Sprintf(" · %d %s", counts[g], strings.ToLower(groupLabel(g)))
 		}
 	}
-	return waiting, working, completed
+	if detail != base && lipgloss.Width(detail) > w {
+		other := len(m.jobs) - waiting - working - completed
+		return fmt.Sprintf("%d waiting · %d working · %d completed · %d other", waiting, working, completed, other)
+	}
+	return detail
 }
 
 func (m Model) footerText() string {
@@ -536,26 +540,29 @@ func (m *Model) page(direction int) {
 }
 
 func (m *Model) ensureCursorVisible() {
-	h := m.listHeight()
-	if h <= 0 || m.cursor < 0 {
+	if m.cursor < 0 {
 		m.scrollOffset = 0
 		return
 	}
-	if m.cursor < m.scrollOffset {
+
+	// Headers and jobs span multiple lines. Budget from the selected job
+	// backwards so even a job taller than the viewport keeps its ID visible.
+	w := m.modalWidth() - 2
+	remaining := m.listHeight() - lipgloss.Height(m.renderRow(m.cursor, w))
+	start := m.cursor
+	for start > 0 && remaining > 0 {
+		remaining -= lipgloss.Height(m.renderRow(start-1, w))
+		if remaining < 0 {
+			break
+		}
+		start--
+	}
+	// Preserve the viewport when moving up, and restore the section headers
+	// once the beginning of the list fits again.
+	if start == 0 || start > m.scrollOffset {
+		m.scrollOffset = start
+	} else if m.cursor < m.scrollOffset {
 		m.scrollOffset = m.cursor
-	}
-	if m.cursor >= m.scrollOffset+h {
-		m.scrollOffset = m.cursor - h + 1
-	}
-	if m.scrollOffset < 0 {
-		m.scrollOffset = 0
-	}
-	maxOffset := len(m.rows) - h
-	if maxOffset < 0 {
-		maxOffset = 0
-	}
-	if m.scrollOffset > maxOffset {
-		m.scrollOffset = maxOffset
 	}
 }
 
@@ -593,18 +600,19 @@ func (m Model) listHeight() int {
 	return h
 }
 
+func (m Model) renderRow(i, w int) string {
+	r := m.rows[i]
+	if r.kind == rowHeader {
+		return m.renderHeader(r.group, w)
+	}
+	return m.renderJobRow(r.job, i == m.cursor, w)
+}
+
 func (m Model) renderRows(w int) string {
 	h := m.listHeight()
 	lines := make([]string, 0, h)
 	for i := m.scrollOffset; i < len(m.rows) && len(lines) < h; i++ {
-		r := m.rows[i]
-		rendered := ""
-		if r.kind == rowHeader {
-			rendered = m.renderHeader(r.group, w)
-		} else {
-			rendered = m.renderJobRow(r.job, i == m.cursor, w)
-		}
-		for _, line := range strings.Split(rendered, "\n") {
+		for _, line := range strings.Split(m.renderRow(i, w), "\n") {
 			if len(lines) >= h {
 				break
 			}

@@ -78,7 +78,7 @@ func NewTUIFixture(state string) (tea.Model, error) {
 	}
 	return &tuiFixtureModel{
 		state:        state,
-		mode:         modeNormal,
+		mode:         modeAuto,
 		conversation: conversation.New(),
 		input:        input.New(),
 		topbar:       topbar.New(),
@@ -146,7 +146,7 @@ func (m *tuiFixtureModel) View() string {
 	case "provider-picker", "model-picker":
 		overlay = m.picker.View()
 	}
-	status := m.topbar.View() + "\n  " + renderPermModeHint(m.mode)
+	status := m.topbar.View()
 	in := m.input.View()
 	switch m.state {
 	case "approval", "provider-picker", "model-picker":
@@ -157,6 +157,9 @@ func (m *tuiFixtureModel) View() string {
 	case "workflows":
 		in = ""
 		status = ""
+	default:
+		busy := m.spinner.Active() || m.state == "streaming" || m.state == "tool-running" || m.state == "queued"
+		status += "\n  " + renderPermModeHint(m.mode, m.width-2, !busy)
 	}
 	return layout.Frame(m.conversation.View(), overlay, "", in, status)
 }
@@ -232,6 +235,7 @@ func (m *tuiFixtureModel) populate() {
 		m.conversation.AppendAgentText("gpt-5.6-sol", "codex", "The default matches the guide. The configuration tests passed.")
 		m.conversation.FinaliseAgent()
 	case "approval":
+		m.mode = modeNormal
 		m.conversation.AppendUser("Run the release build.")
 		m.approval.Show(fixtureTool{name: "execute_command"}, provider.ToolCall{
 			ID: "fixture-approval", Name: "execute_command",
