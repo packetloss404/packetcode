@@ -145,6 +145,19 @@ The three Savant tools are designs. Evaluate them in this order.
 
 ## Additional work
 
+- **[Test Zed compatibility](research/gui-integrations.md#zed-and-delta).**
+  Register `packetcode acp` as a custom agent in Zed. Use a disposable
+  checkout and a local test provider to start and reopen a chat, stream a
+  tool call, approve one edit, deny another and cancel a turn. Verify the
+  resulting files and saved history. Record tested versions, setup steps
+  and any gaps in session replay or permission prompts.
+- **[Evaluate `packetcode web`](research/gui-integrations.md#standalone-browser-concept).**
+  Identify a browser workflow that PacketBench's terminal pane does not
+  cover. Assess a localhost UI backed by ACP for saved chats, streaming,
+  approvals, cancellation and Git diffs. Describe how to authenticate tabs,
+  reconnect without replaying actions, handle pending approvals on disconnect
+  and [prevent competing session writers](#1-session-ownership-and-accounting).
+  Record a recommendation to build or defer, with scope and tradeoffs.
 - **[MCP and extensions](#mcp-and-extensions).** Add bounded resource support, extension packs and consistent timeout, crash and reconnect diagnostics.
 - **[Skills](#skill-ecosystem-gaps--found-2026-08-30).** Address indexed arguments, ACP command discovery and trust decisions for project skills.
 - **[Provider verification](#providers-and-local-models).** Validate SubQ usage and caching, MiniMax reasoning and billing, and LM Studio tool support. Extend [native token counting](#context-and-cost-efficiency) where a matching counter exists.
