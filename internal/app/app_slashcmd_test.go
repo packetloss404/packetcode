@@ -1417,6 +1417,38 @@ func TestApp_Help_ContainsAllSections(t *testing.T) {
 
 // ─── /clear ────────────────────────────────────────────────────────────
 
+func TestWelcomeResizePreservesInlineOutput(t *testing.T) {
+	a := newTestApp(t).app
+	a.handleClearCommand(nil)
+	resize := func(width int) tea.Cmd {
+		_, cmd := a.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		return cmd
+	}
+	if resize(120) != nil || resize(72) != nil {
+		t.Fatal("inline resize must not clear the caller's terminal")
+	}
+	if !strings.Contains(a.View(), "v-test") {
+		t.Fatal("missing welcome after resize")
+	}
+	a.deps.DedicatedTerminal = true
+	if resize(120) == nil {
+		t.Fatal("expected a repaint of the dedicated window")
+	}
+	a.conversation.AppendUser("hello")
+	resize(90)
+	if a.showWelcome || resize(72) != nil {
+		t.Fatal("resize must preserve the transcript after the first turn")
+	}
+	a.handleClearCommand(nil)
+	if !a.showWelcome || !strings.Contains(a.View(), "v-test") {
+		t.Fatal("/clear did not restore the welcome")
+	}
+	a.prompt.Open("fake", "API key", "enter key", true)
+	if resize(100) != nil {
+		t.Fatal("resize must not clear an active prompt")
+	}
+}
+
 func TestApp_Clear_EquivalentToCtrlL(t *testing.T) {
 	r := newTestApp(t)
 	// Drop some content into the pane.

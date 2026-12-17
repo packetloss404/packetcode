@@ -371,6 +371,10 @@ func isReservedHostedProvider(slug string) bool {
 type BehaviorConfig struct {
 	TrustMode            bool `toml:"trust_mode"`
 	AutoCompactThreshold int  `toml:"auto_compact_threshold"`
+	// WindowsHalfScreen opens interactive chats on the left half of the active monitor.
+	WindowsHalfScreen bool `toml:"windows_half_screen"`
+	// WSLHalfScreen opens WSL chats on the right, beside Windows PacketCode when open.
+	WSLHalfScreen bool `toml:"wsl_half_screen"`
 	// NativeTokenCount opts in to a separate provider request before the
 	// interactive auto-compaction decision. Local estimation is the default.
 	NativeTokenCount     bool    `toml:"native_token_count"`

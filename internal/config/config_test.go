@@ -19,6 +19,8 @@ func TestLoadFrom_MissingFileReturnsDefaults(t *testing.T) {
 	assert.Equal(t, "", cfg.Default.Provider)
 	assert.Equal(t, 80, cfg.Behavior.AutoCompactThreshold)
 	assert.False(t, cfg.Behavior.NativeTokenCount)
+	assert.False(t, cfg.Behavior.WindowsHalfScreen)
+	assert.False(t, cfg.Behavior.WSLHalfScreen)
 	assert.Equal(t, 10, cfg.Behavior.MaxInputRows)
 	assert.False(t, cfg.Behavior.TrustMode)
 	assert.NotNil(t, cfg.Providers)
@@ -46,6 +48,8 @@ default_model = "qwen2.5-coder:14b"
 
 [behavior]
 trust_mode = true
+windows_half_screen = true
+wsl_half_screen = true
 auto_compact_threshold = 75
 native_token_count = true
 max_input_rows = 8
@@ -89,6 +93,8 @@ command = "echo guard"
 	assert.Equal(t, "high", cfg.Providers["codex"].ReasoningEffort)
 	assert.Equal(t, "http://localhost:11434", cfg.Providers["ollama"].Host)
 	assert.True(t, cfg.Behavior.TrustMode)
+	assert.True(t, cfg.Behavior.WindowsHalfScreen)
+	assert.True(t, cfg.Behavior.WSLHalfScreen)
 	assert.Equal(t, 75, cfg.Behavior.AutoCompactThreshold)
 	assert.True(t, cfg.Behavior.NativeTokenCount)
 	assert.Equal(t, 12000, cfg.Behavior.BackgroundTokenBudget)

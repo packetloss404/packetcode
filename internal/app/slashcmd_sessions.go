@@ -309,6 +309,7 @@ func (a *App) showResumedSession(s *session.Session) {
 	}
 	conv.Resize(a.width, a.height)
 	a.conversation = conv
+	a.showWelcome = false
 	a.conversation.AppendSystem(fmt.Sprintf(
 		"resumed session %s (%s) — %s/%s — %d messages",
 		s.Name, shortID(s.ID), s.Provider, s.Model, len(s.Messages),

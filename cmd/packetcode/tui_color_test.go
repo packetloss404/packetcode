@@ -46,7 +46,7 @@ func TestTUIColor(t *testing.T) {
 			prompt := input.New()
 			prompt.Resize(100, 30)
 			for name, view := range map[string]string{
-				"logo":   welcome.RenderInline(100, "test"),
+				"logo":   welcome.RenderInline(100, 24, "test"),
 				"prompt": prompt.View(),
 			} {
 				if tc.wantColor && !strings.Contains(view, "38;2;0;217;255m") {

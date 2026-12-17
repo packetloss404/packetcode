@@ -624,7 +624,7 @@ func TestDoctorDistinguishesInteractiveDefault(t *testing.T) {
 }
 
 func TestConflictingInteractivePermissionsFailBeforeSetup(t *testing.T) {
-	err := run("", "", "", false, true, "ask", "")
+	err := run("", "", "", false, true, "ask", "", terminalOptions{inPlace: true})
 	if err == nil || !strings.Contains(err.Error(), "--trust or --permission-mode") {
 		t.Fatalf("unexpected error: %v", err)
 	}

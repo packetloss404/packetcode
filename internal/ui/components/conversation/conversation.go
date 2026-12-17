@@ -97,8 +97,7 @@ type Model struct {
 	verbose  bool
 	explored exploration
 
-	pending        *Message
-	welcomePrinted bool
+	pending *Message
 
 	// emits is the FIFO queue of rendered strings awaiting DrainEmits.
 	// Production: drained each Update cycle and each entry becomes a
@@ -120,8 +119,7 @@ func New() Model {
 func (m *Model) SetVersion(v string) { m.version = v }
 
 // IsEmpty reports whether nothing has been emitted yet and no message is
-// pending. Used by tests and by /clear to decide whether a splash is
-// needed.
+// pending.
 func (m *Model) IsEmpty() bool {
 	return m.pending == nil && len(m.seen) == 0 && m.explored == (exploration{})
 }
@@ -134,16 +132,9 @@ func (m *Model) Resize(width, height int) {
 	m.height = height
 }
 
-// EmitWelcomeSplash pushes the one-shot welcome splash onto the emits
-// queue so the App's DrainEmits wrapper commits it to scrollback via
-// tea.Println on the next Update cycle. No-op once already emitted, or
-// when width is not yet known (defer until first WindowSizeMsg).
-func (m *Model) EmitWelcomeSplash() {
-	if m.welcomePrinted || m.width <= 0 {
-		return
-	}
-	m.welcomePrinted = true
-	m.emit(welcome.RenderInline(m.width, m.version))
+// WelcomeView renders the splash at the current width.
+func (m *Model) WelcomeView(height int) string {
+	return welcome.RenderInline(m.width, height, m.version)
 }
 
 // AppendUser commits a user message to scrollback.

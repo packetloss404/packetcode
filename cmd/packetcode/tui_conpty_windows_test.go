@@ -15,6 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows"
+
+	"github.com/packetcode/packetcode/internal/app"
+	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/tools"
 )
 
 // TestTUIConPTY drives the same inline Bubble Tea program as --tui-fixture.
@@ -22,7 +27,7 @@ import (
 // visible cells there so old output in scrollback cannot satisfy assertions.
 func TestTUIConPTY(t *testing.T) {
 	if flag.Arg(0) == "conpty-fixture" {
-		runConPTYFixture(t)
+		runConPTYUI(t, func() error { return runTUIFixture("approval-tall") })
 		return
 	}
 
@@ -95,6 +100,73 @@ func TestTUIConPTY(t *testing.T) {
 	require.Zero(t, exitCode)
 }
 
+func TestTUIConPTYWelcomeResize(t *testing.T) {
+	if flag.Arg(0) == "conpty-fixture" {
+		runConPTYUI(t, func() error {
+			model, err := app.New(app.Deps{
+				Registry: provider.NewRegistry(), Tools: tools.NewRegistry(),
+				Sessions: session.NewManager("sessions"), Version: "v-resize-test",
+				DedicatedTerminal: true,
+			})
+			if err != nil {
+				return err
+			}
+			return runInteractiveApp(model)
+		})
+		return
+	}
+
+	dir := t.TempDir()
+	console, input, child := startConPTY(t, windows.Coord{X: 120, Y: 34}, dir)
+	checkLayout := func(width, height int, large bool, draft string) {
+		t.Helper()
+		require.EventuallyWithT(t, func(check *assert.CollectT) {
+			data, err := os.ReadFile(filepath.Join(dir, "screen"))
+			require.NoError(check, err)
+			geometry, frame, _ := strings.Cut(string(data), "\n")
+			require.Equal(check, fmt.Sprintf("%dx%d", width, height), geometry)
+			require.Contains(check, frame, draft)
+
+			var borders, logoRows int
+			logoLeft, logoRight := width, 0
+			for _, row := range strings.Split(frame, "\n") {
+				switch {
+				case row != "" && strings.Trim(row, "─") == "":
+					borders++
+					require.Equal(check, strings.Repeat("─", width), row)
+				case strings.ContainsRune(row, '█') || strings.ContainsRune(row, '╚') || strings.TrimSpace(row) == "packetcode":
+					logoRows++
+					logoLeft = min(logoLeft, len(row)-len(strings.TrimLeft(row, " ")))
+					logoRight = max(logoRight, len([]rune(row)))
+				}
+			}
+			require.Equal(check, 2, borders, "composer rules\n%s", frame)
+			if large {
+				require.Equal(check, 6, logoRows, "large logo\n%s", frame)
+			} else {
+				require.Equal(check, 1, logoRows, "compact logo\n%s", frame)
+			}
+			require.InDelta(check, logoLeft, width-logoRight, 1, "logo margins\n%s", frame)
+		}, 6*time.Second, 20*time.Millisecond)
+	}
+
+	checkLayout(120, 34, true, "Ask packetcode anything")
+	_, err := io.WriteString(input, "draft survives resize")
+	require.NoError(t, err)
+	for _, size := range []windows.Coord{{X: 102, Y: 30}, {X: 72, Y: 24}, {X: 121, Y: 34}} {
+		require.NoError(t, windows.ResizePseudoConsole(console, size))
+		checkLayout(int(size.X), int(size.Y), size.X >= 102, "draft survives resize")
+	}
+	_, err = io.WriteString(input, "\x03\x04") // Clear the draft and quit.
+	require.NoError(t, err)
+	event, err := windows.WaitForSingleObject(child, 5000)
+	require.NoError(t, err)
+	require.Equal(t, uint32(windows.WAIT_OBJECT_0), event)
+	var exitCode uint32
+	require.NoError(t, windows.GetExitCodeProcess(child, &exitCode))
+	require.Zero(t, exitCode)
+}
+
 func startConPTY(t *testing.T, size windows.Coord, dir string) (windows.Handle, *os.File, windows.Handle) {
 	t.Helper()
 	in, input, err := os.Pipe()
@@ -123,7 +195,7 @@ func startConPTY(t *testing.T, size windows.Coord, dir string) (windows.Handle, 
 	si.Cb = uint32(unsafe.Sizeof(si))
 	exe, err := os.Executable()
 	require.NoError(t, err)
-	args, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{exe, "-test.run=^TestTUIConPTY$", "--", "conpty-fixture"}))
+	args, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{exe, "-test.run=^" + t.Name() + "$", "--", "conpty-fixture"}))
 	require.NoError(t, err)
 	cwd, err := windows.UTF16PtrFromString(dir)
 	require.NoError(t, err)
@@ -140,7 +212,7 @@ func startConPTY(t *testing.T, size windows.Coord, dir string) (windows.Handle, 
 	return console, input, pi.Process
 }
 
-func runConPTYFixture(t *testing.T) {
+func runConPTYUI(t *testing.T, run func() error) {
 	// A redirected Go test runner can leave pipes in the child's
 	// standard handles. Open its attached console devices explicitly.
 	in, err := os.OpenFile("CONIN$", os.O_RDWR, 0)
@@ -155,7 +227,7 @@ func runConPTYFixture(t *testing.T) {
 	stop := make(chan struct{})
 	defer close(stop)
 	go captureConsole(stop)
-	require.NoError(t, runTUIFixture("approval-tall"))
+	require.NoError(t, run())
 }
 
 // Use CHAR_INFO cells so wide glyphs elsewhere in the frame don't

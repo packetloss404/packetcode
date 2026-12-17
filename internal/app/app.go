@@ -171,6 +171,7 @@ type Deps struct {
 	SystemPrompt      string
 	Hooks             *hooks.Runner
 	Version           string // shown on the welcome splash; e.g. "v1" or "v0.1.0"
+	DedicatedTerminal bool   // this launch owns the window and may clear it on resize
 	ResumeHydrate     bool   // render the current session transcript at startup
 	// AgentFactory lets the host provide an agent built from the same runtime
 	// definition used by non-TUI frontends. Optional for tests and embedders
@@ -297,9 +298,10 @@ type App struct {
 	// silently dropped (sync code paths still work).
 	sendMsg func(tea.Msg)
 
-	width     int
-	height    int
-	streaming bool
+	width       int
+	height      int
+	showWelcome bool
+	streaming   bool
 
 	// Coalesced live tool-output streaming. Chunks (EventToolOutputChunk)
 	// land in toolOutputPending keyed by the running call id; a single
@@ -468,6 +470,7 @@ func New(deps Deps) (*App, error) {
 		deps:                 deps,
 		topbar:               topbar.New(),
 		conversation:         conv,
+		showWelcome:          true,
 		input:                inputModel,
 		approval:             approval.New(),
 		jobsPanel:            jobs_ui.New(),
@@ -594,6 +597,7 @@ func (a *App) Init() tea.Cmd {
 }
 
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	sized := a.width > 0 && a.height > 0
 	model, cmd := a.updateInner(msg)
 	// Convert any rendered messages the inner handlers queued on the
 	// conversation into tea.Println commands so they commit to the
@@ -603,6 +607,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	drained := a.conversation.DrainEmits()
 	if len(drained) == 0 {
 		return model, cmd
+	}
+	// Startup notices can still be followed by the welcome splash. After
+	// that first frame, retire it as soon as new transcript output arrives.
+	if sized {
+		a.showWelcome = false
 	}
 	// One print message preserves FIFO ordering. tea.Batch-ing one Println per
 	// block lets the runtime deliver them concurrently and visibly reorder a
@@ -617,7 +626,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		widthChanged := a.width > 0 && msg.Width != a.width
 		a.resize(msg.Width, msg.Height)
+		// Windows Terminal can reflow old logo rows above the live region.
+		// Only clear a window we own, before any transcript has been printed.
+		if widthChanged && a.deps.DedicatedTerminal && a.showWelcome && a.conversation.IsEmpty() && !a.modalOwnsKeyboard() {
+			return a, tea.ClearScreen
+		}
 		return a, nil
 
 	case tea.KeyMsg:
@@ -1494,8 +1509,8 @@ func (a *App) View() string {
 	// Inline rendering: finalised messages live in the terminal's native
 	// scrollback (committed via tea.Println on DrainEmits). The View()
 	// return is only the live region that redraws at the bottom of the
-	// terminal: pending streaming content, any overlay modal, the
-	// autocomplete popup, input, and topbar.
+	// terminal: the welcome splash or pending streaming content, any overlay
+	// modal, the autocomplete popup, input, and topbar.
 	status := a.topbar.View()
 	in := a.input.View()
 	if a.approval.Visible() || a.picker.Visible() {
@@ -1567,6 +1582,11 @@ func (a *App) View() string {
 	if a.approval.Visible() || a.picker.Visible() {
 		return fitModalFrame(frame, overlay, a.width, a.height)
 	}
+	if a.showWelcome && overlay == "" && pending == "" {
+		if splash := a.conversation.WelcomeView(a.height - lipgloss.Height(frame)); splash != "" {
+			return splash + "\n" + frame
+		}
+	}
 	return frame
 }
 
@@ -1607,10 +1627,6 @@ func (a *App) resize(w, h int) {
 	a.autocomplete.SetWidth(w)
 	a.conversation.Resize(w, h)
 	a.refreshDefaultStatusLine()
-	// First WindowSizeMsg after startup: commit the welcome splash to
-	// scrollback via the conversation's emit queue (picked up by
-	// DrainEmits in Update).
-	a.conversation.EmitWelcomeSplash()
 }
 
 // modalOwnsKeyboard is the single guard for global shortcuts that open or

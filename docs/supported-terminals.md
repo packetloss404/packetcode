@@ -14,6 +14,23 @@ Other platforms and redirected output keep their usual color detection.
 
 ## Geometry
 
+On Windows, set `windows_half_screen = true` under `[behavior]` in
+`~/.packetcode/config.toml` to open interactive chats in a dedicated Windows
+Terminal window on the left half of the current display. With the Windows and
+Linux executables on their respective PATHs, set `wsl_half_screen = true` in
+the WSL configuration to open WSL chats on the right, beside the Windows
+window when it is open. Use `packetcode --in-place` to start in your current
+terminal for one session. Both settings default to off. Subcommands and
+redirected input or output stay in the current terminal.
+
+Install matching builds of `packetcode` in WSL and `packetcode.exe` on
+Windows. The new window uses the same distribution, Linux user and working
+directory. If the Windows helper is unavailable, the home directory is
+overridden, or the shell sets a nonempty `PACKETCODE_*` variable or a
+configured `api_key_env`, PacketCode stays in the WSL terminal. This keeps
+shell credentials out of the launch request. Use `--in-place` for other
+shell-specific settings that a fresh WSL process would lose.
+
 - `80x24` or larger is recommended.
 - `72x24` is the smallest geometry in the committed golden matrix.
 - `72x24`, `80x24`, `100x30`, and `120x40` are covered by cross-platform Go

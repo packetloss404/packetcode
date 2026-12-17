@@ -117,6 +117,7 @@ type cliFlags struct {
 	computer       *string
 	color          *string
 	tuiFixture     *string
+	inPlace        *bool
 }
 
 // registerFlags declares the top-level flags on fs.
@@ -136,6 +137,7 @@ func registerFlags(fs *flag.FlagSet) *cliFlags {
 		computer:       fs.String("computer", "", "use a registered SSH computer as the active workspace"),
 		color:          fs.String("color", "auto", "interactive chat colors (auto, always, never)"),
 		tuiFixture:     fs.String("tui-fixture", "", "render a deterministic TUI lifecycle fixture (development/testing)"),
+		inPlace:        fs.Bool("in-place", false, "use the current terminal for interactive chat (Windows or WSL)"),
 	}
 }
 

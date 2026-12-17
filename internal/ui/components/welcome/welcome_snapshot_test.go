@@ -11,6 +11,31 @@ import (
 
 var escapeSequence = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
+func TestRenderInlineFitsAvailableSpace(t *testing.T) {
+	for _, width := range []int{0, 9, 10, 22, 72, 85, 86, 120} {
+		for height := 0; height <= 16; height++ {
+			for _, version := range []string{"v-test", "multi\nline", strings.Repeat("x", 100)} {
+				view := RenderInline(width, height, version)
+				if view == "" {
+					if width >= len(name) && height > 0 {
+						t.Fatalf("missing wordmark for %dx%d", width, height)
+					}
+					continue
+				}
+				lines := strings.Split(view, "\n")
+				if len(lines) > height {
+					t.Fatalf("got %d lines for %dx%d", len(lines), width, height)
+				}
+				for _, line := range lines {
+					if ansi.StringWidth(line) > width {
+						t.Fatalf("line overflows %dx%d: %q", width, height, line)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestRenderFixedCellSnapshots(t *testing.T) {
 	for _, tc := range []struct {
 		width, height int

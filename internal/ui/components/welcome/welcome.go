@@ -1,10 +1,5 @@
-// Package welcome renders the initial splash screen shown before the
-// user has typed their first message: a centred ASCII-art wordmark plus
-// a small version label.
-//
-// The wordmark is wide (~84 columns). On narrower terminals we fall back
-// to a plain centred "packetcode <version>" line so the screen stays
-// readable.
+// Package welcome renders the initial splash screen with a centered
+// PacketCode wordmark, version label, and prompt help.
 package welcome
 
 import (
@@ -15,17 +10,15 @@ import (
 	"github.com/packetcode/packetcode/internal/ui/theme"
 )
 
-// art is the block-letter wordmark. The trailing column-width is 84.
-var art = []string{
-	`██████╗  █████╗  ██████╗██╗  ██╗███████╗████████╗ ██████╗ ██████╗ ██████╗ ███████╗`,
-	`██╔══██╗██╔══██╗██╔════╝██║ ██╔╝██╔════╝╚══██╔══╝██╔════╝██╔═══██╗██╔══██╗██╔════╝`,
-	`██████╔╝███████║██║     █████╔╝ █████╗     ██║   ██║     ██║   ██║██║  ██║█████╗  `,
-	`██╔═══╝ ██╔══██║██║     ██╔═██╗ ██╔══╝     ██║   ██║     ██║   ██║██║  ██║██╔══╝  `,
-	`██║     ██║  ██║╚██████╗██║  ██╗███████╗   ██║   ╚██████╗╚██████╔╝██████╔╝███████╗`,
-	`╚═╝     ╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝╚══════╝   ╚═╝    ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝`,
-}
+const art = `██████╗  █████╗  ██████╗██╗  ██╗███████╗████████╗ ██████╗ ██████╗ ██████╗ ███████╗
+██╔══██╗██╔══██╗██╔════╝██║ ██╔╝██╔════╝╚══██╔══╝██╔════╝██╔═══██╗██╔══██╗██╔════╝
+██████╔╝███████║██║     █████╔╝ █████╗     ██║   ██║     ██║   ██║██║  ██║█████╗
+██╔═══╝ ██╔══██║██║     ██╔═██╗ ██╔══╝     ██║   ██║     ██║   ██║██║  ██║██╔══╝
+██║     ██║  ██║╚██████╗██║  ██╗███████╗   ██║   ╚██████╗╚██████╔╝██████╔╝███████╗
+╚═╝     ╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝╚══════╝   ╚═╝    ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝`
 
-const artWidth = 84
+const name = "packetcode"
+const help = "type a message below to begin · / for commands"
 
 // Render returns the centred welcome screen for a viewport of the given
 // width and height. The version string is shown beneath the wordmark.
@@ -34,63 +27,45 @@ func Render(width, height int, version string) string {
 		return ""
 	}
 
-	var contentLines []string
-	if width >= artWidth {
-		artStyle := lipgloss.NewStyle().Foreground(theme.AccentPrimary)
-		for _, line := range art {
-			contentLines = append(contentLines, artStyle.Render(line))
-		}
-	} else {
-		// Narrow fallback: plain wordmark.
-		contentLines = []string{
-			lipgloss.NewStyle().Foreground(theme.AccentPrimary).Bold(true).Render("packetcode"),
-		}
-	}
-	contentLines = append(contentLines, "")
-	contentLines = append(contentLines,
-		theme.StyleDim.Render(version),
-	)
-	contentLines = append(contentLines, "")
-	contentLines = append(contentLines,
-		theme.StyleSecondary.Render("type a message below to begin · / for commands"),
-	)
-
-	body := strings.Join(contentLines, "\n")
-	box := lipgloss.NewStyle().
-		Width(width).
-		Height(height).
-		Align(lipgloss.Center, lipgloss.Center).
-		Render(body)
-	return box
+	return lipgloss.Place(width, height, lipgloss.Left, lipgloss.Center, content(width, height, version))
 }
 
-// RenderInline returns the welcome splash sized for inline mode:
-// three leading blank lines, then the wordmark + version + help line
-// centred horizontally across the full terminal width. Used by the App
-// to commit the splash to terminal scrollback once at startup.
-func RenderInline(width int, version string) string {
-	if width <= 0 {
+// RenderInline fits the welcome splash above the live composer, adding
+// breathing room when there are spare rows.
+func RenderInline(width, height int, version string) string {
+	body := content(width, height, version)
+	if body == "" {
 		return ""
 	}
-	centered := lipgloss.NewStyle().Width(width).Align(lipgloss.Center)
-	// Three leading blank lines for breathing room above the banner.
-	lines := []string{"", "", ""}
-	if width >= artWidth {
-		artStyle := lipgloss.NewStyle().Foreground(theme.AccentPrimary)
-		for _, line := range art {
-			lines = append(lines, centered.Render(artStyle.Render(line)))
-		}
-	} else {
-		lines = append(lines,
-			centered.Render(lipgloss.NewStyle().Foreground(theme.AccentPrimary).Bold(true).Render("packetcode")),
-		)
+	spare := height - lipgloss.Height(body)
+	above := min(3, spare)
+	below := min(2, spare-above)
+	return strings.Repeat("\n", above) + body + strings.Repeat("\n", below)
+}
+
+func content(width, height int, version string) string {
+	if width < len(name) || height < 1 {
+		return ""
 	}
-	lines = append(lines,
-		"",
-		centered.Render(theme.StyleDim.Render(version)),
-		"",
-		centered.Render(theme.StyleSecondary.Render("type a message below to begin · / for commands")),
-		"",
-	)
-	return strings.Join(lines, "\n")
+	accent := lipgloss.NewStyle().Foreground(theme.AccentPrimary)
+	wordmark := accent.Bold(true).Render(name)
+	// Reserve one cell on each side of the large wordmark, plus room for its labels.
+	if width >= lipgloss.Width(art)+2 && height >= lipgloss.Height(art)+4 {
+		wordmark = accent.Render(art)
+	}
+	body := centerBlock(width, wordmark)
+	if height >= lipgloss.Height(wordmark)+2 && version != "" && !strings.ContainsAny(version, "\r\n") && lipgloss.Width(version) <= width {
+		body += "\n\n" + centerBlock(width, theme.StyleDim.Render(version))
+	}
+	if height >= lipgloss.Height(body)+2 && lipgloss.Width(help) <= width {
+		body += "\n\n" + centerBlock(width, theme.StyleSecondary.Render(help))
+	}
+	return body
+}
+
+// Center a whole block with a shared left edge so uneven rows of the
+// wordmark keep their alignment. Trailing cells are left to the renderer.
+func centerBlock(width int, block string) string {
+	left := strings.Repeat(" ", (width-lipgloss.Width(block))/2)
+	return left + strings.ReplaceAll(block, "\n", "\n"+left)
 }

@@ -254,7 +254,7 @@ func runOfflineLaunch(t *testing.T, phase, addr string) {
 			{gone: "refusal recorded"},
 		}
 	}
-	err = runWithUI("", "", "", phase == "continue", false, "ask", "", func(a *app.App) error {
+	err = runWithUI("", "", "", phase == "continue", false, "ask", "", terminalOptions{inPlace: true}, func(a *app.App) error {
 		m := &offlineUI{App: a, steps: steps}
 		ctx, cancel := context.WithTimeout(t.Context(), testwait.Timeout(2*time.Second))
 		defer cancel()

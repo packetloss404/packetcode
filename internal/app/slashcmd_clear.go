@@ -22,6 +22,7 @@ func (a *App) handleClearCommand(_ []string) (tea.Model, tea.Cmd) {
 	// fallback is 80 columns. Size it to the terminal we already know.
 	fresh.Resize(a.width, a.height)
 	a.conversation = fresh
+	a.showWelcome = true
 	// Clear native terminal scrollback as well as the in-memory transcript.
 	// The live prompt/status region is repainted immediately by Bubble Tea.
 	return a, tea.ClearScreen
