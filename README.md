@@ -1034,6 +1034,7 @@ See [MCP servers](docs/mcp.md), [Hooks and statusline](docs/hooks-and-statusline
 - [Audit handoff and remaining decisions](docs/handoff.md)
 - [User manual](docs/manual.md)
 - [Advanced guide](docs/advanced-guide.md)
+- [GUI and agent integration research](docs/research/gui-integrations.md)
 - [Terminal cheat sheet](docs/cheat-sheet.md)
 - [Offline HTML5 manual](docs/packetcode-manual.html)
 - [Getting started](docs/getting-started.md)
