@@ -15,6 +15,7 @@ import (
 	"github.com/packetcode/packetcode/internal/computers"
 	"github.com/packetcode/packetcode/internal/procrun"
 	"github.com/packetcode/packetcode/internal/redact"
+	"github.com/packetcode/packetcode/internal/sandbox"
 	"github.com/packetcode/packetcode/internal/session"
 	"github.com/packetcode/packetcode/internal/toolout"
 )
@@ -37,6 +38,31 @@ type ExecuteCommandTool struct {
 	output     *toolout.Store
 	filter     *redact.Filter
 	shells     *ShellJobs
+	profile    sandbox.Profile
+}
+
+// WithSandbox is used at construction, before background shells can retain
+// the backend. Never substitute an ordinary shell for a requested profile.
+func (t *ExecuteCommandTool) WithSandbox(profile sandbox.Profile) *ExecuteCommandTool {
+	t.profile = profile
+	if local, ok := t.Backend.(*computers.LocalBackend); ok && local != nil {
+		t.Backend = local.WithShellProfile(profile)
+	} else if profile.Enabled() && t.backendErr == nil {
+		t.backendErr = fmt.Errorf("shell sandbox %s is unavailable on remote workspaces", profile)
+	}
+	return t
+}
+
+func (t *ExecuteCommandTool) SandboxProfile() sandbox.Profile { return t.profile }
+
+func (t *ExecuteCommandTool) SandboxNotice() string {
+	if !t.profile.Enabled() {
+		return ""
+	}
+	if t.backendErr != nil {
+		return "Shell sandbox required. Shell execution is unavailable on this backend."
+	}
+	return "Local shell sandbox: " + string(t.profile) + " · isolated network · workspace files readable"
 }
 
 func NewExecuteCommandTool(root string) *ExecuteCommandTool {
@@ -180,6 +206,9 @@ func (t *ExecuteCommandTool) ExecuteStreaming(ctx context.Context, raw json.RawM
 }
 
 func (t *ExecuteCommandTool) runtimeSafetyText() string {
+	if notice := t.SandboxNotice(); notice != "" {
+		return notice + ". The project is mounted at /workspace. This profile only covers shell commands."
+	}
 	if t.Backend != nil && t.Backend.Kind() == computers.KindSSH {
 		return "Runs through the remote host's POSIX login shell inside the pinned Packet Computer workspace. Large output has a head and tail. Use read_tool_output when a handle is provided."
 	}

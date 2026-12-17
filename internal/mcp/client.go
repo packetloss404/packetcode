@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,30 +66,23 @@ type rpcResponse struct {
 	Err    error
 }
 
-// Client drives a single MCP server over stdio. All public methods are
+// Client drives a single MCP server over stdio or Streamable HTTP. Public methods are
 // safe for concurrent use.
 type Client struct {
 	name    string
+	remote  *httpTransport
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
 	stdout  io.ReadCloser
 	logFile *os.File
 	wmu     sync.Mutex // serialises stdin writes
-	deathMu sync.Mutex
 	nextID  atomic.Int64
 	pending sync.Map // map[int64]chan rpcResponse
-	dead    atomic.Bool
-	deadErr atomic.Value // error
+	// Publish liveness and the best known reason together. A reader may
+	// report a pending exit, but never a dead client with a nil reason.
+	death atomic.Pointer[clientDeath]
 	// reaped is closed once the child has been waited on and the authoritative
 	// exit reason stored, or immediately when there is no child to reap.
-	//
-	// Liveness and cause are two different facts and used to share one atomic.
-	// `dead` has to flip the instant either goroutine sees the end, because it
-	// is what unblocks callers stuck in write(); the *cause* is not known until
-	// cmd.Wait returns. A child's stdout closes before it is reaped, so the
-	// reader almost always wins that race and stores EOF -- and anything
-	// reading DeathReason right after seeing !IsAlive got "exited: EOF" for a
-	// server that died with "exit status 7".
 	reaped      chan struct{}
 	serverInfo  ServerInfo
 	tools       []ServerTool
@@ -102,6 +96,9 @@ type Client struct {
 func NewClient(ctx context.Context, cfg ServerConfig, logDir string, info ClientInfo) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if cfg.RemoteHTTP != nil {
+		return newHTTPClient(ctx, cfg, info)
 	}
 	cmd, stdin, stdout, logFile, err := spawnServerProcess(cfg, logDir)
 	if err != nil {
@@ -226,23 +223,30 @@ func (c *Client) Name() string { return c.name }
 func (c *Client) Tools() []ServerTool {
 	out := make([]ServerTool, len(c.tools))
 	copy(out, c.tools)
+	for i := range out {
+		out[i].InputSchema = slices.Clone(out[i].InputSchema)
+	}
 	return out
 }
 
 // ServerInfo returns the server info captured at initialize time.
 func (c *Client) ServerInfo() ServerInfo { return c.serverInfo }
 
-// PID returns the child process pid if known, or -1 if not.
+// PID returns zero for remote clients, or the child process pid if known.
 func (c *Client) PID() int {
+	if c.remote != nil {
+		return 0
+	}
 	if c.cmd == nil || c.cmd.Process == nil {
 		return -1
 	}
 	return c.cmd.Process.Pid
 }
 
-// IsAlive reports whether the reader goroutine has not yet seen EOF and
-// the reaper has not yet recorded an exit.
-func (c *Client) IsAlive() bool { return !c.dead.Load() }
+type clientDeath struct{ reason error }
+
+// IsAlive reports whether the client has yet to observe a terminal failure.
+func (c *Client) IsAlive() bool { return c.death.Load() == nil }
 
 // DeathReason returns the error recorded when the client was marked dead, or
 // nil if still alive.
@@ -253,10 +257,8 @@ func (c *Client) IsAlive() bool { return !c.dead.Load() }
 // cause that is not the cause. Callers that want the exit status should use
 // DeathReasonWithin.
 func (c *Client) DeathReason() error {
-	if v := c.deadErr.Load(); v != nil {
-		if e, ok := v.(error); ok {
-			return e
-		}
+	if v := c.death.Load(); v != nil {
+		return v.reason
 	}
 	return nil
 }
@@ -293,6 +295,13 @@ func (c *Client) DeathReasonWithin(d time.Duration) error {
 // CallTool invokes tools/call against the server and decodes the result.
 // Returns ErrServerExited if the server exits before responding.
 func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage) (ToolCallResult, error) {
+	if c.remote != nil {
+		r, err := c.callRemote(ctx, name, args)
+		if err != nil {
+			return ToolCallResult{}, err
+		}
+		return ToolCallResult{Content: []ContentItem{{Type: "text", Text: r.Content}}, IsError: r.IsError}, nil
+	}
 	if !c.IsAlive() {
 		return ToolCallResult{}, ErrServerExited
 	}
@@ -506,7 +515,7 @@ func pendingExit() error {
 	return &serverExitError{pending: true}
 }
 
-// serverExitError is the structured error stored in deadErr by the
+// serverExitError is the structured error recorded by the
 // reader goroutine. Its Unwrap chain visits ErrServerExited first
 // (via errors.Is) and the underlying io error second.
 type serverExitError struct {
@@ -594,16 +603,11 @@ func (c *Client) flushPendingExited() {
 // stdin here unblocks any goroutine stuck in c.write() so its CallTool
 // returns ErrServerExited promptly instead of hanging forever.
 func (c *Client) markDead(err error) {
-	if c.dead.CompareAndSwap(false, true) {
-		c.deathMu.Lock()
-		defer c.deathMu.Unlock()
-		if err == nil {
-			err = ErrServerExited
-		}
-		c.deadErr.Store(err)
-		if c.stdin != nil {
-			_ = c.stdin.Close()
-		}
+	if err == nil {
+		err = ErrServerExited
+	}
+	if c.death.CompareAndSwap(nil, &clientDeath{reason: err}) && c.stdin != nil {
+		_ = c.stdin.Close()
 	}
 }
 
@@ -622,9 +626,7 @@ func (c *Client) reaperLoop() {
 		c.markDead(eofExit(io.EOF))
 	} else {
 		c.markDead(eofExit(err))
-		c.deathMu.Lock()
-		c.deadErr.Store(eofExit(err))
-		c.deathMu.Unlock()
+		c.death.Store(&clientDeath{reason: eofExit(err)})
 	}
 	c.flushPendingExited()
 }
@@ -635,7 +637,10 @@ func (c *Client) reaperLoop() {
 // the child exited with non-zero status, or a timeout error if the
 // process refused to die.
 func (c *Client) Close(timeout time.Duration) error {
-	if c.dead.Load() {
+	if c.remote != nil {
+		return c.closeRemote(timeout)
+	}
+	if !c.IsAlive() {
 		c.closeLogFile()
 		return nil
 	}
@@ -647,7 +652,7 @@ func (c *Client) Close(timeout time.Duration) error {
 		// because reaperLoop has exclusive ownership of cmd.Wait. The
 		// 20 ms tick is short enough to feel responsive and long
 		// enough not to burn CPU.
-		for !c.dead.Load() {
+		for c.IsAlive() {
 			time.Sleep(20 * time.Millisecond)
 		}
 		done <- struct{}{}
@@ -712,7 +717,7 @@ func (c *Client) killAndWait(timeout time.Duration) error {
 		_ = c.stdin.Close()
 	}
 	deadline := time.After(timeout)
-	for !c.dead.Load() {
+	for c.IsAlive() {
 		select {
 		case <-deadline:
 			c.closeLogFile()

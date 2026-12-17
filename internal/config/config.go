@@ -32,6 +32,7 @@ type Config struct {
 	Default         DefaultConfig              `toml:"default"`
 	Providers       map[string]ProviderConfig  `toml:"providers"`
 	Discovery       DiscoveryConfig            `toml:"discovery,omitempty"`
+	Sandbox         SandboxConfig              `toml:"sandbox,omitempty"`
 	Behavior        BehaviorConfig             `toml:"behavior"`
 	Permissions     PermissionConfig           `toml:"permissions"`
 	MCP             map[string]MCPServerConfig `toml:"mcp"`
@@ -49,6 +50,12 @@ type Config struct {
 	dotEnv         *DotEnv
 	dotEnvProblems []string
 	compatProblems []string
+}
+
+// SandboxConfig only controls agent-launched local shells. The zero value
+// preserves the host execution behavior of existing configurations.
+type SandboxConfig struct {
+	Profile string `toml:"profile,omitempty"`
 }
 
 // DiscoveryConfig is opt-in. The local probe has a fixed destination and uses no
@@ -235,6 +242,22 @@ type MCPServerConfig struct {
 	EnvFrom    []string          `toml:"env_from,omitempty"`
 	Enabled    *bool             `toml:"enabled,omitempty"`
 	TimeoutSec int               `toml:"timeout_sec,omitempty"`
+	// Decode each HTTP table separately. One bad field must disable only
+	// that server, without preventing unrelated stdio servers from starting.
+	HTTP               any    `toml:"http,omitempty"`
+	Transport          string `toml:"transport,omitempty"`
+	unknownRemoteField bool
+}
+
+func (c MCPServerConfig) HasRemoteConfig() bool {
+	return c.HTTP != nil || (c.Transport != "" && c.Transport != "stdio")
+}
+
+// RemoteFields requires a single HTTP table. Keep invalid entries separate
+// from the absent case so a malformed HTTP server cannot launch a command.
+func (c MCPServerConfig) RemoteFields() (map[string]any, bool) {
+	fields, ok := c.HTTP.(map[string]any)
+	return fields, ok && !c.unknownRemoteField
 }
 
 // IsEnabled returns true when the user has not explicitly disabled the
@@ -522,7 +545,27 @@ func LoadFrom(path string) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse config: %w", err)
 		}
-		cfg.compatProblems = configCompatProblems(path, cfg.SchemaVersion, md.Undecoded())
+		var unknown []toml.Key
+		for _, k := range md.Undecoded() {
+			if len(k) > 0 && strings.EqualFold(k[0], "sandbox") {
+				return nil, fmt.Errorf("unknown sandbox setting in %s, use [sandbox] profile", path)
+			}
+			if len(k) >= 2 && strings.EqualFold(k[0], "mcp") {
+				if entry := cfg.MCP[k[1]]; entry.HasRemoteConfig() {
+					// TOML leaves the children of an interface undecoded.
+					// The HTTP decoder validates them together per server.
+					if len(k) > 3 && strings.EqualFold(k[2], "http") {
+						continue
+					}
+					entry.unknownRemoteField = true
+					cfg.MCP[k[1]] = entry
+					// Keys and labels in rejected settings may contain secrets.
+					k = toml.Key{"mcp", "invalid-remote-setting"}
+				}
+			}
+			unknown = append(unknown, k)
+		}
+		cfg.compatProblems = configCompatProblems(path, cfg.SchemaVersion, unknown)
 	}
 	if cfg.Providers == nil {
 		cfg.Providers = map[string]ProviderConfig{}

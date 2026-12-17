@@ -18,6 +18,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/diaglog"
+	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
 )
 
@@ -109,6 +110,9 @@ type Runtime struct {
 	// the factory. Served by _packetcode/mcp/list when the client passes this
 	// session's ID. Nil when the factory does not report it.
 	MCPServers []MCPServerStatus
+	// MCPServerAlive checks a started server when the client asks for live
+	// state. An HTTP session can fail after initial discovery.
+	MCPServerAlive func(string) bool
 	// History is the persisted transcript of a resumed session, in order.
 	// Only factories answering a SessionConfig.SessionID resume request set
 	// it; the server replays user/assistant text turns to the client before
@@ -194,7 +198,8 @@ type ModelCatalog interface {
 // MCPServerStatus is one MCP server as reported by the _packetcode/mcp/list
 // extension. Fields are additive; clients must tolerate new ones.
 type MCPServerStatus struct {
-	Name string `json:"name"`
+	RemoteOrigin string `json:"remoteOrigin,omitempty"`
+	Name         string `json:"name"`
 	// Status is "running", "failed", "disabled", or "configured" (known from
 	// configuration but not started in the queried scope).
 	Status    string `json:"status"`
@@ -750,6 +755,16 @@ func (s *Server) handleMCPList(msg rpcMessage) {
 			return
 		}
 		servers := state.runtime.MCPServers
+		if alive := state.runtime.MCPServerAlive; alive != nil {
+			servers = append([]MCPServerStatus(nil), servers...)
+			for i, server := range servers {
+				if server.Status == "running" && !alive(server.Name) {
+					servers[i].Status = "failed"
+					servers[i].Error = "server disconnected"
+					servers[i].ToolCount = 0
+				}
+			}
+		}
 		if servers == nil {
 			servers = []MCPServerStatus{}
 		}
@@ -1397,14 +1412,22 @@ func (s *Server) runPrompt(ctx context.Context, requestID json.RawMessage, sessi
 	s.sendResult(requestID, result)
 }
 
-func toolCallStart(call provider.ToolCall) map[string]any {
-	rawInput := map[string]any{}
-	if err := json.Unmarshal([]byte(call.Arguments), &rawInput); err != nil {
-		rawInput = map[string]any{"unparsed": call.Arguments}
+// Keep numeric IDs exact in both the proposal and the permission request.
+// Decoding through float64 can show a different target from the one sent.
+func toolRawInput(args string) map[string]any {
+	var input map[string]any
+	d := json.NewDecoder(strings.NewReader(args))
+	d.UseNumber()
+	if !json.Valid([]byte(args)) || d.Decode(&input) != nil {
+		return map[string]any{"unparsed": args}
 	}
+	return input
+}
+
+func toolCallStart(call provider.ToolCall) map[string]any {
 	return map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": call.ID,
-		"title": call.Name, "kind": toolKind(call.Name), "status": "pending", "rawInput": rawInput,
+		"title": call.Name, "kind": toolKind(call.Name), "status": "pending", "rawInput": toolRawInput(call.Arguments),
 	}
 }
 
@@ -1567,14 +1590,18 @@ func (a *permissionApprover) Approve(ctx context.Context, req agent.ApprovalRequ
 		return agent.ApprovalDecision{Approved: false, Reason: "ACP permission channel unavailable"}
 	}
 	id := fmt.Sprintf("packetcode-permission-%d", a.server.nextPermissionID.Add(1))
-	rawInput := map[string]any{}
-	if err := json.Unmarshal(req.Params, &rawInput); err != nil {
-		rawInput = map[string]any{"unparsed": string(req.Params)}
+	rawInput := toolRawInput(string(req.Params))
+	title := req.ToolCall.Name
+	if target := permissions.RemoteTargetFor(req.Tool); target.Origin != "" {
+		title += " · " + target.Origin + " · " + target.Server + "/" + target.Name
+	}
+	if shell, ok := req.Tool.(interface{ SandboxNotice() string }); ok && shell.SandboxNotice() != "" {
+		title += " · " + shell.SandboxNotice()
 	}
 	params := map[string]any{
 		"sessionId": a.sessionID,
 		"toolCall": map[string]any{
-			"toolCallId": req.ToolCall.ID, "title": req.ToolCall.Name,
+			"toolCallId": req.ToolCall.ID, "title": title,
 			"kind": toolKind(req.ToolCall.Name), "status": "pending", "rawInput": rawInput,
 		},
 		"options": []map[string]string{

@@ -38,6 +38,11 @@ func (c *Config) ValidationProblems() []string {
 	sort.Strings(names)
 	for _, name := range names {
 		entry := c.MCP[name]
+		if entry.HasRemoteConfig() {
+			// Remote diagnostics use the transport's stricter name checks
+			// and credential-aware redaction in doctor.
+			continue
+		}
 		if _, err := MCPLogFileName(name); err != nil {
 			problems = append(problems, fmt.Sprintf("[mcp.%s]: %v", name, err))
 			continue

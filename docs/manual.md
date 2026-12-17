@@ -504,7 +504,9 @@ tools. The built-in shortcut always uses the bundled review. Use
 
 ## 3. Permission Modes and Approvals
 
-packetcode's permission policy is a safety decision layer, not an operating-system sandbox. Tools, hooks, MCP servers, and commands still run as your user.
+Permission policy decides which tools may run and when to ask first.
+You can also [isolate local shell commands on Linux](#local-shell-sandbox).
+By default, approved commands run with your account's access.
 
 | Footer mode | Config profile | What happens |
 | --- | --- | --- |
@@ -531,6 +533,38 @@ Enabling Bypass while Plan is active exits Plan atomically; `/trust off`
 restores the pre-Bypass profile (the profile that preceded Plan in that case)
 and preserves session rules added before or during Bypass. An explicit
 `/permissions profile ...` choice also exits Plan.
+
+### Local shell sandbox
+
+To let shell commands inspect a Linux checkout without changing it, add
+this block to `~/.packetcode/config.toml`.
+
+```toml
+[sandbox]
+profile = "read-only"
+```
+
+Restart PacketCode after changing the setting. Run
+`packetcode doctor --check permissions` from your project root to test
+the sandbox, then use `/permissions` to see the selected profile.
+
+- `off` is the default. The shell can use the host environment and network.
+- `read-only` mounts the checkout at `/workspace` and allows temporary
+  writes under a private `/tmp`.
+- `workspace-write` also allows changes to project files. Existing
+  top-level Git and PacketCode metadata are mounted read-only.
+
+Both active profiles isolate the network. They require an unprivileged
+Linux user, namespace support, `openat2` and `/usr/bin/bwrap`. Minimum
+bubblewrap versions are 0.11.1 for read-only and 0.12.0 for workspace-write.
+An unavailable profile blocks execution. These profiles cannot run shells
+on Windows, macOS or SSH targets.
+
+The setting applies to local foreground and background shell commands,
+job shells and `/plan verify`. Bypass mode keeps the sandbox active.
+Shell commands can still read project secrets. Native file tools, hooks,
+language servers, MCP servers and statusline commands stay outside this
+boundary. See [security and containment limits](security.md#local-shell-sandbox).
 
 ### Approval menu
 
@@ -610,7 +644,8 @@ within two minutes. Even test commands can change files.
 
 Plan approval never confirms a shell command. Each check requires its own
 confirmation and remains subject to deny rules and hooks. Checks run only
-in a writable local workspace. `Ctrl+C` cancels a check. Review shows
+in a writable local workspace. A shell sandbox can still prevent a test
+from writing files or fetching dependencies. `Ctrl+C` cancels a check. Review shows
 the six most recent distinct commands, their exit status and up to 2 KiB
 of sanitized output each. Exit zero means that command passed. A nonzero
 exit means it failed. Missing, interrupted and stale results are unverified.
@@ -1228,14 +1263,17 @@ see [LM Studio and custom providers](providers.md#lm-studio).
 
 ## 9. MCP Servers
 
-MCP servers add tools supplied by external programs. packetcode currently
-supports stdio MCP tools; it does not support HTTP/SSE transports or MCP
-prompts/resources. A reviewed
-[Streamable HTTP trust contract](mcp-http-trust-contract.md) now defines the
-required security boundary, but no URL field, transport flag, or HTTP client is
-enabled.
+MCP adds tools from local programs over stdio or services over Streamable
+HTTP. For a remote service, copy the [complete HTTP example](mcp.md#streamable-http)
+and fill in its endpoint, allowed origin (including port), address classes
+and credential mode. Check the settings with `packetcode doctor --check mcp`
+before starting PacketCode. Enabling a server permits startup and discovery.
+Review each remote call's destination and arguments before approving it.
+Remembering a remote tool grants it access with any arguments for this chat.
+Revoke grants with `/permissions reset`. OAuth, prompts and resources remain
+unsupported.
 
-Add a server to `~/.packetcode/config.toml`:
+Add a local stdio server to `~/.packetcode/config.toml`.
 
 ```toml
 [mcp.filesystem]
@@ -1280,7 +1318,7 @@ for reconnect behavior and limits.
 
 Startup failures do not prevent packetcode from opening. Use
 `/mcp restart <name>` to reconnect a crashed server with its startup configuration;
-configuration changes still require a PacketCode restart. Logs are stored as
+configuration changes still require a PacketCode restart. Stdio logs are stored as
 `~/.packetcode/mcp-<name>.log`, and the in-app tail is bounded and redacts
 common secret forms.
 
@@ -1432,7 +1470,11 @@ The job fails closed rather than editing the foreground checkout.
 
 ### An MCP server fails
 
-Use `/mcp`, `/mcp status <name>`, and `/mcp logs <name>`. Check that its executable is on `PATH`, its startup timeout is sufficient, and required secret names appear in `env_from`. Restart packetcode after changing MCP configuration.
+Check `/mcp status <name>`. For stdio, inspect `/mcp logs <name>`, `PATH`,
+startup timeout and `env_from`. For HTTP, check `packetcode doctor --check mcp`
+and confirm the endpoint is available. Inspect the service before retrying
+a call with possible side effects. `/mcp restart <name>` reconnects without
+replaying calls. Restart PacketCode after changing configuration.
 
 ### You cannot scroll
 
@@ -1550,8 +1592,8 @@ Before destructive or broad work, a safe rhythm is:
 | `/mcp tools <name>` | List a server's tools. |
 | `/mcp select [all\|none\|<alias> ...]` | Review or replace this chat's MCP tool selection. |
 | `/mcp budget [N\|off]` | Inspect or change the MCP schema token budget. |
-| `/mcp logs <name>` | Show a bounded stderr tail. |
-| `/mcp restart <name>` | Reconnect one stdio server with startup configuration. |
+| `/mcp logs <name>` | Show a bounded stdio stderr tail. |
+| `/mcp restart <name>` | Reconnect one server with startup configuration. |
 | `/statusline [refresh]` | Show or refresh statusline output. |
 | `/transcript` | Open the current persisted transcript. |
 | `/clear` | Clear visible output without deleting the session. |

@@ -89,20 +89,41 @@ func (t *McpTool) Name() string { return t.safeName }
 // ServerName identifies the owning server for safe dynamic deregistration.
 func (t *McpTool) ServerName() string { return t.serverName }
 
-// Description returns the server-supplied description (may be empty).
+// RemoteOrigin and RemoteToolName allow the approval layer to bind a
+// remembered alias to its exact remote destination and original method.
+func (t *McpTool) RemoteOrigin() string { return t.client.RemoteOrigin() }
+
+func (t *McpTool) RemoteToolName() string {
+	if t.RemoteOrigin() == "" {
+		return ""
+	}
+	return t.toolName
+}
+
+// Description returns local labels for remote tools, server text for stdio.
 func (t *McpTool) Description() string { return t.desc }
 
-// Schema returns the inputSchema verbatim from the server.
+// Schema returns the approved parameters exposed to the provider.
 func (t *McpTool) Schema() json.RawMessage { return t.schema }
 
-// RequiresApproval is always true for MCP tools. A configured MCP
-// server is trusted local code at spawn time, but individual tool calls
-// may still have side effects. Trust mode auto-approves.
+// RequiresApproval is always true for MCP tools. The approval layer
+// enforces the remote policy even in a locally trusted workspace.
 func (t *McpTool) RequiresApproval() bool { return true }
 
 // Execute forwards the call to the underlying client and flattens the
 // content array into a tools.ToolResult.
 func (t *McpTool) Execute(ctx context.Context, params json.RawMessage) (tools.ToolResult, error) {
+	if t.client.remote != nil {
+		r, err := t.client.callRemote(ctx, t.toolName, params)
+		if err == nil || ctx.Err() != nil {
+			return r, err
+		}
+		message := err.Error()
+		if !t.client.IsAlive() {
+			message += ". Reconnect with /mcp restart " + t.serverName
+		}
+		return t.client.remote.bound.ToolResult(message, true), nil
+	}
 	if !t.client.IsAlive() {
 		return tools.ToolResult{
 			IsError: true,

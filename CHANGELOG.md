@@ -7,6 +7,12 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Opt into a Linux shell sandbox with `[sandbox] profile = "read-only"` or
+  `"workspace-write"`. Local commands and shell jobs use Bubblewrap. An
+  unavailable profile blocks execution. The default remains `"off"`.
+- Connect to Streamable HTTP MCP tools with a complete `[mcp.<name>.http]`
+  trust policy. Inspect the destination and arguments before approving a
+  call. Reconnect explicitly with `/mcp restart <name>` after a failure.
 - Choose MCP tools per chat with `/mcp select` and cap their estimated
   schema tokens with `/mcp budget`. The settings follow resumed chats.
 - Enable `[discovery] lmstudio = true` to find loaded local models, their

@@ -27,6 +27,14 @@ func (c *Config) OutputFilter() *redact.Filter {
 				keys = append(keys, value)
 			}
 		}
+		// A remote credential can have an arbitrary environment name that
+		// the generic key-name detector cannot recognize.
+		for _, server := range c.MCP {
+			fields, _ := server.RemoteFields()
+			if name, ok := fields["credential_env"].(string); ok && name != "" {
+				keys = append(keys, os.Getenv(strings.TrimSpace(name)))
+			}
+		}
 		for slug, pc := range c.Providers {
 			keys = append(keys, pc.APIKey, c.GetProviderKey(slug))
 			for name, value := range pc.Headers {

@@ -338,6 +338,39 @@ their actual context lengths. Compare a text-only model with a tool-trained
 model before evaluating single and parallel tool calls. Record model and
 server versions separately from the offline results.
 
+## Shell sandbox and remote MCP
+
+Run the local fixtures without a live MCP service or provider credentials.
+
+```text
+go test -race -count=1 ./internal/mcp ./internal/sandbox
+go test -race -count=1 -run 'RemoteMCP|HTTPApproval|HTTPStatus|Sandbox|JobShellInherits' ./cmd/packetcode ./internal/app ./internal/computers ./internal/jobs
+```
+
+The [HTTP MCP](mcp.md#streamable-http) fixtures cover offline configuration
+checks, mixed DNS answers, redirects, rejected certificates, cancelled and
+stalled requests, JSON and SSE framing, bounded output, credential echoes,
+discovery, manual restart and approval under Bypass. Check that both
+untrusted markers survive the tool-role projection. On Linux,
+`TestHTTPTransportSystemTLS` trusts a loopback test certificate in a child
+process, verifies SNI and checks that a mismatched host receives no request.
+The fixture leaves host certificates untouched. These tests do not establish
+interoperability with a public service or its TLS chain.
+
+Run the following on a supported unprivileged Linux account with working
+namespaces and [Bubblewrap](security.md#local-shell-sandbox). The first
+command exercises the real foreground and background read-only shell paths.
+The second also checks writes inside the project and read-only Git metadata.
+
+```sh
+PACKETCODE_TEST_BWRAP=read-only go test -count=1 ./internal/sandbox ./internal/computers -run 'ShellSandboxIsolation|SandboxReadOnlyShellIntegration'
+PACKETCODE_TEST_BWRAP=workspace-write go test -count=1 ./internal/sandbox -run ShellSandboxIsolation
+```
+
+The normal suite checks unsupported platforms and invalid settings without
+requiring Bubblewrap. On an unsupported host an explicit profile must fail
+before the proposed command runs. Keep the profile off for ordinary launches.
+
 ## Local editing, recovery and shell jobs
 
 Use a disposable local Git repository. These focused checks use temporary
@@ -461,9 +494,9 @@ The following require their actual service, client, hardware, or credentials:
   and Windows certificate/reputation behavior. OS signing runs only when the
   build host has the required certificates.
 
-Streamable HTTP MCP transport, daemon job resumption, managed-computer
-provisioning, and an OS/container sandbox are not shipped features. Their
-design documents and validators do not turn them into tested implementations.
+Daemon job resumption, managed-computer provisioning and isolation of the
+whole application remain out of scope. [Shell and HTTP checks](#shell-sandbox-and-remote-mcp)
+cover local Linux shells and outbound tool calls only.
 
 ## Publication gate
 

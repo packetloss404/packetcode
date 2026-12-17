@@ -23,20 +23,20 @@ decision or an external dependency. This is the local engineering backlog.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–17 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. The two remaining items in that sequence are P3. |
+| Reliability and daily use | P1–P3 · implemented, unreleased | Items 1–19 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Verify platform prerequisites before release. |
 | Remote workspaces | P1 · implemented for supervised groups | [OpenSSH and worktree checks](testing.md#openssh-and-git-worktrees) cover remote child termination and transport reuse. Detached descendants remain outside the guarantee. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Interface and accessibility | P2 · partial | Tall approval and narrow-screen keyboard cases have component coverage. Check native Windows console behavior before migrating terminal libraries. |
 | Features | P2 · planned | Cover workflow pipelines with explicit confirmation and recovery tests. |
 | Testing and docs | P2 · planned | Exercise first-run through session resume and refresh the manual from those verified interactions. Use disposable accounts or offline fixtures. |
 | Technical debt | P2 · planned | Compare both filesystem confinement implementations on symlinks and non-regular files before consolidating. Upgrade Go after compatible lint tooling is available. |
-| Future integrations | P3 · deferred | HTTP MCP has an approved trust contract. Daemon work and durable handoff have separate cross-project dependencies. |
+| Future integrations | Deferred | MCP OAuth needs a trust contract amendment. Daemon work and durable handoff have separate cross-project dependencies. |
 
 ## Agreed implementation order
 
 The December 16 review compared Codex CLI, Claude Code, Gemini CLI, GitHub
 Copilot CLI, OpenCode, Crush and Aider against PacketCode. This ordering takes
-precedence across the topic sections below. Items 1–17 and the parallel SSH
+precedence across the topic sections below. Items 1–19 and the parallel SSH
 P1 are implemented in [Unreleased](../CHANGELOG.md#unreleased). See
 [test coverage](testing.md#workspace-and-context-regressions) and the limits
 under [Packet Computers](#packet-computers). The release gate still applies.
@@ -60,12 +60,8 @@ under [Packet Computers](#packet-computers). The release gate still applies.
 | 15 | P2 | **Headless progress.** `run --jsonl` emits versioned progress and a final result. Keep tool payloads, reasoning and raw errors out of the stream. |
 | 16 | P2 | **MCP tool selection.** `/mcp select` and `/mcp budget` apply to saved chats, request estimates, advertised schemas and execution. Native tools and permissions remain independent. |
 | 17 | P2 | **LM Studio discovery.** Opt into bounded loopback probes for loaded text instances. Use their reported context and tool capabilities, preserve custom providers and recheck before generation. |
-
-### Following the first seventeen
-
-18. P3 — Optional OS sandbox profiles with clear containment limits.
-19. P3 — Streamable HTTP MCP under the [approved contract](mcp-http-trust-contract.md).
-    OAuth requires a separate amendment.
+| 18 | P3 | **Optional OS sandbox profiles.** Confine local Linux shell commands and jobs with Bubblewrap. Check prerequisites, refuse unsupported launches and document [containment limits](security.md). |
+| 19 | P3 | **Streamable HTTP MCP.** Enforce the [approved contract](mcp-http-trust-contract.md) during discovery, approval, tool calls and manual reconnect. Keep OAuth separate. |
 
 Defer persistent daemons, major terminal rewrites, speculative providers,
 unrestricted executable plugins and large autonomous orchestration projects.
@@ -312,11 +308,9 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 
 ## MCP and Extensions
 
-- Implement Streamable HTTP MCP against the approved
-  [`packetcode-mcp-http-trust-v1`](mcp-http-trust-contract.md) contract and
-  existing fail-closed validator. Do not add a second policy or weaken exact
-  origin/address, redirect, credential, provenance, approval, or reconnect
-  rules.
+- [Streamable HTTP tools](mcp.md#streamable-http) now use
+  [`packetcode-mcp-http-trust-v1`](mcp-http-trust-contract.md). Preserve the
+  existing validator and test each new capability against its trust boundary.
 - Add MCP resources/prompts only after their context and trust model is defined.
   **Split ruled 2026-08-14: resources yes, prompts no.** A resource can be
   delivered by a tool returning bounded tool-role content with the trust

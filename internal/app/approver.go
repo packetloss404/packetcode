@@ -113,6 +113,7 @@ func (u *uiApprover) policyDecision(req agent.ApprovalRequest, requiresApproval 
 		name = stripJobApprovalPrefix(req.ToolCall.Name)
 	}
 	return policy.Decide(permissions.Request{
+		Remote:           permissions.RemoteTargetFor(req.Tool),
 		ToolName:         name,
 		RequiresApproval: requiresApproval,
 		Params:           req.Params,
@@ -133,7 +134,7 @@ func (u *uiApprover) decideOrPrompt(ctx context.Context, req agent.ApprovalReque
 	u.mu.Lock()
 	trusted := u.autoTrust
 	u.mu.Unlock()
-	if trusted {
+	if trusted && permissions.RemoteTargetFor(req.Tool).Origin == "" {
 		return agent.ApprovalDecision{Approved: true, EditedParams: req.Params}
 	}
 	return u.prompt(ctx, req, true, originForeground, "")
@@ -365,6 +366,7 @@ func policyApprovalDecision(policy *permissions.Policy, req agent.ApprovalReques
 		toolName = stripJobApprovalPrefix(req.ToolCall.Name)
 	}
 	result := policy.Decide(permissions.Request{
+		Remote:           permissions.RemoteTargetFor(req.Tool),
 		ToolName:         toolName,
 		RequiresApproval: requiresApproval,
 		Params:           req.Params,

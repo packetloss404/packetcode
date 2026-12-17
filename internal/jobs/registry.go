@@ -198,14 +198,22 @@ func cloneReadOnlyTool(name, root string, backend computers.RuntimeBackend, src 
 // further wrapped in pathLockTool so concurrent jobs writing to the same
 // absolute path serialise via Manager.acquirePathLock.
 func cloneDestructiveTool(name, root string, backups *session.BackupManager, backend computers.RuntimeBackend, m *Manager, src tools.Tool) tools.Tool {
+	if name == "execute_command" {
+		parent, ok := src.(*tools.ExecuteCommandTool)
+		if !ok {
+			return nil
+		}
+		if backend != nil {
+			return tools.NewExecuteCommandToolWithBackend(backend).WithSandbox(parent.SandboxProfile())
+		}
+		return tools.NewExecuteCommandTool(root).WithSandbox(parent.SandboxProfile())
+	}
 	if backend != nil {
 		switch name {
 		case "write_file":
 			return &pathLockTool{inner: tools.NewWriteFileToolWithBackend(backend), m: m, root: root, backend: backend, paramKey: "path"}
 		case "patch_file":
 			return &pathLockTool{inner: tools.NewPatchFileToolWithBackend(backend), m: m, root: root, backend: backend, paramKey: "path"}
-		case "execute_command":
-			return tools.NewExecuteCommandToolWithBackend(backend)
 		}
 		return nil
 	}
@@ -214,10 +222,6 @@ func cloneDestructiveTool(name, root string, backups *session.BackupManager, bac
 		return &pathLockTool{inner: tools.NewWriteFileTool(root, backups), m: m, root: root, paramKey: "path"}
 	case "patch_file":
 		return &pathLockTool{inner: tools.NewPatchFileTool(root, backups), m: m, root: root, paramKey: "path"}
-	case "execute_command":
-		// No path-lock for execute_command in v1; spec says "kernel
-		// handles process isolation".
-		return tools.NewExecuteCommandTool(root)
 	}
 	return src
 }

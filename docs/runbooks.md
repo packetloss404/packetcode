@@ -201,9 +201,9 @@ packetcode doctor --check mcp     # static config only: command resolvable, time
 Then in the TUI:
 
 ```text
-/mcp                 table: state, tool count, pid, command
+/mcp                 state, tool count and command or HTTP origin
 /mcp status <name>   last error, server name/version, timeout
-/mcp logs <name>     redacted tail of $PC/mcp-<name>.log
+/mcp logs <name>     redacted tail of $PC/mcp-<name>.log for stdio only
 ```
 
 **Common causes.**
@@ -214,7 +214,9 @@ Then in the TUI:
 | `initialize timeout` | server slow to start | raise `timeout_sec` under `[mcp.<name>]` |
 | `server does not expose tools` | server has no tools capability | packetcode only consumes tools (`docs/feature-mcp.md`) |
 | `env_from names X, which is not set` | missing secret | export it before starting packetcode |
-| starts, then `exited` | server crashed | `/mcp logs <name>` |
+| starts, then `exited` | server crashed or disconnected | inspect `/mcp status <name>` and stdio logs if applicable |
+| invalid HTTP contract | missing decision or mixed transports | compare the [complete HTTP example](mcp.md#streamable-http) including explicit port and byte caps |
+| remote credential unavailable | missing or malformed bearer | export the variable named by `credential_env` before launch |
 
 **Recover without restarting packetcode:**
 
@@ -222,11 +224,12 @@ Then in the TUI:
 /mcp restart <name>
 ```
 
-That replaces the process and its tool adapters using the configuration loaded
-at startup (`internal/mcp/manager.go:153-194`). **Configuration changes still
-need a full restart** — the manager keeps its startup config deliberately.
+This reconnects the server and replaces its tool adapters using the startup
+configuration. **Configuration changes still need a full restart.** HTTP
+requests are never replayed automatically. Verify whether a failed call
+took effect at the service before retrying it.
 
-**Note.** MCP servers are trusted local programs, not sandboxed. They inherit a
+**Note.** Stdio servers run as trusted local programs outside the shell sandbox. They inherit a
 small environment allowlist plus your explicit `env`/`env_from`
 (`internal/mcp/process.go:96-127`).
 

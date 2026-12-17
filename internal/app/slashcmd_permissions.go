@@ -15,7 +15,14 @@ import (
 
 func (a *App) handlePermissionsCommand(args []string, original ...string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
-		a.conversation.AppendSystem(renderPermissionPolicy(a.currentPermissionPolicy(), a.approver.IsTrusted()))
+		status := renderPermissionPolicy(a.currentPermissionPolicy(), a.approver.IsTrusted())
+		if a.deps.Tools != nil {
+			raw, _ := a.deps.Tools.Get("execute_command")
+			if shell, ok := raw.(interface{ SandboxNotice() string }); ok && shell.SandboxNotice() != "" {
+				status += "\n" + shell.SandboxNotice() + "\nNative tools, hooks, MCP and other processes are outside this profile."
+			}
+		}
+		a.conversation.AppendSystem(status)
 		return a, nil
 	}
 	switch args[0] {
@@ -177,12 +184,15 @@ func permissionCommandText(text string) string {
 
 func (a *App) explainPermission(toolName, command string) string {
 	requiresApproval := true
+	var remote permissions.RemoteTarget
 	if a.deps.Tools != nil {
 		if tool, ok := a.deps.Tools.Get(toolName); ok {
 			requiresApproval = tool.RequiresApproval()
+			remote = permissions.RemoteTargetFor(tool)
 		}
 	}
 	req := permissions.Request{
+		Remote:           remote,
 		ToolName:         toolName,
 		RequiresApproval: requiresApproval,
 	}

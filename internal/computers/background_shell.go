@@ -6,6 +6,7 @@ import (
 	"runtime"
 
 	"github.com/packetcode/packetcode/internal/procrun"
+	"github.com/packetcode/packetcode/internal/sandbox"
 )
 
 // StartShell starts a local shell in a managed group. Cancellation belongs
@@ -21,7 +22,11 @@ func (b *LocalBackend) StartShell(group *procrun.Group, command, cwd string, out
 	} else {
 		cmd = exec.Command("sh", "-c", command)
 	}
-	applyShellCommandLine(cmd, command)
 	cmd.Dir = dir
+	if err := b.shellProfile.Wrap(cmd, b.realRoot); err != nil {
+		return nil, err
+	}
+	defer sandbox.Release(cmd)
+	applyShellCommandLine(cmd, command)
 	return startShell(cmd, group, output)
 }

@@ -93,7 +93,7 @@ func TestDeathReasonWithin_WaitsForTheReaper(t *testing.T) {
 
 	go func() {
 		time.Sleep(30 * time.Millisecond)
-		c.deadErr.Store(eofExit(errors.New("exit status 7")))
+		c.death.Store(&clientDeath{reason: eofExit(errors.New("exit status 7"))})
 		close(c.reaped)
 	}()
 

@@ -549,7 +549,7 @@ The mode footer always shows the effective policy:
 - **Accept Edits** (`accept_edits`): file writes and patches run; shell, MCP, and agent spawns ask.
 - **Auto** (`auto`): file edits and shell commands run; MCP and other approval-gated surfaces still ask.
 - **Plan** (`read_only` plus plan instruction): research only; mutating tools are denied.
-- **Bypass Permissions** (`bypass`): tools run unless an explicit deny rule matches. Enter deliberately with `/trust on` or `--trust`; it is not part of the forward cycle.
+- **Bypass Permissions** (`bypass`) lets ordinary tools run unless an explicit deny rule matches. Remote MCP still requires consent. Enter deliberately with `/trust on` or `--trust`.
 
 Shift+Tab can change mode while a turn is running. The new policy applies to subsequent tool actions and re-evaluates an approval already on screen. A command that has already started is not interrupted.
 
@@ -569,6 +569,20 @@ their existing policy, and explicit denies still apply.
 Use `/permissions` to inspect or change the session policy. `/permissions reset`
 revokes remembered/session rules and restores the startup policy. See
 [Security and permissions](docs/security.md).
+
+On Linux, opt into a [local shell sandbox](docs/security.md#local-shell-sandbox) in
+`~/.packetcode/config.toml`. Use `read-only` to inspect a project or
+`workspace-write` for edits in a trusted checkout.
+
+```toml
+[sandbox]
+profile = "read-only"
+```
+
+Run `packetcode doctor --check permissions` to test the profile. It defaults
+to `off`. An enabled profile requires Bubblewrap and blocks unsupported
+launches. It covers local shell commands and jobs. Native tools, hooks,
+statusline commands, MCP processes and SSH sessions stay outside this boundary.
 
 ## Background Agents and Workflows
 
@@ -977,18 +991,17 @@ are not all under the same terms as packetcode.
 
 ## MCP, Hooks, Themes, and Statusline
 
-- MCP servers are external stdio processes configured under `[mcp.<name>]`; discovered tools use `<server>__<tool>` names and remain policy-gated.
+- Configure a local stdio server under `[mcp.<name>]` or use the complete
+  [Streamable HTTP example](docs/mcp.md#streamable-http) under
+  `[mcp.<name>.http]`. Both expose `<server>__<tool>` aliases.
 - Use `/mcp select` to inspect schema costs. For example, `/mcp select filesystem__read_file`
   keeps one MCP tool and `/mcp budget 1000` caps schema estimates. Restore
   the defaults with `/mcp select all` and `/mcp budget off`. [Selection](docs/mcp.md#choose-tools-for-a-chat)
   follows the saved chat and leaves native tools and approvals unchanged.
-- Streamable HTTP is not enabled. Its reviewed v1 trust contract now pins exact
-  origins/address classes, bounded bodyless same-origin redirects and atomically
-  bound target-only credential rules, disabled ambient proxies, system-root
-  TLS, bounded resources,
-  credential-bound untrusted output provenance/redaction, per-call approval,
-  revocation, and manual failure recovery before a transport implementation can
-  land.
+- Check remote settings offline with `packetcode doctor --check mcp`.
+  HTTP calls require approval even in Bypass unless you remember that exact
+  tool and destination for the session. Inspect failures with `/mcp status <name>`
+  and reconnect with `/mcp restart <name>`. PacketCode never replays a failed call.
 - Hooks run on user prompt submission, before a tool, or after a tool.
 - A native Claude Code-style statusline is enabled by default. A custom command can consume a Claude-compatible JSON snapshot.
 - `~/.packetcode/theme.toml` overrides semantic colors and provider colors.

@@ -46,6 +46,17 @@ func (a *App) rememberApproval(call provider.ToolCall) {
 	a.conversation.AppendSystem("Added a session rule for " + call.Name + " with any arguments or paths. Review with /permissions; revoke all session rules with /permissions reset.")
 }
 
+func (a *App) rememberRemoteApproval(alias string, target permissions.RemoteTarget) {
+	base := a.sessionPermissionPolicy()
+	if base.Profile() == permissions.ProfileFull {
+		a.preTrustPolicy = a.trustOffPolicy().WithRemoteApproval(alias, target)
+	} else {
+		a.preTrustPolicy = nil
+	}
+	a.setSessionPermissionPolicy(base.WithRemoteApproval(alias, target))
+	a.conversation.AppendSystem("Allowed " + alias + " at " + target.Origin + " for this chat. Revoke with /permissions reset.")
+}
+
 func commandFromArgs(args string) (string, bool) {
 	var parsed struct {
 		Command string `json:"command"`

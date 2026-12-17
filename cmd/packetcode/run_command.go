@@ -330,7 +330,7 @@ func writeRunMCPReports(w io.Writer, reports []mcp.StartupReport) {
 	for _, report := range reports {
 		switch report.Status {
 		case "running":
-			fmt.Fprintf(w, "packetcode run: mcp %s: %d tools, pid %d\n", terminaltext.Clean(report.Name), report.ToolCount, report.PID)
+			fmt.Fprintf(w, "packetcode run: mcp %s: %s\n", terminaltext.Clean(report.Name), terminaltext.Clean(readyMCPReport(report)))
 		default:
 			fmt.Fprintf(w, "packetcode run: mcp %s: %s — %s\n", terminaltext.Clean(report.Name), terminaltext.Clean(report.Status), terminaltext.Clean(report.Err))
 		}

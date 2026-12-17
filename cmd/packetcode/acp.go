@@ -414,7 +414,8 @@ func (l *packetMCPLister) ListMCPServers() ([]acp.MCPServerStatus, error) {
 			status = "disabled"
 		}
 		out = append(out, acp.MCPServerStatus{
-			Name: server.Name, Status: status, Source: "agent", Command: server.Command,
+			Name: mcp.SafeServerName(server), Status: status, Source: "agent", Command: server.Command,
+			RemoteOrigin: mcp.SafeRemoteOrigin(server),
 		})
 	}
 	return out, nil
@@ -616,17 +617,22 @@ func (f *packetACPFactory) NewSession(ctx context.Context, cfg acp.SessionConfig
 	for _, report := range rt.MCPReports {
 		switch report.Status {
 		case "running":
-			fmt.Fprintf(f.log, "packetcode acp: mcp %s: %d tools, pid %d\n", report.Name, report.ToolCount, report.PID)
+			fmt.Fprintf(f.log, "packetcode acp: mcp %s: %s\n", report.Name, readyMCPReport(report))
 		default:
 			fmt.Fprintf(f.log, "packetcode acp: mcp %s: %s — %s\n", report.Name, report.Status, report.Err)
 		}
 		mcpStatuses = append(mcpStatuses, acp.MCPServerStatus{
 			Name: report.Name, Status: report.Status, ToolCount: report.ToolCount,
 			Source: source, Command: report.Command, Error: report.Err,
+			RemoteOrigin: report.RemoteOrigin,
 		})
 	}
 	result := &acp.Runtime{
 		ID: rt.SessionID, Runner: rt.NewAgent(approver), MCPServers: mcpStatuses,
+		MCPServerAlive: func(name string) bool {
+			client, ok := rt.MCP.Client(name)
+			return ok && client != nil && client.IsAlive()
+		},
 		Close: rt.Close,
 	}
 	if rt.Resumed {

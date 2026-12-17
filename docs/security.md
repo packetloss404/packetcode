@@ -1,6 +1,9 @@
 # Security and Permissions
 
-packetcode runs provider requests and local tools as your user. The permission policy is a decision layer, not an OS sandbox. Review projects, hooks, MCP servers, commands, and custom provider endpoints before trusting them.
+PacketCode runs under your account. Permission policy decides which tools
+can run. Linux users can also [isolate local shell commands](#local-shell-sandbox).
+Review projects, hooks, MCP servers, commands and custom provider endpoints
+before trusting them.
 
 ## Modes and Profiles
 
@@ -64,12 +67,78 @@ Actions are `allow`, `ask`, and `deny`. Rules can match exact tool names, suffix
 - packetcode does not merge or delete completed worktrees automatically.
 - The model normally receives a bounded excerpt of large tool responses. See the command output limits below.
 
+## Local shell sandbox
+
+To restrict local shell commands on Linux, add this block to
+`~/.packetcode/config.toml` and restart PacketCode.
+
+```toml
+[sandbox]
+profile = "read-only"
+```
+
+| `[sandbox].profile` | Effect on the shell |
+| --- | --- |
+| `off` or omitted | Default. The shell inherits the host environment and your account's access. |
+| `read-only` | Mount the project read-only at `/workspace`. The shell can use private temporary storage. |
+| `workspace-write` | Also allow changes to the project. They persist in the checkout or the job's worktree. |
+
+Run `packetcode doctor --check permissions` from the project root.
+The `permissions.sandbox` check runs a fixed local probe when enabled.
+It verifies the runner and the isolated environment. Use `/permissions`
+to check the active profile. A bad profile, unsupported host, missing
+runner or failed isolation step blocks execution. PacketCode never retries
+the command outside the requested sandbox.
+
+**Host requirements.** Use an unprivileged Linux account with
+[`openat2`](https://man7.org/linux/man-pages/man2/openat2.2.html) support
+(Linux 5.6 or later), unprivileged user namespaces and a root-owned,
+non-setuid [bubblewrap](https://github.com/containers/bubblewrap) at
+`/usr/bin/bwrap`. The read-only profile requires at least 0.11.1.
+The write profile requires at least 0.12.0 because it sets up nested
+mounts inside the project. See the
+[upstream security advisory](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx).
+Both profiles require mount, PID, IPC, network, UTS and cgroup namespaces.
+Choose a dedicated project directory. The runner rejects the filesystem
+root, your home directory, its ancestors and system locations.
+
+**Scope.** The profile applies to local `execute_command` calls, including
+interactive background shells, local job shells and `/plan verify` checks.
+It also applies when the shell tool runs through `packetcode run` or ACP.
+Approval rules still apply. Bypass and `/permissions reset` leave the
+sandbox in place. Windows and macOS builds do not support these profiles.
+With a profile enabled, SSH shell calls are unavailable.
+
+The shell sees the project, read-only system runtime directories, its own
+`/proc` and `/dev`, and a private `/tmp` with `HOME=/tmp/home`. Its path
+is `/usr/bin:/bin`. It has no host IP network access or inherited API
+keys. Commands depending on host configuration, package caches, downloads,
+absolute host paths or access to the main Git checkout can fail.
+
+Keep the following limits in mind.
+
+- Both profiles can read the entire mounted project, including `.env` files.
+  Shell output can reach the model. Keep sensitive data outside the workspace.
+- The write profile mounts existing top-level `.git`, `.packetcode`,
+  `.github`, `.agents`, `.claude`, `.codex`, `.gemini` and `.vscode`
+  entries read-only. A symlink or special file at one of those locations
+  blocks launch. New entries, other files and nested repositories can still
+  be modified. Review changes before running them on the host.
+- Project submounts, hard links and filesystem-backed Unix sockets can
+  expose data or services beyond the project. Use a trusted checkout.
+  These profiles impose no CPU, memory or disk quotas.
+- Native file tools, language servers, hooks, statusline commands, MCP
+  servers, Git operations managed by PacketCode and provider requests run
+  outside the shell sandbox. A read-only shell still permits native edits
+  if the permission policy allows them.
+
 ## Shell processes and command output
 
 Local interactive sessions can run `execute_command` with `background: true`.
-The shell runs as the current user in the foreground checkout and inherits
-the environment. PacketCode confines the initial working directory. Shell
-programs can still reach other paths and the network. The ordinary shell
+The shell starts in the foreground checkout. With the sandbox off, PacketCode
+confines the initial working directory and the shell can still reach other
+paths and the network. With a profile enabled, the same [local shell
+sandbox](#local-shell-sandbox) applies to background launches. The ordinary shell
 permission rules, hooks and explicit denies apply. The approval screen shows
 the requested lifetime. A remembered exact foreground command does not grant
 a background launch. Plan mode denies launches and agent-initiated stops.
@@ -113,13 +182,17 @@ server. See [code intelligence](code-intelligence.md) for availability.
 
 ## MCP, Hooks, and Custom Providers
 
-- MCP processes start as local child processes. Calls are policy-gated, but server startup itself is not sandboxed.
-- MCP inherits a small environment allowlist plus explicit `env`/`env_from`; configure only trusted binaries.
-- Streamable HTTP MCP is not enabled. Its approved
-  [trust contract](mcp-http-trust-contract.md) requires exact origins and
-  address classes, bounded bodyless same-origin redirect checks, atomically
-  bound target-only credentials, labelled/redacted/capped tool-role output,
-  per-call approval, and manual reconnect.
+- Stdio MCP servers start as your user with a small environment allowlist
+  plus explicit `env`/`env_from`. Configure only trusted programs. Approval
+  gates tool calls and does not restrict server startup.
+- [Streamable HTTP](mcp.md#streamable-http) connects and discovers tools at
+  startup for enabled entries. The [trust contract](mcp-http-trust-contract.md)
+  restricts the origin, every resolved address and credential forwarding.
+  Review the target and arguments before sending data. Even Bypass requires
+  approval unless you granted that exact remote tool session access.
+  `/permissions reset` revokes those grants. Remote results are bounded,
+  redacted and labelled as untrusted. A lost response can still mean the
+  server acted. Check its state before trying again.
 - Hooks and statusline commands execute configured shell text as your user.
 - Custom providers receive the system prompt, conversation, tool schemas, and tool results. Use HTTPS for hosted endpoints and plain HTTP only on controlled local/private networks.
 

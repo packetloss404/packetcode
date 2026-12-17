@@ -32,6 +32,7 @@ const (
 )
 
 type Rule struct {
+	Remote        RemoteTarget
 	Tool          string
 	Decision      Decision
 	Reason        string
@@ -42,6 +43,7 @@ type Rule struct {
 }
 
 type Request struct {
+	Remote           RemoteTarget
 	ToolName         string
 	RequiresApproval bool
 	Params           json.RawMessage
@@ -147,7 +149,7 @@ func (p *Policy) Decide(req Request) Result {
 		p = DefaultPolicy()
 	}
 	profile := p.Profile()
-	if profile == ProfileSafe && !readOnlyTool(req.ToolName) {
+	if profile == ProfileSafe && (req.Remote.Origin != "" || !readOnlyTool(req.ToolName)) {
 		return Result{Decision: DecisionDeny, Profile: profile, Reason: "safe profile denies non-read-only tools"}
 	}
 	var result Result
@@ -177,6 +179,12 @@ func (p *Policy) Decide(req Request) Result {
 			result.Reason = "deny rule " + describeDenyFloor(rule) + " may apply to this command; approval required"
 			result.Rule = &rule
 		}
+	}
+	// The HTTP contract allows one call at a time. Only the interactive
+	// "remember" action can create an exact, destination-bound exception.
+	if req.Remote.Origin != "" && result.Decision == DecisionAllow &&
+		(result.Rule == nil || result.Rule.Remote != req.Remote || result.Rule.Tool != req.ToolName) {
+		return Result{Decision: DecisionAsk, Profile: profile, Reason: "remote MCP requires approval for this call"}
 	}
 	return result
 }
@@ -279,6 +287,9 @@ func (p *Policy) SummaryLines() []string {
 	}
 	for _, rule := range p.Rules() {
 		detail := fmt.Sprintf("rule: %s -> %s", rule.Tool, rule.Decision)
+		if rule.Remote.Origin != "" {
+			detail += " at " + rule.Remote.Origin + " (" + rule.Remote.Server + "/" + rule.Remote.Name + ")"
+		}
 		if len(rule.CommandPrefix) > 0 {
 			detail += " when command starts " + strings.Join(rule.CommandPrefix, " ")
 		}
@@ -327,7 +338,10 @@ func (p *Policy) denyFloorIndeterminate(req Request) (Rule, bool) {
 }
 
 func ruleMatchesRequest(rule Rule, req Request) bool {
-	if !toolPatternMatches(rule.Tool, req.ToolName) {
+	if rule.Remote.Origin != "" && rule.Remote != req.Remote {
+		return false
+	}
+	if !toolPatternMatches(rule.Tool, req) {
 		return false
 	}
 	if rule.Command != "" && !commandMatches(req.Params, rule.Command) {
@@ -355,7 +369,7 @@ func ruleMatchesRequest(rule Rule, req Request) bool {
 // past a rule that denies `git push`. In the deny direction an unprovable
 // match is reported as indeterminate so the caller can fail closed.
 func denyRuleOutcome(rule Rule, req Request) prefixOutcome {
-	if !toolPatternMatches(rule.Tool, req.ToolName) {
+	if !toolPatternMatches(rule.Tool, req) {
 		return prefixNoMatch
 	}
 	if rule.Command != "" && !commandMatches(req.Params, rule.Command) {
@@ -453,7 +467,7 @@ func profileDecision(profile Profile, req Request) (Decision, string) {
 		if readOnlyTool(req.ToolName) {
 			return DecisionAllow, "read-only tool"
 		}
-		if req.RequiresApproval || isMCPTool(req.ToolName) {
+		if req.RequiresApproval || req.isMCPTool() {
 			return DecisionAsk, "edit profile prompts for approval-gated tools"
 		}
 		return DecisionAllow, "tool does not require approval"
@@ -468,7 +482,7 @@ func profileDecision(profile Profile, req Request) (Decision, string) {
 		// Auto still prompts for the unusual, higher-risk surface — MCP
 		// tools and anything a tool explicitly flags as approval-gated —
 		// so it is a rung below full "bypass".
-		if isMCPTool(req.ToolName) {
+		if req.isMCPTool() {
 			return DecisionAsk, "auto profile prompts for MCP tools"
 		}
 		if req.RequiresApproval {
@@ -483,7 +497,7 @@ func profileDecision(profile Profile, req Request) (Decision, string) {
 		if readOnlyTool(req.ToolName) {
 			return DecisionAllow, "read-only tool"
 		}
-		if req.RequiresApproval || isMCPTool(req.ToolName) {
+		if req.RequiresApproval || req.isMCPTool() {
 			return DecisionAsk, "ask profile prompts for approval-gated tools"
 		}
 		return DecisionAllow, "tool does not require approval"
@@ -504,17 +518,18 @@ func readOnlyTool(name string) bool {
 	}
 }
 
-func isMCPTool(name string) bool {
-	return strings.Contains(name, "__")
+func (req Request) isMCPTool() bool {
+	return req.Remote.Origin != "" || strings.Contains(req.ToolName, "__")
 }
 
-func toolPatternMatches(pattern, name string) bool {
+func toolPatternMatches(pattern string, req Request) bool {
+	name := req.ToolName
 	pattern = strings.TrimSpace(pattern)
 	switch {
 	case pattern == "" || pattern == "*":
 		return true
 	case pattern == "mcp:*":
-		return isMCPTool(name)
+		return req.isMCPTool()
 	case strings.HasPrefix(pattern, "mcp:"):
 		return strings.TrimPrefix(pattern, "mcp:") == name
 	case strings.HasSuffix(pattern, "*"):

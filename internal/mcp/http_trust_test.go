@@ -175,6 +175,26 @@ func TestValidateRemoteHTTPTrust_RequiresExactOriginAndExplicitPort(t *testing.T
 	}
 }
 
+func TestValidateRemoteHTTPTrust_RejectsQueryAndFragmentDelimiters(t *testing.T) {
+	for _, suffix := range []string{"?", "#", "?#", "?a=b", "#data"} {
+		contract := validPublicRemoteContract()
+		contract.Endpoint += suffix
+		if _, err := ValidateRemoteHTTPTrust(contract); err == nil {
+			t.Errorf("accepted endpoint with suffix %q", suffix)
+		}
+		contract = validPublicRemoteContract()
+		contract.AllowedOrigins[0] += suffix
+		if _, err := ValidateRemoteHTTPTrust(contract); err == nil {
+			t.Errorf("accepted origin with suffix %q", suffix)
+		}
+	}
+	contract := validPublicRemoteContract()
+	contract.Endpoint += "/%23%3F"
+	if _, err := ValidateRemoteHTTPTrust(contract); err != nil {
+		t.Errorf("escaped path characters rejected: %v", err)
+	}
+}
+
 func TestValidateRemoteHTTPTrust_PlainHTTPIsExplicitAndNeverPublic(t *testing.T) {
 	contract := validPublicRemoteContract()
 	contract.Endpoint = "http://127.0.0.1:8080/mcp"

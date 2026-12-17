@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -22,27 +23,40 @@ const shutdownExtraTimeout = time.Second
 // the app via a name-keyed map. It is safe for concurrent use after
 // Start has returned.
 type Manager struct {
-	cfg        Config
-	mu         sync.RWMutex
-	clients    map[string]*Client
-	reports    []StartupReport
-	closed     bool
-	restarting map[string]bool
-	operations sync.WaitGroup
-	stopCtx    context.Context
-	stop       context.CancelFunc
+	cfg           Config
+	mu            sync.RWMutex
+	clients       map[string]*Client
+	reports       []StartupReport
+	closed        bool
+	restarting    map[string]bool
+	operations    sync.WaitGroup
+	stopCtx       context.Context
+	stop          context.CancelFunc
+	remoteAliases map[string]remoteToolIdentity
 }
 
 // NewManager constructs a Manager. Start() must be called before
 // Clients() / Client() will return anything useful.
 func NewManager(cfg Config) *Manager {
+	// A reconnect must never adopt a changed endpoint, address class,
+	// credential source, timeout or redirect policy from the caller.
+	cfg.Servers = slices.Clone(cfg.Servers)
+	for i, sc := range cfg.Servers {
+		if sc.RemoteHTTP != nil {
+			contract := *sc.RemoteHTTP
+			contract.AllowedOrigins = slices.Clone(contract.AllowedOrigins)
+			contract.AllowedAddressClasses = slices.Clone(contract.AllowedAddressClasses)
+			cfg.Servers[i].RemoteHTTP = &contract
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
-		cfg:        cfg,
-		clients:    map[string]*Client{},
-		restarting: map[string]bool{},
-		stopCtx:    ctx,
-		stop:       cancel,
+		cfg:           cfg,
+		clients:       map[string]*Client{},
+		restarting:    map[string]bool{},
+		remoteAliases: map[string]remoteToolIdentity{},
+		stopCtx:       ctx,
+		stop:          cancel,
 	}
 }
 
@@ -83,37 +97,16 @@ func (m *Manager) Start(ctx context.Context) []StartupReport {
 			defer func() { <-sem }()
 
 			if !sc.Enabled {
-				reports[i] = StartupReport{
-					Name:       sc.Name,
-					Status:     "disabled",
-					Command:    renderServerCommand(sc),
-					TimeoutSec: effectiveTimeoutSec(sc),
-					Auth:       authSummary(sc),
-				}
+				reports[i] = startupReportFor(sc, "disabled", nil, nil)
 				return
 			}
 			cli, err := NewClient(ctx, sc, m.cfg.LogDir, m.cfg.ClientInfo)
 			if err != nil {
-				reports[i] = StartupReport{
-					Name:       sc.Name,
-					Status:     "failed",
-					Command:    renderServerCommand(sc),
-					Err:        err.Error(),
-					TimeoutSec: effectiveTimeoutSec(sc),
-					Auth:       authSummary(sc),
-				}
+				reports[i] = startupReportFor(sc, "failed", nil, err)
 				return
 			}
 			clients[i] = cli
-			reports[i] = StartupReport{
-				Name:       sc.Name,
-				Status:     "running",
-				ToolCount:  len(cli.Tools()),
-				PID:        cli.PID(),
-				Command:    renderServerCommand(sc),
-				TimeoutSec: effectiveTimeoutSec(sc),
-				Auth:       authSummary(sc),
-			}
+			reports[i] = startupReportFor(sc, "running", cli, nil)
 		}()
 	}
 	wg.Wait()
@@ -135,7 +128,15 @@ func (m *Manager) Start(ctx context.Context) []StartupReport {
 			oldClients = append(oldClients, c)
 		}
 	}
-	m.reports = reports
+	// Claim aliases in configuration order, never in network response order.
+	for i, c := range clients {
+		if err := m.reserveRemoteAliases(c); err != nil {
+			c.remote.abort()
+			clients[i] = nil
+			reports[i] = startupReportFor(servers[i], "failed", nil, err)
+		}
+	}
+	m.reports = slices.Clone(reports)
 	m.clients = map[string]*Client{}
 	for _, c := range clients {
 		if c != nil {
@@ -197,7 +198,7 @@ func (m *Manager) Restart(ctx context.Context, name string) (StartupReport, *Cli
 		return StartupReport{}, nil, nil, fmt.Errorf("mcp: no configured server named %s", name)
 	}
 	if !server.Enabled {
-		return StartupReport{}, nil, nil, fmt.Errorf("mcp: server %s is disabled", name)
+		return StartupReport{}, nil, nil, fmt.Errorf("mcp: server %s is disabled", SafeServerName(*server))
 	}
 
 	m.mu.Lock()
@@ -207,7 +208,7 @@ func (m *Manager) Restart(ctx context.Context, name string) (StartupReport, *Cli
 	}
 	if m.restarting[name] {
 		m.mu.Unlock()
-		return StartupReport{}, nil, nil, fmt.Errorf("mcp: server %s is already restarting", name)
+		return StartupReport{}, nil, nil, fmt.Errorf("mcp: server %s is already restarting", SafeServerName(*server))
 	}
 	m.restarting[name] = true
 	m.operations.Add(1)
@@ -236,7 +237,7 @@ func (m *Manager) Restart(ctx context.Context, name string) (StartupReport, *Cli
 	if err != nil {
 		report := startupReportFor(*server, "failed", nil, err)
 		m.replaceReport(report)
-		return report, nil, previous, fmt.Errorf("mcp restart %s: %w", name, err)
+		return report, nil, previous, fmt.Errorf("mcp restart %s: %w", report.Name, err)
 	}
 	report := startupReportFor(*server, "running", client, nil)
 	m.mu.Lock()
@@ -244,6 +245,13 @@ func (m *Manager) Restart(ctx context.Context, name string) (StartupReport, *Cli
 		m.mu.Unlock()
 		_ = client.Close(2 * time.Second)
 		return StartupReport{}, nil, previous, fmt.Errorf("mcp: manager shut down during restart")
+	}
+	if err := m.reserveRemoteAliases(client); err != nil {
+		m.mu.Unlock()
+		client.remote.abort()
+		report = startupReportFor(*server, "failed", nil, err)
+		m.replaceReport(report)
+		return report, nil, previous, err
 	}
 	m.clients[name] = client
 	m.mu.Unlock()
@@ -260,8 +268,13 @@ func startupReportFor(sc ServerConfig, status string, client *Client, err error)
 		Auth:       authSummary(sc),
 	}
 	if client != nil {
-		report.ToolCount = len(client.Tools())
+		report.ToolCount = len(client.tools)
 		report.PID = client.PID()
+	}
+	if sc.RemoteHTTP != nil {
+		report.Remote = true
+		report.RemoteOrigin = SafeRemoteOrigin(sc)
+		report.Name = SafeServerName(sc)
 	}
 	if err != nil {
 		report.Err = err.Error()
@@ -292,7 +305,9 @@ func (m *Manager) Reports() []StartupReport {
 			c := m.clients[r.Name]
 			if c == nil || !c.IsAlive() {
 				r.Status = "exited"
-				r.PID = -1
+				if r.RemoteOrigin == "" {
+					r.PID = -1
+				}
 				// Waited, not sampled: this is the line a human reads to find
 				// out why a server died, and asking before the child is reaped
 				// reported "exited: EOF" for one that exited 7.
@@ -309,6 +324,9 @@ func (m *Manager) Reports() []StartupReport {
 }
 
 func renderServerCommand(sc ServerConfig) string {
+	if sc.RemoteHTTP != nil {
+		return "Streamable HTTP"
+	}
 	parts := make([]string, 0, 1+len(sc.Args))
 	if sc.Command != "" {
 		parts = append(parts, sc.Command)
@@ -318,6 +336,9 @@ func renderServerCommand(sc ServerConfig) string {
 }
 
 func effectiveTimeoutSec(sc ServerConfig) int {
+	if sc.RemoteHTTP != nil {
+		return int(sc.RemoteHTTP.Timeout / time.Second)
+	}
 	if sc.TimeoutSec > 0 {
 		return sc.TimeoutSec
 	}
@@ -325,6 +346,14 @@ func effectiveTimeoutSec(sc ServerConfig) int {
 }
 
 func authSummary(sc ServerConfig) string {
+	if sc.RemoteHTTP != nil {
+		switch sc.RemoteHTTP.CredentialMode {
+		case CredentialBearerEnv, CredentialNone:
+			return string(sc.RemoteHTTP.CredentialMode)
+		default:
+			return "invalid"
+		}
+	}
 	if len(sc.Env) == 0 {
 		return "none"
 	}

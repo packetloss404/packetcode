@@ -826,6 +826,10 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 				registered++
 			}
 		}
+		if msg.Report.Remote {
+			a.conversation.AppendSystem(fmt.Sprintf("mcp restart: %s running at %s (%d tools registered)", msg.Name, msg.Report.RemoteOrigin, registered))
+			return a, nil
+		}
 		a.conversation.AppendSystem(fmt.Sprintf(
 			"mcp restart: %s running (pid %d, %d tools registered)",
 			msg.Name,

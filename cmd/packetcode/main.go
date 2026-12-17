@@ -314,7 +314,7 @@ func run(providerOverride, modelOverride, resumeID string, continueLast, trust b
 	for _, r := range runtime.MCPReports {
 		switch r.Status {
 		case "running":
-			fmt.Fprintf(os.Stderr, "packetcode: mcp %s: %d tools, pid %d\n", r.Name, r.ToolCount, r.PID)
+			fmt.Fprintf(os.Stderr, "packetcode: mcp %s: %s\n", r.Name, readyMCPReport(r))
 		case "failed":
 			fmt.Fprintf(os.Stderr, "packetcode: mcp %s: failed — %s\n", r.Name, r.Err)
 		}

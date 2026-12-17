@@ -133,7 +133,11 @@ func (a *App) verifyPlan(body string, s *session.Session) (tea.Model, tea.Cmd) {
 			code: code, command: body, root: root, policy: policy, tool: tool,
 			expires: time.Now().Add(2 * time.Minute),
 		}
-		a.conversation.AppendSystem(fmt.Sprintf("Local shell check · plan %s · unverified\nDirectory %q\nCommand %q\nRuns once with your account's permissions and may change files. Confirm within two minutes with /plan verify --run %s", p.revision, filter.Text(local.Root()), body, code))
+		notice := tool.SandboxNotice()
+		if notice == "" {
+			notice = "Runs once with your account's permissions and may change files."
+		}
+		a.conversation.AppendSystem(fmt.Sprintf("Local shell check · plan %s · unverified\nDirectory %q\nCommand %q\n%s Confirm within two minutes with /plan verify --run %s", p.revision, filter.Text(local.Root()), body, notice, code))
 		return a, nil
 	}
 	if pending.policy != policy || pending.tool != tool || !os.SameFile(pending.root, root) {

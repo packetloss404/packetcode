@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/packetcode/packetcode/internal/config"
@@ -11,6 +12,13 @@ import (
 // user's [mcp.<name>] block does not override it. Matches the spec's
 // "10s default initialize + tools/list budget".
 const defaultMCPTimeoutSec = 10
+
+func readyMCPReport(r mcp.StartupReport) string {
+	if r.Remote {
+		return fmt.Sprintf("%d tools, Streamable HTTP %s", r.ToolCount, r.RemoteOrigin)
+	}
+	return fmt.Sprintf("%d tools, pid %d", r.ToolCount, r.PID)
+}
 
 // mcpServerConfigsFrom flattens the Config.MCP map into a slice sorted
 // alphabetically by server name. A stable order matters for startup
@@ -28,6 +36,10 @@ func mcpServerConfigsFrom(cfg *config.Config) []mcp.ServerConfig {
 	out := make([]mcp.ServerConfig, 0, len(names))
 	for _, name := range names {
 		entry := cfg.MCP[name]
+		if entry.HasRemoteConfig() {
+			out = append(out, httpMCPServerConfig(name, entry))
+			continue
+		}
 		timeout := entry.TimeoutSec
 		if timeout <= 0 {
 			timeout = defaultMCPTimeoutSec

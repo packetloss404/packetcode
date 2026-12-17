@@ -671,7 +671,7 @@ supports_tools = true</code></pre>
 
       <section id="permissions" aria-labelledby="permissions-title">
         <h2 id="permissions-title"><span class="section-no">04</span><a class="anchor-link" href="#permissions">Permissions and approvals</a></h2>
-        <p>The permission policy decides whether a tool call is allowed, shown for approval, or denied. It is a decision layer, not an operating-system sandbox.</p>
+        <p>Permission policy decides whether to allow, ask about or deny a tool call. Approved commands run with your account's access by default. On Linux, you can also <a href="#local-shell-sandbox">isolate local shell commands</a>.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Footer mode</th><th>Config profile</th><th>Behavior</th></tr></thead>
@@ -718,6 +718,19 @@ Plan the migration and identify affected files.
 /plan verify --run &lt;code&gt;
 /plan review</code></pre>
         <p>Read the exact local shell command and directory, then use the single-use confirmation code within two minutes. Even a test can change files. Deny rules and hooks apply. Review lists the six most recent distinct checks with exit status and up to 2 KiB of sanitized output each. Each result applies to the command at run time. Missing, interrupted and stale results are unverified. Recheck after external changes. Changing chats or exiting clears the plan and evidence.</p>
+
+        <h3 id="local-shell-sandbox">Local shell sandbox</h3>
+        <p>To let local commands inspect a checkout without modifying it, add this block to <code>~/.packetcode/config.toml</code> and restart PacketCode.</p>
+        <pre><code>[sandbox]
+profile = "read-only"</code></pre>
+        <p>Run <code>packetcode doctor --check permissions</code> from the project root to test the sandbox. Use <code>/permissions</code> to see the active profile.</p>
+        <ul>
+          <li><code>off</code> is the default. The shell inherits the host environment and network access.</li>
+          <li><code>read-only</code> mounts the project at <code>/workspace</code> and provides a private <code>/tmp</code>.</li>
+          <li><code>workspace-write</code> also allows changes to project files. Existing top-level Git and PacketCode metadata are mounted read-only.</li>
+        </ul>
+        <p>Both profiles isolate the network and require an unprivileged Linux account, namespace support, <code>openat2</code> and a non-setuid <code>/usr/bin/bwrap</code>. Use bubblewrap 0.11.1 or newer for read-only and 0.12.0 or newer for workspace-write. See the <a href="https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx">bubblewrap security advisory</a>. An unavailable profile blocks execution. Windows, macOS and SSH shells are unsupported with a profile enabled.</p>
+        <p>The profile applies to local foreground and background shell commands, job shells and <code>/plan verify</code>. Bypass keeps it active. The shell can still read workspace files, including <code>.env</code>. Review <a href="security.md#local-shell-sandbox">containment limits</a> before trusting a checkout.</p>
 
         <h3 id="permission-rules">Persistent policy rules</h3>
         <pre><code>[permissions]
@@ -1005,7 +1018,7 @@ Review $ARGUMENTS for correctness, compatibility, and security. Return concrete 
       <section id="integrations" aria-labelledby="integrations-title">
         <h2 id="integrations-title"><span class="section-no">09</span><a class="anchor-link" href="#integrations">MCP, hooks, and statusline</a></h2>
         <h3 id="mcp">MCP servers</h3>
-        <p>Packetcode supports stdio MCP tools. At startup it launches enabled servers, performs <code>initialize</code>, sends <code>notifications/initialized</code>, loads <code>tools/list</code>, and registers names as <code>&lt;server&gt;__&lt;tool&gt;</code>.</p>
+        <p>PacketCode starts local stdio programs or connects to configured Streamable HTTP services at startup. It initializes enabled servers, discovers tools and registers <code>&lt;server&gt;__&lt;tool&gt;</code> aliases.</p>
         <pre><code>[mcp.filesystem]
 command = "npx"
 args = ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"]
@@ -1027,7 +1040,7 @@ LOG_LEVEL = "warn"</code></pre>
         <p>Use <code>/mcp select</code> to see each tool's estimated schema size and inclusion status. Enter one or more exact aliases to replace the selection. A budget includes complete schemas in name order, skipping those that do not fit. Check the total with <code>/context</code>.</p>
         <p>Use <code>/mcp select none</code> to hide MCP tools. Restore the defaults with <code>/mcp select all</code> and <code>/mcp budget off</code>. Both preferences follow resumed, forked and rewound chats. Native tools, server startup and approval rules are unchanged.</p>
         <p>MCP calls use normal permission rules; match all with <code>mcp:*</code> or a server with <code>filesystem__*</code>. Startup failures do not prevent the TUI from opening. Logs use a bounded, redacted tail.</p>
-        <div class="callout limit"><span class="callout-title">MCP limit</span><p>Streamable HTTP, prompts/resources, and live configuration reload are not supported. The reviewed <a href="mcp-http-trust-contract.md">Streamable HTTP trust contract</a> pins exact origins/address classes, bounded bodyless same-origin redirects, disabled ambient proxies, system-root TLS, atomically bound target-only credentials, bounded credential-redacted output, per-call approval/revocation, and manual reconnect, but no URL field, transport flag, or HTTP client exists. Use <code>/mcp restart &lt;name&gt;</code> after a stdio process crash; restart PacketCode after changing configuration.</p></div>
+        <div class="callout limit"><span class="callout-title">Remote tools</span><p>Use the <a href="mcp.md#streamable-http">complete HTTP example</a> and check the endpoint, explicit port, address classes and credential mode offline with <code>packetcode doctor --check mcp</code>. Check the destination and arguments before approving calls, even in Bypass. Revoke remembered grants with <code>/permissions reset</code>. Remote results are labelled as untrusted. Use <code>/mcp restart &lt;name&gt;</code> to reconnect without replay. Logs are available for stdio only. Restart PacketCode after configuration changes. OAuth, prompts and resources remain unsupported.</p></div>
 
         <h3 id="acp-server">ACP server</h3>
         <p><code>packetcode acp</code> runs the same engine over local stdio. Versioned <code>_packetcode/*</code> extensions expose provider/model overrides, saved-session list/load/rename, usage, permission mode, configured MCP tools, project file search, Markdown prompt-command discovery/expansion, and explicit session close. ACP agents receive the shared skill index/tool path. User-invocable skills are not yet listed in <code>_packetcode/commands/list</code>, whose catalogue currently contains Markdown prompt commands only.</p>
@@ -1092,8 +1105,8 @@ Bubble Tea app ---- provider registry ---- active model stream
         <ul>
           <li>Native file tools canonicalize project paths and reject directory or symlink escapes.</li>
           <li>Read tools bound output and avoid binary content where appropriate.</li>
-          <li>Permission policy gates invocation; an allowed process runs with your account's authority.</li>
-          <li><code>execute_command</code>, hooks, statusline commands, and MCP servers are not OS-sandboxed.</li>
+          <li>Permission policy controls tool invocation. The optional <a href="#local-shell-sandbox">Linux shell sandbox</a> restricts local <code>execute_command</code> calls.</li>
+          <li>Native file tools, language servers, hooks, statusline commands and MCP servers run outside that sandbox.</li>
           <li>Cancelled local commands report teardown evidence from POSIX process groups or Windows Job Objects. On SSH hosts with <code>/usr/bin/python3</code>, PacketCode can verify an empty supervised process group. Check unconfirmed outcomes and detached processes manually.</li>
           <li>Worktrees isolate repository files, not network access, credentials, or arbitrary paths reachable by an allowed shell.</li>
           <li>Custom model endpoints receive system instructions, conversation content, tool schemas, and tool results.</li>
@@ -1190,9 +1203,9 @@ packetcode doctor --check project,state.worktrees</code></pre>
               <tr><td>Write isolation</td><td>Dedicated worktree/branch from committed <code>HEAD</code>.</td><td>Automatic apply/merge, cleanup, conflict resolution, dirty-checkout cloning.</td></tr>
               <tr><td>Workflows</td><td>Versioned schema, offline validation, sequential phases, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets.</td><td>Explicit pipeline stages and a broader example library.</td></tr>
               <tr><td>Terminal</td><td>Native scrollback, bounded live region, sanitized output, multiline fallbacks.</td><td>Uniform true Shift+Enter across terminals.</td></tr>
-              <tr><td>MCP</td><td>Stdio discovery/calls, namespaced tools, policies, logs/restart; reviewed Streamable HTTP trust contract/validator.</td><td>The Streamable HTTP transport itself, prompts/resources, live reload.</td></tr>
+              <tr><td>MCP</td><td>Stdio and Streamable HTTP tools, aliases, policies, manual reconnect and stdio logs.</td><td>OAuth, prompts/resources and live reload.</td></tr>
               <tr><td>Reasoning</td><td>Catalog-driven Codex <code>/effort</code> and status display.</td><td>Universal reasoning control for every provider/model.</td></tr>
-              <tr><td>Security</td><td>Root-scoped native files, policy, worktrees, display hardening.</td><td>OS/container sandbox for allowed shell, hook, statusline, or MCP processes.</td></tr>
+              <tr><td>Security</td><td>Root-scoped native files, policy, worktrees, display hardening and optional Linux shell isolation.</td><td>Whole-application isolation and sandboxed hooks, statusline commands or MCP servers.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1294,7 +1307,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/plan review</code>, <code>/plan revise &lt;feedback&gt;</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code></td><td>Review a plan and start it separately.</td></tr>
               <tr><td><code>/plan verify &lt;command&gt;</code>, <code>/plan verify --run &lt;code&gt;</code></td><td>Preview and confirm a local check.</td></tr>
               <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;]</code></td><td>Inspect or manage Ollama.</td></tr>
-              <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect, or restart stdio MCP servers.</td></tr>
+              <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect or restart MCP servers. Logs apply to stdio only.</td></tr>
               <tr><td><code>/mcp select [all|none|&lt;alias&gt; ...]</code>, <code>/mcp budget [N|off]</code></td><td>Choose MCP tools for the chat and limit estimated schema tokens.</td></tr>
               <tr><td><code>/statusline [refresh]</code>, <code>/transcript</code>, <code>/clear</code>, <code>/help</code></td><td>Inspect or control the interface.</td></tr>
               <tr><td><code>/exit</code>, <code>/quit</code></td><td>Exit packetcode.</td></tr>

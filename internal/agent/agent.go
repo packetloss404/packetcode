@@ -683,11 +683,13 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	if mcp && !a.toolRegistry.MCPAvailable(call.Name, a.session.MCPPolicy(), exposure) {
 		return rejectUnavailable()
 	}
-	policyResult := a.currentPolicy().Decide(permissions.Request{
+	request := permissions.Request{
+		Remote:           permissions.RemoteTargetFor(tool),
 		ToolName:         call.Name,
 		RequiresApproval: tool.RequiresApproval(),
 		Params:           params,
-	})
+	}
+	policyResult := a.currentPolicy().Decide(request)
 	diaglog.L().Info("policy.decision",
 		"session", a.currentSessionID(), "tool", call.Name,
 		"decision", string(policyResult.Decision), "profile", string(policyResult.Profile), "reason", policyResult.Reason)
@@ -742,11 +744,8 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 		events <- AgentEvent{Type: EventToolCallApproved, ToolCall: call}
 		if len(decision.EditedParams) > 0 {
 			params = decision.EditedParams
-			editedPolicyResult := a.currentPolicy().Decide(permissions.Request{
-				ToolName:         call.Name,
-				RequiresApproval: tool.RequiresApproval(),
-				Params:           params,
-			})
+			request.Params = params
+			editedPolicyResult := a.currentPolicy().Decide(request)
 			if editedPolicyResult.Decision == permissions.DecisionDeny {
 				rejection := "permission denied after approval edit: " + editedPolicyResult.Reason
 				events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: rejection}
@@ -763,6 +762,14 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	// this request's offer. Wait for a new request with the updated schema.
 	if mcp && !a.toolRegistry.MCPAvailable(call.Name, a.session.MCPPolicy(), exposure) {
 		return rejectUnavailable()
+	}
+	remote := request.Remote.Origin != ""
+	if remote {
+		current := a.currentPolicy().Decide(request)
+		if current.Decision == permissions.DecisionDeny ||
+			(policyResult.Decision == permissions.DecisionAllow && current.Decision != permissions.DecisionAllow) {
+			return rejectUnavailable()
+		}
 	}
 	executedCall := call
 	executedCall.Arguments = string(params)
@@ -791,7 +798,9 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 				Metadata: res.Metadata,
 			},
 		})
-		if hookOut != "" || hookErr != nil {
+		// Keep the remote adapter's credential-bound envelope and byte cap
+		// intact. Never append unlabelled hook output to remote evidence.
+		if !remote && (hookOut != "" || hookErr != nil) {
 			res.Content = appendHookOutput(res.Content, hookOut, hookErr)
 		}
 	}
@@ -808,14 +817,14 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	}
 	events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: executedCall, ToolResult: res}
 	shadow.toolResult(ctx, executedCall, res)
-	// This is the one place every tool result — native, MCP, or skill —
-	// becomes a message, so it is the only place a cap holds for all of them.
-	// Per-tool caps drift and MCP has none; capping here also means the UI and
-	// the session file keep the full Content while only the model-facing
-	// projection is bounded.
+	// HTTP MCP has its own bounded, labelled projection. Avoid issuing a
+	// spill handle that could expose a fragment without the trust boundary.
+	// The session's head/tail projection preserves both markers.
 	modelContent := ""
-	if excerpt, capped := a.captureToolOutput(call.Name, res.Content); capped {
-		modelContent = excerpt
+	if !remote {
+		if excerpt, capped := a.captureToolOutput(call.Name, res.Content); capped {
+			modelContent = excerpt
+		}
 	}
 	return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content, failed: res.IsError},
 		a.session.AddMessage(provider.Message{

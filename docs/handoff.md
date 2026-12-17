@@ -124,11 +124,9 @@ a strong model.
    `BackupManager.Cleanup` has no production caller. An age-based prune at
    startup is roughly a hundred lines and closes a real disk-usage leak. See
    runbook R9.
-6. **Leave the rest alone.** The half-built inventory (audit section 5) is
-   mostly correctly documented as unfinished. Resist finishing Streamable HTTP
-   MCP or the Packet Computers daemon in a low-capability window: both are
-   security-sensitive and both already have written contracts to build against
-   when there is capacity.
+6. **Review the trust boundaries.** Since audit section 5, [Streamable HTTP
+   MCP](mcp.md#streamable-http) has been implemented under its approved
+   contract. The Packet Computers daemon remains deferred.
 
 ## What not to do
 

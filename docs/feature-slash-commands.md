@@ -111,8 +111,8 @@ those commands.
 | `/mcp tools <name>` | Show callable aliases. |
 | `/mcp select [all\|none\|<alias> ...]` | Inspect aliases or replace this session's selection. |
 | `/mcp budget [N\|off]` | Inspect or limit estimated schema tokens for MCP tools. |
-| `/mcp logs <name>` | Show redacted stderr tail. |
-| `/mcp restart <name>` | Reconnect one stdio server. |
+| `/mcp logs <name>` | Show the redacted stderr tail for stdio servers. |
+| `/mcp restart <name>` | Reconnect one stdio or Streamable HTTP server with startup settings. |
 | `/statusline [refresh]` | Inspect/refresh statusline. |
 | `/help` | Show runtime help. |
 | `/exit` / `/quit` | Exit. |

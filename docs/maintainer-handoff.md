@@ -256,8 +256,8 @@ The 2026-08-01 pass added:
   root TLS, atomically bound target-only environment credentials, credential-
   bound output provenance/redaction,
   bounded response/event/header/output sizes, per-call approval and revocation,
-  bounded timeout, and manual reconnect. Streamable HTTP itself is still
-  disabled.
+  bounded timeout, and manual reconnect. The opt-in transport now uses that
+  contract during startup, tool execution and reconnect.
 - **Approval safety review.** Plan mode is now a hard read-only floor and
   explicit denies cannot be weakened by later session allows. Running jobs keep
   snapshot-bound explicit prompts even if foreground trust broadens, while a
@@ -385,7 +385,7 @@ Inside Packetcode:
   not work yet.
 - [docs/mcp.md](mcp.md): MCP configuration and runtime management.
 - [docs/mcp-http-trust-contract.md](mcp-http-trust-contract.md): approved
-  Streamable HTTP design gate; the transport is not shipped.
+  Streamable HTTP configuration and transport constraints.
 - [docs/troubleshooting.md](troubleshooting.md): common setup and runtime
   failures.
 - [backlog.md](backlog.md) tracks remaining work and scope decisions.
@@ -443,8 +443,9 @@ User state is under `~/.packetcode/`:
 Codex subscription credentials remain in the official Codex store:
 `$CODEX_HOME/auth.json` or `~/.codex/auth.json`.
 
-Permission policy is a decision layer, not an operating-system sandbox.
-Allowed commands, hooks, statusline commands, and MCP servers run as the user.
+Permission policy controls tool decisions. The optional [Linux shell
+sandbox](security.md) separately confines local commands and shell jobs.
+Hooks, statusline commands and stdio MCP servers still run as the user.
 Direct `/spawn` is already an explicit user action; model-initiated
 `spawn_agent` remains policy-gated. Write jobs operate in separate Git
 worktrees and are never merged or removed automatically.
@@ -536,9 +537,8 @@ amount. Missing usage reports are tracked separately from missing rates.
 ## Recommended Next Work
 
 Follow [the agreed backlog order](backlog.md#agreed-implementation-order).
-The seventeen P1 and P2 items in that sequence and the parallel SSH
-cancellation work are implemented in source. The remaining two items
-are P3, beginning with OS sandbox profiles. The topic sections still
+All nineteen items in that sequence and the parallel SSH cancellation
+work are implemented in source. The topic sections still
 track separate testing, maintenance and release work. See the
 [MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio).
 
@@ -553,8 +553,8 @@ track separate testing, maintenance and release work. See the
    reconsidering a Bubble Tea v2 migration.
 4. Review the embedded models.dev snapshot, add opt-in live contract tests and
    review count caps for search and directory results.
-5. Implement Streamable HTTP MCP only against `packetcode-mcp-http-trust-v1`.
-   Other open work includes workflow pipeline stages and
+5. Verify [both shell profiles and HTTP MCP](testing.md#shell-sandbox-and-remote-mcp)
+   on supported hosts. Other open work includes workflow pipeline stages and
    cross-line transcript search.
 6. Continue the PacketADE/BridgeCode ledger from
    [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)

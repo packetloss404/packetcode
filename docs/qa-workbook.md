@@ -89,7 +89,7 @@ commands, and project files.
 | `fetch` | approval; blocks private and loopback addresses |
 | `spawn_agent`, `collect_agent_results` | background agents; worktree when writing |
 | `skill`, `todo_write`, `read_tool_output` | read-only, no approval |
-| `<server>__<tool>` | MCP; approval under every profile except bypass |
+| `<server>__<tool>` | MCP. Streamable HTTP requires consent even in Bypass. Read-only policy denies these calls. |
 
 **File-shaped inputs.** Note the author column: four of these are written by
 whatever repository happens to be open, which is what finding F-08 is about.
@@ -211,10 +211,13 @@ The PDF carries paste-in slots for SHOT-01, 02, 03, 04, 06, 07, 08, and 13.
 1. A configured server starts and its tools appear as `<server>__<tool>`.
 2. An MCP tool call prompts under ask, accept-edits, and auto.
 3. `/mcp status` names the server version and the last error.
-4. `/mcp logs` redacts token-shaped values.
-5. `/mcp restart` replaces the process without disturbing other servers.
+4. `/mcp logs` redacts token-shaped values for stdio. A remote entry offers status instead.
+5. `/mcp restart` reconnects the target without disturbing other servers.
 6. A server that fails to start does not prevent packetcode from opening.
 7. A server named with a path separator is refused at config validation.
+8. Run [sandbox and HTTP checks](testing.md#shell-sandbox-and-remote-mcp).
+   Verify that remote arguments and destination are visible before approval,
+   grants are revocable and reconnects never replay an interrupted call.
 
 ### TS-G ACP
 
@@ -363,6 +366,5 @@ tasks.
 7. **K-07** Open. Route code intelligence through `LocalBackend.Resolve` and
    retire `internal/tools/safefs.go`. A security boundary: it needs its own
    review and does not belong in a batch of small changes.
-8. **K-08** Open. Do not start Streamable HTTP MCP or the Packet Computers
-   daemon in a low-capability window. Both have written contracts to build
-   against later. This is a warning, not a task.
+8. **K-08** Preserve the [HTTP MCP trust contract](mcp-http-trust-contract.md)
+   during transport changes. The Packet Computers daemon remains deferred.

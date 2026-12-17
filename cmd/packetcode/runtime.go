@@ -19,6 +19,7 @@ import (
 	"github.com/packetcode/packetcode/internal/mcp"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/sandbox"
 	"github.com/packetcode/packetcode/internal/session"
 	"github.com/packetcode/packetcode/internal/skills"
 	"github.com/packetcode/packetcode/internal/toolout"
@@ -120,6 +121,13 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 
 	configureProviderResilience(opts.Config)
+	profile, err := sandbox.Parse(opts.Config.Sandbox.Profile)
+	if err != nil {
+		return nil, err
+	}
+	if err := profile.Check(); err != nil {
+		return nil, fmt.Errorf("shell sandbox %s unavailable: %w", profile, err)
+	}
 
 	rt := &packetRuntime{
 		Config:    opts.Config,
@@ -303,6 +311,15 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 	registerNativeTools(rt.Tools, opts.Root, opts.Backend, rt.Backups, rt.Skills,
 		opts.Config.Behavior.PostEditDiagnosticsDisabled, rt.ToolOutput)
+	if profile.Enabled() {
+		raw, _ := rt.Tools.Get("execute_command")
+		shell, ok := raw.(*tools.ExecuteCommandTool)
+		if !ok {
+			return nil, errors.New("cannot apply shell sandbox to this workspace")
+		}
+		shell.WithSandbox(profile)
+		fmt.Fprintf(opts.Diagnostics, "%s%s. Native tools, hooks, MCP and other processes are outside this profile.\n", opts.DiagnosticPrefix, shell.SandboxNotice())
+	}
 	if key := opts.Config.BraveSearchAPIKey(); key != "" {
 		rt.Tools.Register(tools.NewWebSearchTool(key, opts.Config.OutputFilter()))
 	}

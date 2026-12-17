@@ -1,2 +1,4 @@
-// Package mcp implements a local-stdio client for Model Context Protocol servers (protocol version 2025-06-18). Each server is spawned as a child process; tools exposed via tools/list are registered as tools.Tool adapters in the main registry.
+// Package mcp implements Model Context Protocol 2025-06-18 over local stdio
+// and opt-in Streamable HTTP. Both transports expose discovered tools through
+// the main tool registry.
 package mcp

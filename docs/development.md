@@ -31,6 +31,8 @@ not instructions to reapply old patches.
 | Temporary skill authority | `internal/app/skillgrant.go` | `skillgrant_lifecycle_test.go` |
 | Background recovery and persistence | `internal/jobs/manager.go`, `resubmit.go`, `internal/app/app_jobs.go`, `job_recovery.go` | `resubmit_recovery_test.go`, `persistence_failure_test.go`, `recovery_guidance_test.go` |
 | MCP transport and reconnection | `internal/mcp`, `internal/app/slashcmd_mcp.go` | `manager_lifecycle_test.go`, `write_cancellation_test.go`, `slashcmd_mcp_test.go` |
+| Streamable HTTP policy and lifecycle | `cmd/packetcode/mcp_http.go`, `internal/mcp/http_*.go`, `internal/permissions/remote.go` | `mcp_http_test.go`, `http_client_test.go`, `http_transport_test.go`, `remote_approval_test.go` |
+| Linux shell sandbox | `internal/sandbox`, `internal/computers`, `internal/tools/execute_command.go`, `internal/jobs/registry.go` | `profile_linux_test.go` and [opt-in checks](testing.md#shell-sandbox-and-remote-mcp) |
 | Session MCP selection and schema estimates | `internal/session/mcp_policy.go`, `internal/tools/mcp_policy.go`, `internal/agent/agent.go`, `internal/app/slashcmd_mcp_session.go` | `mcp_policy_test.go` in each backend package, `slashcmd_mcp_session_test.go` |
 | LM Studio discovery | `internal/discover/lmstudio.go`, `cmd/packetcode/discovery.go`, `runtime.go` | `internal/discover` tests, `lmstudio_test.go`, `discovery_test.go` and `mcp_discovery_test.go` |
 | Headless runtime and failures | `cmd/packetcode/runtime.go`, `run_command.go`, `run_jsonl.go` | `run_recovery_test.go`, `run_integration_test.go`, `run_jsonl_test.go` |

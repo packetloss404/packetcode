@@ -22,6 +22,7 @@ import (
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/provider/codexauth"
 	"github.com/packetcode/packetcode/internal/provider/subq"
+	"github.com/packetcode/packetcode/internal/sandbox"
 )
 
 type doctorReport struct {
@@ -217,6 +218,7 @@ func buildDoctorReport() doctorReport {
 	addExecutableChecks(&r, cfg)
 	addMCPChecks(&r, cfg, cwd)
 	addPermissionChecks(&r, cfg)
+	addSandboxCheck(&r, cfg, cwd)
 	addAutomationChecks(&r, cfg)
 	addIntegrationChecks(&r, cfg)
 	r.Status = doctorOverallStatus(r.Checks)
@@ -872,6 +874,10 @@ func addMCPChecks(r *doctorReport, cfg *config.Config, cwd string) {
 	sort.Strings(names)
 	for _, name := range names {
 		entry := cfg.MCP[name]
+		if entry.HasRemoteConfig() {
+			checkHTTPMCP(r, httpMCPServerConfig(name, entry))
+			continue
+		}
 		id := "mcp." + name
 		if _, err := config.MCPLogFileName(name); err != nil {
 			r.add(id+".name", "mcp", doctorFail, "MCP server name is invalid", err.Error(), "Use only letters, digits, '_' or '-'", "docs/mcp.md")
@@ -1056,6 +1062,23 @@ func addAutomationChecks(r *doctorReport, cfg *config.Config) {
 	if hooksConfigured(cfg) {
 		r.add("automation.hooks", "automation", doctorOK, "hooks configured", "commands present, not executed by doctor", "", "docs/hooks-and-statusline.md")
 	}
+}
+
+func addSandboxCheck(r *doctorReport, cfg *config.Config, root string) {
+	const doc = "docs/security.md#local-shell-sandbox"
+	p, err := sandbox.Parse(cfg.Sandbox.Profile)
+	if err == nil && !p.Enabled() {
+		r.add("permissions.sandbox", "permissions", doctorSkip, "local shell sandbox off", "commands run as your user", "", doc)
+		return
+	}
+	if err == nil {
+		err = p.Probe(context.Background(), root)
+	}
+	if err != nil {
+		r.add("permissions.sandbox", "permissions", doctorFail, "local shell sandbox unavailable", err.Error(), "Check [sandbox].profile and the host requirements", doc)
+		return
+	}
+	r.add("permissions.sandbox", "permissions", doctorOK, "local shell sandbox verified", string(p)+" · isolated network · excludes native tools, hooks, MCP and SSH", "", doc)
 }
 
 func addPermissionChecks(r *doctorReport, cfg *config.Config) {

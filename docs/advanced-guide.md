@@ -232,7 +232,10 @@ reasoning_effort = "high"
 
 ## 6. Permission Policies
 
-Permissions decide whether a tool call is allowed, shown for approval, or denied. They are not an operating-system sandbox: allowed commands and external processes run as your user.
+Permissions decide whether a tool call is allowed, shown for approval or denied.
+On Linux you can separately enable a [local shell sandbox](security.md#local-shell-sandbox)
+with `[sandbox] profile = "read-only"` or `"workspace-write"`. Run
+`packetcode doctor --check permissions` to check the host.
 
 | TUI mode | Config profile | Automatic behavior |
 | --- | --- | --- |
@@ -600,7 +603,7 @@ Provider invoices remain authoritative.
 
 ## 11. MCP Servers
 
-MCP servers are configured stdio child processes. Packetcode starts enabled servers during startup, performs `initialize`, sends `notifications/initialized`, loads `tools/list`, and registers each tool as `<server>__<tool>`.
+PacketCode connects to enabled local stdio or Streamable HTTP servers during startup, performs `initialize`, sends `notifications/initialized`, loads `tools/list` and registers each tool as `<server>__<tool>`.
 
 ```toml
 [mcp.filesystem]
@@ -638,16 +641,14 @@ restore the defaults independently.
 
 `/mcp restart <name>` reconnects one server using the configuration loaded at
 PacketCode startup and refreshes its tool adapters. Configuration changes still
-require a PacketCode restart. MCP servers are trusted local programs, not
-sandboxed plugins. See [MCP Servers](mcp.md).
+require a PacketCode restart. Only start trusted stdio programs. They run
+outside the shell sandbox and can write stderr logs.
 
-Streamable HTTP remains disabled. Its approved
-[trust contract](mcp-http-trust-contract.md) requires an exact origin and
-address-class allowlist, bounded bodyless same-origin redirect validation,
-atomically bound environment-sourced target-only credentials, labelled/
-redacted/capped tool-role output, per-call approval, and manual reconnect. A
-transport-independent validator pins these decisions,
-but the current config still accepts only stdio commands.
+For a remote server, fill in the [Streamable HTTP example](mcp.md#streamable-http)
+and check settings offline with `packetcode doctor --check mcp`. Review the
+target and arguments before approving. A remembered grant is specific to
+the alias, original tool, server and origin in this session. Revoke it with
+`/permissions reset`. Check for side effects before retrying a failed call.
 
 ### ACP server surface
 
@@ -743,8 +744,9 @@ Know which protections are policy, containment, or display hardening:
 
 - Native file tools canonicalize project paths and reject directory/symlink escapes.
 - Read tools bound output and avoid binary content where appropriate.
-- Permission policy gates tool invocation; it does not sandbox an allowed process.
-- `execute_command`, hooks, statusline commands, and MCP servers run with your OS account's authority.
+- Shell isolation defaults to `off`. The Linux profiles confine local shell
+  commands and jobs. Hooks, statusline commands, native tools and stdio MCP
+  programs remain outside that boundary.
 - Cancelled local commands report the teardown mechanism, confirmation state,
   and surviving PIDs. POSIX process groups and Windows Job Objects provide that
   evidence. SSH hosts with `/usr/bin/python3` can confirm an empty supervised
@@ -866,8 +868,8 @@ Ask agents for conclusions, evidence paths, commands run, and unresolved risksâ€
 | Write isolation | Dedicated worktree from committed `HEAD` with confirmed local apply, fast-forward and cleanup. | Automatic transfers, conflict resolution, dirty-checkout cloning. |
 | Workflows | Versioned schema, offline validation, sequential phases, single/parallel steps, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets. | Explicit pipeline stages and a broader versioned example library. |
 | Terminal | Native scrollback, bounded live region, sanitized output, multiline fallbacks. | Uniform true Shift+Enter reporting across terminals. |
-| MCP | Stdio startup/discovery/calls, namespaced tools, policies, logs, per-server restart; reviewed Streamable HTTP trust contract/validator. | The Streamable HTTP transport itself, live config reload, prompts/resources. |
+| MCP | Stdio and Streamable HTTP tools, policies, stdio logs, manual restart. | OAuth, live config reload, prompts/resources. |
 | Reasoning | Codex catalog-driven `/effort` controls and status display. | A universal reasoning control for every provider/model. |
-| Security | Root-scoped native file tools, approvals/rules, worktree isolation, output hardening. | OS/container sandboxing for allowed shell, hook, statusline, or MCP processes. |
+| Security | Root-scoped native file tools, approvals/rules, worktrees, output hardening and optional Linux shell isolation. | Whole-process isolation, native Windows and macOS shell sandboxes. |
 
 For planned work, consult [Roadmap: Deferred Items](roadmap-deferred.md) and the repository [Backlog](backlog.md). Treat them as plans, not user-facing guarantees.

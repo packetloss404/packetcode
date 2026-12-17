@@ -81,6 +81,16 @@ func TestServerNativeAgentPermissionAndEvents(t *testing.T) {
 	permissionTool := object(t, permissionParams["toolCall"])
 	assert.Equal(t, "call-42", permissionTool["toolCallId"])
 	assert.Equal(t, "execute", permissionTool["kind"])
+	checkID := func(call map[string]any) {
+		raw := object(t, call["rawInput"])
+		assert.Equal(t, json.Number("9007199254740993"), object(t, raw["target"])["id"])
+	}
+	checkID(permissionTool)
+	for _, msg := range messages {
+		if update, ok := sessionUpdate(msg); ok && update["sessionUpdate"] == "tool_call" {
+			checkID(update)
+		}
+	}
 
 	client.send(map[string]any{
 		"jsonrpc": "2.0", "id": permission["id"],
@@ -777,7 +787,8 @@ func TestServerMCPListExtension(t *testing.T) {
 	factory := &recordingFactory{mcpStatuses: []MCPServerStatus{
 		{Name: "github", Status: "running", ToolCount: 7, Source: "agent"},
 		{Name: "broken", Status: "failed", Source: "agent", Error: "exec: not found"},
-	}}
+		{Name: "docs", Status: "running", ToolCount: 2, RemoteOrigin: "https://example.org:443"},
+	}, mcpAlive: func(name string) bool { return name != "docs" }}
 	lister := &staticMCPLister{servers: []MCPServerStatus{
 		{Name: "broken", Status: "configured", Source: "agent"},
 		{Name: "github", Status: "configured", Source: "agent"},
@@ -816,7 +827,12 @@ func TestServerMCPListExtension(t *testing.T) {
 	})
 	live, ok := object(t, client.receiveID(4)["result"])["servers"].([]any)
 	require.True(t, ok)
-	require.Len(t, live, 2)
+	require.Len(t, live, 3)
+	disconnected := object(t, live[2])
+	assert.Equal(t, "failed", disconnected["status"])
+	assert.Equal(t, "https://example.org:443", disconnected["remoteOrigin"])
+	assert.Equal(t, json.Number("0"), disconnected["toolCount"])
+	assert.Equal(t, "running", factory.mcpStatuses[2].Status)
 	running := object(t, live[0])
 	assert.Equal(t, "github", running["name"])
 	assert.Equal(t, "running", running["status"])
@@ -989,6 +1005,7 @@ type recordingFactory struct {
 	// mcpStatuses is stamped onto every Runtime this factory returns, standing
 	// in for the live fleet the production factory reports.
 	mcpStatuses []MCPServerStatus
+	mcpAlive    func(string) bool
 
 	mu      sync.Mutex
 	configs []SessionConfig
@@ -1026,7 +1043,7 @@ func (f *recordingFactory) NewSession(_ context.Context, cfg SessionConfig, _ ag
 	if cfg.SessionID != "" {
 		id = cfg.SessionID
 	}
-	return &Runtime{ID: id, Runner: blockingRunner{}, MCPServers: f.mcpStatuses}, nil
+	return &Runtime{ID: id, Runner: blockingRunner{}, MCPServers: f.mcpStatuses, MCPServerAlive: f.mcpAlive}, nil
 }
 
 func (f *recordingFactory) recorded() []SessionConfig {
@@ -1299,7 +1316,7 @@ func (p *scriptedProvider) ChatCompletion(ctx context.Context, _ provider.ChatRe
 	events := make(chan provider.StreamEvent, 5)
 	if call == 1 {
 		events <- provider.StreamEvent{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{Index: 0, ID: "call-42", Name: "execute_command"}}
-		events <- provider.StreamEvent{Type: provider.EventToolCallDelta, ToolCall: &provider.ToolCallDelta{Index: 0, ArgumentsDelta: `{"command":"echo test"}`}}
+		events <- provider.StreamEvent{Type: provider.EventToolCallDelta, ToolCall: &provider.ToolCallDelta{Index: 0, ArgumentsDelta: `{"command":"echo test","target":{"id":9007199254740993}}`}}
 		events <- provider.StreamEvent{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{Index: 0}}
 		events <- provider.StreamEvent{Type: provider.EventDone}
 	} else {

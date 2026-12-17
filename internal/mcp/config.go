@@ -15,6 +15,9 @@ type ServerConfig struct {
 	EnvFrom    []string
 	Enabled    bool
 	TimeoutSec int
+	// A non-nil contract selects HTTP exclusively. Even an invalid remote
+	// definition must never fall through to local process execution.
+	RemoteHTTP *RemoteHTTPTrustContract
 }
 
 // Config is the input to NewManager.
@@ -33,14 +36,16 @@ type ClientInfo struct {
 // StartupReport is the per-server result of Manager.Start. Status is
 // one of "running", "disabled", "failed", or "exited".
 type StartupReport struct {
-	Name       string
-	Status     string
-	ToolCount  int
-	PID        int
-	Command    string
-	Err        string
-	TimeoutSec int
-	Auth       string
+	Name         string
+	Status       string
+	ToolCount    int
+	PID          int
+	Command      string
+	Err          string
+	TimeoutSec   int
+	Auth         string
+	Remote       bool   // true for HTTP, including rejected configurations
+	RemoteOrigin string // validated origin only, never the endpoint path
 }
 
 // ErrServerExited is returned by CallTool (and surfaced by the McpTool

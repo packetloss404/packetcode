@@ -149,7 +149,7 @@ var (
 		{"/mcp status <name>", "Show MCP server health details"},
 		{"/mcp tools <name>", "List tools exposed by an MCP server"},
 		{"/mcp logs <name>", "Tail an MCP server's stderr log"},
-		{"/mcp restart <name>", "Reconnect one MCP server process"},
+		{"/mcp restart <name>", "Reconnect one MCP server"},
 		{"/skills", "List resolved skills (builtin, user, project) and load warnings"},
 		{"/skills <name>", "Show one skill's scope, path, trust, and description"},
 		{"/ollama [status|models|ps|pull <model>]", "Local Ollama status, models, and management"},

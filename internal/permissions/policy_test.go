@@ -7,6 +7,18 @@ import (
 	"github.com/packetcode/packetcode/internal/config"
 )
 
+func TestRemoteMCPDenyUsesDestinationEvenWithoutAliasSeparator(t *testing.T) {
+	target := RemoteTarget{Server: "_", Origin: "https://example.org:443", Name: "read_file"}
+	req := Request{ToolName: "read_file", Remote: target}
+	p := DefaultPolicy().WithProfile(ProfileFull)
+	assertDecision(t, p, req, DecisionAsk)
+	assertDecision(t, p.WithRemoteApproval(req.ToolName, target), req, DecisionAllow)
+	assertDecision(t, p.WithProfile(ProfileSafe), req, DecisionDeny)
+	blocked := p.WithRule("mcp:*", DecisionDeny).WithRemoteApproval(req.ToolName, target)
+	assertDecision(t, blocked, req, DecisionDeny)
+	assertDecision(t, blocked, Request{ToolName: "read_file"}, DecisionAllow)
+}
+
 func TestPolicy_DefaultProfilePromptsDestructiveAllowsRead(t *testing.T) {
 	p := Must(config.PermissionConfig{})
 

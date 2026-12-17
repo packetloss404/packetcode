@@ -109,6 +109,9 @@ shadow_enabled = false # explicit opt-in; never changes the live model
 timeout_ms = 1500
 capsule_max_bytes = 8192
 
+[sandbox]
+profile = "off" # optional local Linux shell isolation
+
 [permissions]
 profile = "balanced"
 
@@ -250,7 +253,8 @@ Background job snapshots under `~/.packetcode/jobs/` also persist compact artifa
 - `accept_edits` auto-approves `write_file` and `patch_file`, but asks for `execute_command`, `spawn_agent`, and MCP tools.
 - `auto` auto-approves file edits and shell commands, but still asks for MCP and other explicitly approval-gated tools.
 - `read_only` allows read/search/list and denies everything else.
-- `bypass` auto-approves tools unless an explicit deny rule matches.
+- `bypass` auto-approves ordinary tools unless an explicit deny rule matches.
+  Remote MCP tools still require consent.
 
 Shift+Tab cycles Ask → Accept Edits → Auto → Plan in the TUI, including during an active turn. Bypass is entered deliberately with `/trust on` or `--trust` and is not in the forward cycle.
 
@@ -262,9 +266,38 @@ Custom profile values are `ask`, `allow`, and `deny`. Use `default` as the fallb
 
 `[statusline]` configures an optional shell command that replaces the native statusline, which is enabled by default even when `command` is empty. See [Hooks and statusline](hooks-and-statusline.md).
 
-`[mcp.<name>]` declares stdio MCP servers. There is no URL or transport field.
-See [MCP servers](mcp.md). The future Streamable HTTP surface is gated by the
-[approved trust contract](mcp-http-trust-contract.md), not yet configurable.
+Use `[mcp.<name>]` with `command` for stdio or the full
+[`[mcp.<name>.http]` example](mcp.md#streamable-http) for Streamable HTTP.
+Do not mix the two. A URL alone is insufficient. Each HTTP entry sets its
+origin and address allowlists, proxy, TLS, credential mode, limits, approval
+and recovery policy. Set `enabled = false` in the parent `[mcp.<name>]`
+table to disable startup. Check settings offline with
+`packetcode doctor --check mcp` and restart PacketCode after changes.
+
+## Local shell sandbox
+
+To limit local shell commands, set `[sandbox].profile` and restart
+PacketCode. The default is `off`. For example, to let commands read the
+checkout while keeping their temporary files private, use this setting.
+
+```toml
+[sandbox]
+profile = "read-only"
+```
+
+Choose `workspace-write` to let commands change project files. Both
+profiles isolate the network and mount the project at `/workspace`. They
+require Linux with unprivileged namespaces, `openat2` and a non-setuid
+`/usr/bin/bwrap`. Use bubblewrap 0.11.1 or newer for `read-only` and
+0.12.0 or newer for `workspace-write`. An unavailable profile blocks
+shell execution. Run `packetcode doctor --check permissions` in the project
+root to verify support.
+
+`[permissions].profile = "read_only"` denies mutating tools.
+`[sandbox].profile = "read-only"` restricts the filesystem seen by allowed
+local shells. Native file tools, hooks, statusline commands and MCP servers
+remain outside that boundary. Both shell profiles can read project secrets.
+See [local shell sandbox limits](security.md#local-shell-sandbox).
 
 ## Local discovery
 

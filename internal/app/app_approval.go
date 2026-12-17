@@ -80,7 +80,11 @@ func (a *App) resolveApprovalResult(msg approval.ResultMsg) {
 	// a decision that actually reached a waiting caller: remembering on behalf
 	// of an abandoned prompt grants authority nobody asked for.
 	if resolved && msg.Result == approval.Approved && msg.Remember {
-		a.rememberApproval(msg.ToolCall)
+		if msg.Remote.Origin != "" {
+			a.rememberRemoteApproval(msg.ToolCall.Name, msg.Remote)
+		} else {
+			a.rememberApproval(msg.ToolCall)
+		}
 	}
 	a.showPendingApproval()
 }

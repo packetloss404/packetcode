@@ -11,13 +11,23 @@ import (
 	"strings"
 
 	"github.com/packetcode/packetcode/internal/procrun"
+	"github.com/packetcode/packetcode/internal/sandbox"
 )
 
 // LocalBackend preserves PacketCode's existing project-root confinement while
 // satisfying the same contract as an SSH computer.
 type LocalBackend struct {
-	root     string
-	realRoot string
+	root         string
+	realRoot     string
+	shellProfile sandbox.Profile
+}
+
+// WithShellProfile returns a private backend for an execution tool. Other
+// users of the local filesystem backend cannot change the shell profile.
+func (b *LocalBackend) WithShellProfile(p sandbox.Profile) *LocalBackend {
+	clone := *b
+	clone.shellProfile = p
+	return &clone
 }
 
 func NewLocalBackend(root string) (*LocalBackend, error) {
@@ -280,6 +290,9 @@ func (b *LocalBackend) ReadDir(ctx context.Context, name string) ([]FileEntry, e
 
 func (b *LocalBackend) Execute(ctx context.Context, command, cwd string, output io.Writer) (ExecResult, error) {
 	resolved := b.root
+	if b.shellProfile.Enabled() {
+		resolved = b.realRoot
+	}
 	var err error
 	if strings.TrimSpace(cwd) != "" && cwd != "." {
 		resolved, err = b.resolveExisting(cwd)
@@ -294,6 +307,10 @@ func (b *LocalBackend) Execute(ctx context.Context, command, cwd string, output 
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
 	cmd.Dir = resolved
+	if err := b.shellProfile.Wrap(cmd, b.realRoot); err != nil {
+		return ExecResult{}, fmt.Errorf("shell sandbox: %w", err)
+	}
+	defer sandbox.Release(cmd)
 	teardown := procrun.ConfigureTreeCancelRecorder(cmd)
 	// After ConfigureTreeCancelRecorder, which replaces SysProcAttr: os/exec
 	// re-quotes the /C argument for cmd.exe, which then passes the escaped

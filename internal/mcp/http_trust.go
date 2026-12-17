@@ -77,8 +77,8 @@ type RemoteCompressionMode string
 
 const CompressionIdentity RemoteCompressionMode = "identity"
 
-// RemoteResourceLimits bound every attacker-controlled representation. A
-// future streaming client must enforce response/event limits while reading and
+// RemoteResourceLimits bound every attacker-controlled representation. The
+// streaming client enforces response/event limits while reading and
 // MaxOutputBytes after redaction but before persistence/model delivery.
 type RemoteResourceLimits struct {
 	MaxResponseBytes int64
@@ -107,9 +107,8 @@ var (
 )
 
 // RemoteHTTPTrustContract is the reviewed, transport-independent security
-// input for one future Streamable HTTP MCP server. It is intentionally not
-// part of config.MCPServerConfig yet, so defining and testing this contract
-// does not enable a network transport or accept a transport flag.
+// input for one Streamable HTTP MCP server. The configuration adapter
+// checks explicit field presence before populating this contract.
 type RemoteHTTPTrustContract struct {
 	ServerName            string
 	Endpoint              string
@@ -131,7 +130,7 @@ type RemoteHTTPTrustContract struct {
 }
 
 // ValidatedRemoteHTTPTrust is the canonical, fail-closed form consumed by a
-// future HTTP client. Its methods are the checks a dial/redirect path must use.
+// Streamable HTTP client. Its methods guard each dial and redirect.
 type ValidatedRemoteHTTPTrust struct {
 	serverName     string
 	endpoint       *url.URL
@@ -612,28 +611,23 @@ func parseEndpoint(raw string) (*url.URL, string, netip.Addr, error) {
 	if err != nil {
 		return nil, "", netip.Addr{}, err
 	}
-	if u.User != nil {
-		return nil, "", netip.Addr{}, fmt.Errorf("userinfo is forbidden")
-	}
-	if u.RawQuery != "" {
+	if u.RawQuery != "" || u.ForceQuery {
 		return nil, "", netip.Addr{}, fmt.Errorf("query strings are forbidden; credentials belong in credential_env")
 	}
-	if u.Fragment != "" {
+	// url.Parse drops an empty fragment. An escaped %23 in a path is fine.
+	if strings.Contains(raw, "#") {
 		return nil, "", netip.Addr{}, fmt.Errorf("fragments are forbidden")
 	}
 	return u, origin, ip, nil
 }
 
 func parseOrigin(raw string) (string, netip.Addr, error) {
-	u, origin, ip, err := parseRequestOrigin(raw)
+	u, origin, ip, err := parseEndpoint(raw)
 	if err != nil {
 		return "", netip.Addr{}, err
 	}
 	if u.Path != "" && u.Path != "/" {
 		return "", netip.Addr{}, fmt.Errorf("origin must not contain a path")
-	}
-	if u.RawQuery != "" || u.Fragment != "" {
-		return "", netip.Addr{}, fmt.Errorf("origin must not contain a query or fragment")
 	}
 	return origin, ip, nil
 }
@@ -724,7 +718,7 @@ func cloneURL(u *url.URL) *url.URL {
 
 // RedactSensitiveText removes common credential forms from remote MCP output
 // and from user-visible MCP logs. It intentionally runs before content is
-// persisted or sent to a model by a future network adapter.
+// persisted or sent to a model by a network adapter.
 func RedactSensitiveText(text string) string {
 	return redact.Common(text)
 }
@@ -742,7 +736,7 @@ func remoteOutputOrigin(origin string) string {
 }
 
 // remoteOutputSanitizer is bound to one validated server and its resolved
-// credential value. It is the only output path a future HTTP adapter should
+// credential value. It is the only output path an HTTP adapter should
 // use, so exact secret redaction and output caps cannot be accidentally omitted.
 type remoteOutputSanitizer struct {
 	serverName         string
@@ -753,7 +747,7 @@ type remoteOutputSanitizer struct {
 }
 
 // BoundRemoteHTTPTrust atomically couples credential attachment with the
-// output sanitizer for one validated server. A future adapter must obtain this
+// output sanitizer for one validated server. An adapter must obtain this
 // binding before it can construct an authenticated request.
 type BoundRemoteHTTPTrust struct {
 	validated *ValidatedRemoteHTTPTrust

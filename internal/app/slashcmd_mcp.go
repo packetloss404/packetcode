@@ -69,6 +69,10 @@ func (a *App) handleMCPCommand(args []string) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem(out)
 		return a, nil
 	case "logs":
+		if report, ok := findMCPReport(a.mcp.Reports(), name); ok && report.Remote {
+			a.conversation.AppendSystem("Remote MCP has no process log. Use /mcp status " + name)
+			return a, nil
+		}
 		if _, ok := a.mcp.Client(name); !ok && !mcpReportExists(a.mcp.Reports(), name) {
 			a.conversation.AppendSystem(fmt.Sprintf("mcp logs: no server named %s", name))
 			return a, nil
@@ -233,9 +237,17 @@ func renderMCPStatus(name string, reports []mcp.StartupReport, clients []*mcp.Cl
 	fmt.Fprintf(&b, "timeout: %ds\n", report.TimeoutSec)
 	fmt.Fprintf(&b, "auth: %s\n", auth)
 	fmt.Fprintf(&b, "server: %s\n", serverInfo)
-	fmt.Fprintf(&b, "command: %s\n", report.Command)
+	if report.Remote {
+		fmt.Fprintf(&b, "transport: Streamable HTTP\norigin: %s\n", report.RemoteOrigin)
+	} else {
+		fmt.Fprintf(&b, "command: %s\n", report.Command)
+	}
 	if lastErr != "" {
 		fmt.Fprintf(&b, "last error: %s\n", lastErr)
+	}
+	if report.Remote {
+		b.WriteString(remoteRecoveryHint(name, status))
+		return b.String(), true
 	}
 	fmt.Fprintf(&b, "logs: /mcp logs %s", name)
 	if hint := mcpRecoveryHint(name, status); hint != "" {
@@ -255,7 +267,11 @@ func renderMCPTools(name string, reports []mcp.StartupReport, clients []*mcp.Cli
 		if status == "running" {
 			status = "exited"
 		}
-		return fmt.Sprintf("MCP tools for %s\nserver is not running\n%s", name, mcpRecoveryHint(name, status)), true
+		hint := mcpRecoveryHint(name, status)
+		if report.Remote {
+			hint = remoteRecoveryHint(name, status)
+		}
+		return fmt.Sprintf("MCP tools for %s\nserver is not running\n%s", name, hint), true
 	}
 	serverTools := client.Tools()
 	if len(serverTools) == 0 {
@@ -288,8 +304,18 @@ func mcpRecoveryHint(name, status string) string {
 	}
 }
 
+func remoteRecoveryHint(name, status string) string {
+	if status == "disabled" {
+		return mcpRecoveryHint(name, status)
+	}
+	return "Manual reconnect: /mcp restart " + name + ". No calls are replayed. Restart PacketCode after editing configuration."
+}
+
 func formatMCPRestartError(name string, report mcp.StartupReport, err error) string {
 	message := "mcp restart: " + err.Error()
+	if report.Remote {
+		return message + "\n" + remoteRecoveryHint(name, report.Status)
+	}
 	if hint := mcpRecoveryHint(name, report.Status); hint != "" {
 		message += "\n" + hint
 	}
@@ -326,6 +352,9 @@ func pidString(pid int) string {
 // show the configured command when available.
 func commandForReport(r mcp.StartupReport) string {
 	const maxWidth = 48
+	if r.Remote && r.RemoteOrigin != "" {
+		return "HTTP " + r.RemoteOrigin
+	}
 	switch r.Status {
 	case "failed", "exited":
 		msg := r.Err

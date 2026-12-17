@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/tools"
 	"github.com/packetcode/packetcode/internal/ui/theme"
@@ -34,6 +35,7 @@ const (
 // resolved. It carries a copy of the originating tool call so the App
 // can route the decision to the right pending Approver call.
 type ResultMsg struct {
+	Remote   permissions.RemoteTarget
 	Result   Result
 	ToolCall provider.ToolCall
 	// RequestID identifies the approver envelope this prompt was raised for.
@@ -84,6 +86,13 @@ func (m *Model) Show(tool tools.Tool, call provider.ToolCall) {
 			m.preview = render(RenderContext{Tool: tool, Arguments: call.Arguments, Width: m.contentWidth()})
 		} else {
 			m.preview = summariseParams(call.Arguments)
+		}
+		if target := permissions.RemoteTargetFor(tool); target.Origin != "" {
+			m.preview = fmt.Sprintf("Remote MCP · %s · %s/%s\nArguments sent to this origin:\n%s",
+				target.Origin, target.Server, target.Name, visibleApprovalText(call.Arguments))
+		}
+		if shell, ok := tool.(*tools.ExecuteCommandTool); ok && shell.SandboxNotice() != "" {
+			m.preview = shell.SandboxNotice() + "\n" + m.preview
 		}
 	}
 	m.reflow()
@@ -190,7 +199,7 @@ func (m Model) resolveCursor() (Model, tea.Cmd) {
 func (m Model) resolve(result Result, remember bool) (Model, tea.Cmd) {
 	m.result = result
 	m.Hide()
-	return m, emit(ResultMsg{Result: result, ToolCall: m.toolCall, RequestID: m.requestID, Remember: remember})
+	return m, emit(ResultMsg{Remote: permissions.RemoteTargetFor(m.tool), Result: result, ToolCall: m.toolCall, RequestID: m.requestID, Remember: remember})
 }
 
 func emit(msg ResultMsg) tea.Cmd {
@@ -253,6 +262,8 @@ func (m *Model) reflow() {
 	} else if m.tool.Name() == "web_search" {
 		rememberLabel = "Allow all web searches this session"
 		scope = "Option 2 lets the agent send later queries to Brave without asking."
+	} else if target := permissions.RemoteTargetFor(m.tool); target.Origin != "" {
+		scope = "Option 2 allows further calls to this exact tool at " + target.Origin + " with any arguments."
 	}
 	if source != "" {
 		scope += " Running jobs keep their existing permission policy."
