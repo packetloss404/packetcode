@@ -16,6 +16,7 @@ packetcode supports these provider slugs:
 | `mistral` | Yes | Uses Mistral AI's OpenAI-compatible API (`api.mistral.ai`). |
 | `openrouter` | Yes | Lists models and pricing from OpenRouter. |
 | `ollama` | No | Uses a reachable Ollama server. |
+| `lmstudio` | No | [Opt-in LM Studio discovery](#lm-studio) of loaded local models. |
 | custom slug | Optional | Uses a user-configured OpenAI-compatible `/v1` endpoint. |
 
 Models with tool support can request [language server diagnostics and navigation](code-intelligence.md#language-servers)
@@ -29,6 +30,47 @@ and tokens. Timed resets accept a duration or an HTTP date. Unsupported
 headers show as unreported. The command makes no provider request and
 cannot determine an account balance. [Local budgets and usage history](manual.md#cost)
 depend on recorded usage and available prices.
+
+## LM Studio
+
+Start the local server and load a text model in LM Studio. Enable discovery
+in `~/.packetcode/config.toml`, then restart PacketCode.
+
+```toml
+[discovery]
+lmstudio = true
+```
+
+Run `packetcode --provider lmstudio` or select `/provider lmstudio` in the
+TUI. Open `/model` to refresh the list. Use the loaded [instance ID](https://lmstudio.ai/docs/cli/local-models/load)
+with `--model`, including an identifier you assigned at load time. With no
+saved choice PacketCode uses the first loaded text instance in ID order.
+An explicit interactive provider switch can replace an unloaded preference
+with that first instance and tells you when it does. An explicit model ID
+or restored session that names an unavailable instance fails. Load it or
+specify a loaded ID before retrying.
+
+Discovery is off by default. It reads [LM Studio's native model list](https://lmstudio.ai/docs/developer/rest/list)
+at `http://127.0.0.1:1234/api/v1/models`. Each probe allows 750 ms, 32 KiB of
+response headers and a 1 MiB body. It ignores proxies, refuses redirects and
+sends no credentials. Setup, the interactive runtime and ACP model listings
+can probe when enabled. Headless runs probe only when using LM Studio.
+`packetcode doctor --check providers` inspects configuration offline.
+
+PacketCode checks the loaded instance again before sending chat to
+`/v1/chat/completions`. It uses the loaded context length. Only an explicit
+`capabilities.trained_for_tool_use = true` enables tools. This flag reports
+training. Actual [tool call](https://lmstudio.ai/docs/developer/openai-compat/tools)
+reliability depends on the model and its template.
+The probe never sends a test prompt or requests a model load. A separate
+unload can still race with the subsequent chat request.
+
+Enable this only if you trust the process listening on that port. Once you
+select LM Studio, it receives the model request, including chat and tool
+context. Discovery treats local inference as zero API cost. For another
+host, port or authentication requirement, configure a [custom endpoint](#custom-openai-compatible-providers).
+An existing `lmstudio` gateway takes precedence. Use only `default_model`
+under `[providers.lmstudio]` for a discovered instance.
 
 ## Model metadata and pricing
 

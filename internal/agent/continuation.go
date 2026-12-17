@@ -122,6 +122,13 @@ func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *se
 	// The latest receipt includes the assistant response but predates its
 	// tool results. Savant omits reasoning on replay, so re-project it.
 	native, savant := prov.(*subq.Provider)
+	// A pending /mcp restart can finish while a tool or approval is in
+	// flight. A receipt for the previous declarations no longer covers the
+	// next request, so re-estimate it with the current filtered schemas.
+	if previous > 0 && !savant && data != nil && a.toolRegistry != nil &&
+		!a.toolRegistry.SameMCPOffer(cur.MCPPolicy, data.mcpOffer) {
+		previous = 0
+	}
 	if previous > 0 && !savant {
 		start := len(cur.Messages)
 		for start > 0 && (cur.Messages[start-1].Role == provider.RoleTool || cur.Messages[start-1].Role == provider.RoleUser) {
@@ -131,7 +138,7 @@ func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *se
 		data.project(tail)
 		return previous + a.contextMgr.EstimateTokens(tail)
 	}
-	req := a.chatRequest(prov, model, a.messagesFor(cur))
+	req, _ := a.chatRequest(prov, model, cur)
 	data.project(req.Messages)
 	req.SessionID = cur.ID
 	if savant {

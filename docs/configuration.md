@@ -266,6 +266,19 @@ Custom profile values are `ask`, `allow`, and `deny`. Use `default` as the fallb
 See [MCP servers](mcp.md). The future Streamable HTTP surface is gated by the
 [approved trust contract](mcp-http-trust-contract.md), not yet configurable.
 
+## Local discovery
+
+```toml
+[discovery]
+lmstudio = true
+```
+
+This optional setting enables discovery of loaded text models from the local
+LM Studio server at `127.0.0.1:1234`. It defaults to false. Restart after
+changing the setting. An explicit custom `lmstudio` provider retains its own
+endpoint and key policy. See [LM Studio](providers.md#lm-studio) for model
+selection, probe limits and authentication.
+
 ## Native model overrides
 
 To limit a supported model's context window or disable tool calling, add a

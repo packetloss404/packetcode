@@ -12,6 +12,7 @@ import (
 	"github.com/packetcode/packetcode/internal/provider/openaicompat"
 	"github.com/packetcode/packetcode/internal/provider/subq"
 	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/tools"
 )
 
 // DefaultCompactKeep is the usual tail size for a summary.
@@ -61,14 +62,10 @@ func (cm *ContextManager) EstimateTokens(messages []provider.Message) int {
 // including tool schemas (which are resent even though they are not stored in
 // the transcript). systemPrompt should only be supplied when it is not already
 // present as a system message in messages.
-func (cm *ContextManager) EstimateRequest(systemPrompt string, messages []provider.Message, tools []provider.ToolDefinition) RequestTokens {
+func (cm *ContextManager) EstimateRequest(systemPrompt string, messages []provider.Message, definitions []provider.ToolDefinition) RequestTokens {
 	system := estimateChars(len(systemPrompt))
 	transcript := estimateChars(messageChars(messages))
-	toolChars := 0
-	for _, tool := range tools {
-		toolChars += len(tool.Name) + len(tool.Description) + len(tool.Parameters) + 8
-	}
-	schemas := estimateChars(toolChars)
+	schemas := tools.EstimateSchemaTokens(definitions)
 	return RequestTokens{SystemPrompt: system, Transcript: transcript, ToolSchemas: schemas, Total: system + transcript + schemas}
 }
 

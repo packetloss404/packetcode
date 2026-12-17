@@ -1038,14 +1038,14 @@ func TestAgentBuildMessagesKeepsToolProjectionImmutableAcrossTurns(t *testing.T)
 	require.NoError(t, sm.AddMessage(provider.Message{Role: provider.RoleTool, ToolCallID: "old", Name: "run", Content: large}))
 
 	a := New(Config{Session: sm})
-	first := a.buildMessages()
+	first := a.messagesFor(sm.Current())
 	require.Len(t, first, 2)
 	projected := first[1].Content
 	assert.Contains(t, projected, "tool result truncated")
 
 	require.NoError(t, sm.AddMessage(provider.Message{Role: provider.RoleAssistant, ToolCalls: []provider.ToolCall{{ID: "new", Name: "run", Arguments: `{}`}}}))
 	require.NoError(t, sm.AddMessage(provider.Message{Role: provider.RoleTool, ToolCallID: "new", Name: "run", Content: "recent"}))
-	second := a.buildMessages()
+	second := a.messagesFor(sm.Current())
 	require.Len(t, second, 4)
 	assert.Equal(t, projected, second[1].Content, "an older result's model-facing bytes must not change")
 
@@ -1099,7 +1099,7 @@ func TestAgent_BuildMessagesNormalizesSplitToolCallGroups(t *testing.T) {
 	}))
 
 	a := New(Config{Session: sm})
-	msgs := a.buildMessages()
+	msgs := a.messagesFor(sm.Current())
 
 	require.Len(t, msgs, 3)
 	assert.Equal(t, "before", msgs[0].Content)

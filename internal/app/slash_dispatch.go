@@ -23,6 +23,7 @@ func literalCommandInput(cmd string, args []string) bool {
 	}
 	return cmd == "answer" || cmd == "image" ||
 		(cmd == "plan" && len(args) > 0 && args[0] == "verify") ||
+		(cmd == "mcp" && len(args) > 1 && (args[0] == "select" || args[0] == "budget")) ||
 		(cmd == "permissions" && len(args) > 1 && args[0] == "explain")
 }
 

@@ -11,17 +11,30 @@ import (
 type Registry struct {
 	mu    sync.RWMutex
 	tools map[string]Tool
+	mcp   map[string]*mcpRegistration
 }
 
 func NewRegistry() *Registry {
-	return &Registry{tools: map[string]Tool{}}
+	return &Registry{tools: map[string]Tool{}, mcp: map[string]*mcpRegistration{}}
 }
 
 // Register adds (or replaces) a tool by name.
 func (r *Registry) Register(t Tool) {
+	name := t.Name()
+	var mcp *mcpRegistration
+	if _, ok := t.(MCPTool); ok {
+		// A server's schema is immutable for the life of its adapter.
+		defs := provider.CanonicalToolDefinitions([]provider.ToolDefinition{definition(t)})
+		mcp = &mcpRegistration{tokens: EstimateSchemaTokens(defs)}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.tools[t.Name()] = t
+	r.tools[name] = t
+	if mcp != nil {
+		r.mcp[name] = mcp
+	} else {
+		delete(r.mcp, name)
+	}
 }
 
 // Unregister removes a tool by name. It returns true when a tool was present.
@@ -34,6 +47,7 @@ func (r *Registry) Unregister(name string) bool {
 		return false
 	}
 	delete(r.tools, name)
+	delete(r.mcp, name)
 	return true
 }
 
@@ -63,17 +77,17 @@ func (r *Registry) All() []Tool {
 	return out
 }
 
-// Definitions translates the registry into the format LLM providers expect
-// when announcing available tools at the start of a chat completion.
+func definition(t Tool) provider.ToolDefinition {
+	return provider.ToolDefinition{Name: t.Name(), Description: t.Description(), Parameters: t.Schema()}
+}
+
+// Definitions returns the unfiltered registry. Requests and estimates use
+// Offer or DefinitionsFor with the active session policy.
 func (r *Registry) Definitions() []provider.ToolDefinition {
 	tools := r.All()
 	out := make([]provider.ToolDefinition, len(tools))
 	for i, t := range tools {
-		out[i] = provider.ToolDefinition{
-			Name:        t.Name(),
-			Description: t.Description(),
-			Parameters:  t.Schema(),
-		}
+		out[i] = definition(t)
 	}
 	return out
 }

@@ -472,6 +472,14 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 	r.add("providers.catalog.metadata", "providers", doctorOK, "local model metadata", provider.CatalogStatus(), "", "docs/providers.md")
 
 	reported := map[string]bool{}
+	if cfg.DiscoversLMStudio() {
+		reported["lmstudio"] = true
+		r.add("providers.lmstudio", "providers", doctorOK, "LM Studio discovery enabled",
+			"keyless on 127.0.0.1:1234, loaded models only, availability unchecked", "", "docs/providers.md#lm-studio")
+	} else if cfg.Discovery.LMStudio {
+		r.add("providers.lmstudio.discovery", "providers", doctorSkip, "LM Studio discovery skipped",
+			"the explicit provider configuration takes precedence", "", "docs/providers.md#lm-studio")
+	}
 	for _, slug := range builtInProviderSlugs() {
 		if usesCustomProvider(cfg, slug) {
 			continue
@@ -498,6 +506,11 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 		r.add("providers."+slug, "providers", status, message, source, fix, "docs/providers.md")
 	}
 	for slug, pc := range cfg.Providers {
+		if slug == "lmstudio" && !cfg.Discovery.LMStudio && pc.OnlyModelPreference() {
+			r.add("providers.lmstudio.discovery", "providers", doctorSkip, "LM Studio discovery disabled",
+				"saved model preference is inactive", "", "docs/providers.md#lm-studio")
+			continue
+		}
 		customSugar := slug == "sugar" && cfg.SugarUsesCustomProvider()
 		if slug == "sugar" && !cfg.SugarIsEnabled() && !customSugar {
 			// Preserve a disabled built-in record without presenting it as an
@@ -593,6 +606,21 @@ func addDefaultProviderChecks(r *doctorReport, cfg *config.Config) {
 		return
 	}
 	pc, configured := cfg.Providers[active]
+	if active == "lmstudio" && !pc.IsOpenAICompatible() {
+		if !cfg.DiscoversLMStudio() {
+			r.add("config.default_provider", "config", doctorFail, "LM Studio discovery is unavailable", "no local probe will run", "Check [discovery] lmstudio = true and remove conflicting gateway settings or choose another provider", "docs/providers.md#lm-studio")
+			return
+		}
+		model := strings.TrimSpace(cfg.Default.Model)
+		if model == "" {
+			model = providerDefaultModel(cfg, active)
+		}
+		if model == "" {
+			model = "first loaded LLM by instance ID"
+		}
+		r.add("config.default_provider", "config", doctorOK, "local discovery configured", "lmstudio / "+model+" (unverified)", "", "docs/providers.md#lm-studio")
+		return
+	}
 	customSugar := active == "sugar" && cfg.SugarUsesCustomProvider()
 	if active == "sugar" && !cfg.SugarIsEnabled() && !customSugar {
 		r.add("config.default_provider", "config", doctorFail, "built-in Sugar default is disabled", active, "Enable [sugar].enabled or choose another default provider", "docs/sugar-provider.md")

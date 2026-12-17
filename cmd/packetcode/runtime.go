@@ -14,6 +14,7 @@ import (
 	"github.com/packetcode/packetcode/internal/computers"
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/cost"
+	"github.com/packetcode/packetcode/internal/discover"
 	"github.com/packetcode/packetcode/internal/hooks"
 	"github.com/packetcode/packetcode/internal/mcp"
 	"github.com/packetcode/packetcode/internal/permissions"
@@ -46,6 +47,7 @@ type packetRuntimeConfig struct {
 	// RegisterAllProviders is used by the TUI because it supports hot provider
 	// switching. Single-session frontends register only their selected provider.
 	RegisterAllProviders bool
+	LMStudioProbe        lmStudioProbe
 	EnableCostTracker    bool
 	CostTallyPath        string
 
@@ -187,10 +189,27 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	if activeProvider == "" {
 		return nil, fmt.Errorf("no default provider is configured; configure PacketCode before creating a session")
 	}
+	var local *discover.LMStudioProvider
+	if opts.RegisterAllProviders || activeProvider == discover.LMStudioSlug {
+		var probeErr error
+		local, probeErr = registerLMStudio(ctx, opts.Config, rt.Factories, opts.LMStudioProbe)
+		if probeErr != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if activeProvider == discover.LMStudioSlug {
+				return nil, fmt.Errorf("LM Studio discovery: %w", probeErr)
+			}
+			fmt.Fprintf(opts.Diagnostics, "%sLM Studio discovery: %v\n", opts.DiagnosticPrefix, probeErr)
+		}
+	}
 	// Checked before the model fallback: reading a default model for a
 	// provider that does not exist yields "", and the resulting "no model is
 	// configured" error blames the wrong thing.
 	if _, ok := rt.Factories[activeProvider]; !ok {
+		if activeProvider == discover.LMStudioSlug {
+			return nil, errors.New("LM Studio requires [discovery] lmstudio = true and a loaded model, or an explicit OpenAI-compatible provider")
+		}
 		if opts.RegisterAllProviders {
 			return nil, fmt.Errorf("active provider %q is not configured; run packetcode without --provider to set one up", activeProvider)
 		}
@@ -198,6 +217,9 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 	if activeModel == "" {
 		activeModel = providerDefaultModel(opts.Config, activeProvider)
+		if activeModel == "" && local != nil && activeProvider == local.Slug() {
+			activeModel = local.DefaultModelID()
+		}
 	}
 	discoverOllama := activeModel == "" && activeProvider == "ollama" && opts.RegisterAllProviders
 	if activeModel == "" && !discoverOllama {
@@ -222,6 +244,9 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 			return nil, fmt.Errorf("provider %q is not configured with an API key", activeProvider)
 		}
 		rt.Registry.Register(factory(key))
+	}
+	if local != nil {
+		rt.Registry.SetCachedModels(local.Slug(), local.Models())
 	}
 	if _, ok := rt.Registry.Get(activeProvider); !ok {
 		return nil, fmt.Errorf("active provider %q is not configured; run packetcode without --provider to set one up", activeProvider)

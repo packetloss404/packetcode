@@ -536,9 +536,11 @@ amount. Missing usage reports are tracked separately from missing rates.
 ## Recommended Next Work
 
 Follow [the agreed backlog order](backlog.md#agreed-implementation-order).
-The first fifteen items and the parallel SSH cancellation work are implemented
-in source. The two remaining P2s in the sequence are per-session MCP tool
-selection with schema budgets and opt-in LM Studio discovery.
+The seventeen P1 and P2 items in that sequence and the parallel SSH
+cancellation work are implemented in source. The remaining two items
+are P3, beginning with OS sandbox profiles. The topic sections still
+track separate testing, maintenance and release work. See the
+[MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio).
 
 1. Run the [OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees)
    for remote workspace changes. The disposable server covers real SSH,

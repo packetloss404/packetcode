@@ -105,7 +105,7 @@ func (m *Manager) Rewind(id string, version time.Time, index int, root string, f
 	next := &Session{FormatVersion: currentFormatVersion, ID: uuid.NewString(), Name: "Rewind · " + cur.Name, ForkedFrom: cur.ForkedFrom,
 		CreatedAt: now, UpdatedAt: now, Provider: cur.Provider, Model: cur.Model,
 		ComputerID: cur.ComputerID, WorkingDir: cur.WorkingDir, WorkspaceIdentity: cur.WorkspaceIdentity,
-		Messages: cloneMessages(cur.Messages[:index])}
+		Messages: cloneMessages(cur.Messages[:index]), MCPPolicy: cur.MCPPolicy.clone()}
 	if next.ComputerID == "" && root != "" {
 		if err := ValidateWorkspace(next, "", root); err != nil {
 			return nil, err

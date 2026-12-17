@@ -273,11 +273,17 @@ func parseCostArgs(args []string) (reset, yes bool, err error) {
 //	status <name>         — show server health/config detail
 //	tools <name>          — list tools exposed by one server
 //	restart <name>        — reconnect one server process
+//	select [all|none|…]   — inspect or replace the chat's MCP aliases
+//	budget [N|off]        — inspect or change the chat's schema token cap
 func parseMCPArgs(args []string) (sub, name string, err error) {
 	if len(args) == 0 {
 		return "", "", nil
 	}
 	switch args[0] {
+	case "select", "budget":
+		// These act on the session, not one server. Preserve every alias
+		// for validation against the registered tools before saving.
+		return args[0], "", nil
 	case "logs", "status", "tools", "restart":
 		if len(args) < 2 {
 			return "", "", fmt.Errorf("%s requires a server name", args[0])

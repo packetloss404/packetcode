@@ -42,6 +42,14 @@ func (a *App) applyProviderSwitch(slug string) error {
 		}
 		id = cached[0].ID
 	}
+	// Only a direct interactive provider switch may replace a stale
+	// preference. Explicit model IDs and resumed sessions remain strict.
+	if slug == "lmstudio" && a.deps.Config.DiscoversLMStudio() {
+		if local, ok := prov.(provider.LocalModelCatalog); ok && local.ValidateModel(id) != nil {
+			id = local.DefaultModelID()
+			a.conversation.AppendSystem("The saved LM Studio instance is unavailable. Selecting the first loaded model. Use /model to change it.")
+		}
+	}
 	return a.activateSelection(prov, id, true, false)
 }
 

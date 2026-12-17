@@ -60,6 +60,8 @@ Choose `--jsonl` for [progress and a terminal result](manual.md#json-lines-progr
 | Reset and recovery | `/cost reset --yes`, `/undo`, `/transcript` |
 | Ollama | `/ollama status`, `/ollama models`, `/ollama ps`, `/ollama pull <model>` |
 | MCP | `/mcp`, `/mcp status <name>`, `/mcp tools <name>`, `/mcp logs <name>`, `/mcp restart <name>` (stdio only) |
+| MCP context | `/mcp select`, `/mcp select <alias> ...`, `/mcp budget 1200`. Restore with `/mcp select all` and `/mcp budget off`. |
+| LM Studio | Enable `lmstudio = true` under `[discovery]`, restart, then use `/provider lmstudio` and `/model`. |
 | Literal slash | `//not-a-command` sends `/not-a-command` as the prompt |
 
 ## Keys worth remembering

@@ -225,18 +225,15 @@ func (a *App) localInputTokens(text string, used int, history []provider.Message
 	prompt := provider.Message{Role: provider.RoleUser, Content: text, Images: images}
 	if used > 0 {
 		used += a.contextMgr.EstimateTokens([]provider.Message{prompt})
-		// A newly enabled instruction chain may postdate the last receipt.
-		if !a.instructions.active {
+		// A new instruction chain or reconnected MCP server can change the
+		// prompt prefix after the last receipt. Check current schemas too.
+		if !a.instructions.active && (a.deps.Tools == nil || !a.deps.Tools.HasMCPTools()) {
 			return used
 		}
 	}
 	messages := append([]provider.Message(nil), history...)
 	messages = append(messages, prompt)
-	var definitions []provider.ToolDefinition
-	if a.deps.Tools != nil && prov.SupportsTools(modelID) {
-		definitions = a.deps.Tools.Definitions()
-	}
-	return max(used, a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, messages, definitions).Total)
+	return max(used, a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, messages, a.activeToolDefinitions()).Total)
 }
 
 func (a *App) queueInput(text string) {

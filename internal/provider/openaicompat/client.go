@@ -50,6 +50,9 @@ type Client struct {
 	// tool deltas, read separate reasoning and require an explicit [DONE].
 	// Other endpoints can also finish on a finish reason or final text usage.
 	StrictStream bool
+	// RequireOfferedTools rejects unsolicited calls even on text-only turns.
+	// With any tools offered the compatible parser always checks exact names.
+	RequireOfferedTools bool
 	// InterleavedThinking enables <think>-block handling for backends whose
 	// models stream their reasoning chain inline in `content` (MiniMax M2.x/M3).
 	// When set, reasoning is split out of the visible transcript and reported as
@@ -451,7 +454,7 @@ func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (
 	if c.InterleavedThinking {
 		filter = &thinkFilter{}
 	}
-	go parseSSE(ctx, sctx, guard, resp.Body, ch, filter, req.Tools, provider.RequestCredentials(resp.Request)...)
+	go c.parseSSE(ctx, sctx, guard, resp.Body, ch, filter, req.Tools, provider.RequestCredentials(resp.Request)...)
 	return ch, nil
 }
 
@@ -568,7 +571,7 @@ func (u *chatUsage) receipt() *provider.Usage {
 // path surfaces the friendlier "turn cancelled" rendering.
 // filter is non-nil only for interleaved-thinking backends; it splits inline
 // <think> blocks out of the content stream.
-func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, tools []provider.ToolDefinition, credentials ...string) {
+func (c *Client) parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.ReadCloser, ch chan<- provider.StreamEvent, filter *thinkFilter, tools []provider.ToolDefinition, credentials ...string) {
 	defer close(ch)
 	defer body.Close()
 	defer guard.Stop()
@@ -669,6 +672,10 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body io.Rea
 			continue
 		}
 		choice := chunk.Choices[0]
+		if c.RequireOfferedTools && len(tools) == 0 && len(choice.Delta.ToolCalls) > 0 {
+			failure = errors.New("provider returned a tool call when no tools were offered")
+			continue
+		}
 		if !sink.Reasoning(choice.Delta.ReasoningContent) || !emitContent(choice.Delta.Content, len(choice.Delta.ToolCalls) > 0) {
 			return
 		}

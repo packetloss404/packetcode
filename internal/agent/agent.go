@@ -347,30 +347,39 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 // PreflightRequest previews a pending user message without saving it, running
 // hooks or starting tools. Never send text ahead of a prompt submission hook.
 func (a *Agent) PreflightRequest(prov provider.Provider, modelID, text string) (provider.ChatRequest, bool) {
-	if a.hooks.HasPromptSubmit() {
+	if a.hooks.HasPromptSubmit() || a.session == nil || prov == nil {
 		return provider.ChatRequest{}, false
 	}
-	messages := append(a.buildMessages(), provider.Message{Role: provider.RoleUser, Content: text})
-	for i := range messages {
-		messages[i].TransientID = 0
+	cur := a.session.Current()
+	if cur == nil {
+		return provider.ChatRequest{}, false
 	}
-	return a.chatRequest(prov, modelID, messages), true
+	req, _ := a.chatRequest(prov, modelID, cur)
+	req.Messages = append(req.Messages, provider.Message{Role: provider.RoleUser, Content: text})
+	for i := range req.Messages {
+		req.Messages[i].TransientID = 0
+	}
+	return req, true
 }
 
-func (a *Agent) chatRequest(prov provider.Provider, modelID string, messages []provider.Message) provider.ChatRequest {
-	req := provider.ChatRequest{Model: modelID, Messages: messages, Stream: true}
+// Build the transcript and tool offer from the same session snapshot.
+func (a *Agent) chatRequest(prov provider.Provider, modelID string, cur *session.Session) (provider.ChatRequest, tools.MCPExposure) {
+	req := provider.ChatRequest{Model: modelID, Messages: a.messagesFor(cur), Stream: true}
 	if a.toolRegistry == nil {
-		return req
+		return req, tools.MCPExposure{}
 	}
+	defs, exposure := a.toolRegistry.Offer(cur.MCPPolicy)
 	if prov.SupportsTools(modelID) {
-		req.Tools = provider.CanonicalToolDefinitions(a.toolRegistry.Definitions())
-	} else if len(a.toolRegistry.Definitions()) > 0 {
+		req.Tools = defs
+		return req, exposure
+	}
+	if len(defs) > 0 {
 		req.Messages = append([]provider.Message{{
 			Role:    provider.RoleSystem,
 			Content: unsupportedToolsMessage(prov.Name(), modelID),
 		}}, req.Messages...)
 	}
-	return req
+	return req, tools.MCPExposure{}
 }
 
 // oneTurn streams one assistant response and processes any tool calls.
@@ -392,12 +401,16 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		}
 	}
 
-	req := a.chatRequest(prov, modelID, a.buildMessages())
 	cur := a.session.Current()
-	if cur != nil {
-		req.SessionID = cur.ID
+	if cur == nil {
+		return false, errors.New("no active session")
 	}
-	if cur != nil && a.sugarCache.Enabled && prov.Slug() == sugar.Slug {
+	req, exposure := a.chatRequest(prov, modelID, cur)
+	if data := contentFor(ctx); data != nil {
+		data.mcpOffer = exposure
+	}
+	req.SessionID = cur.ID
+	if a.sugarCache.Enabled && prov.Slug() == sugar.Slug {
 		stablePrefixMessages := 0
 		systemPrompt := a.effectiveSystemPrompt()
 		if systemPrompt != "" {
@@ -414,7 +427,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		}
 	}
 	_, savant := prov.(*subq.Provider)
-	if a.needsReceipt() && cur != nil && cur.TokenUsage.UnconfirmedRequests > 0 {
+	if a.needsReceipt() && cur.TokenUsage.UnconfirmedRequests > 0 {
 		return false, ErrUnconfirmedUsage
 	}
 	if err := checkGoalBudget(ctx, cur); err != nil {
@@ -532,7 +545,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 
 	observed := make([]toolObservation, 0, len(calls))
 	for i, call := range calls {
-		obs, err := a.handleToolCall(ctx, call, events, shadow)
+		obs, err := a.handleToolCall(ctx, call, events, shadow, exposure)
 		if err != nil {
 			return false, err
 		}
@@ -624,7 +637,7 @@ func unsupportedToolsMessage(providerName, modelID string) string {
 // unknown tools are observed too — a model that keeps re-proposing a call the
 // policy keeps refusing is looping just as surely as one re-reading a missing
 // file.
-func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, events chan<- AgentEvent, shadow *conduitShadowState) (toolObservation, error) {
+func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, events chan<- AgentEvent, shadow *conduitShadowState, exposure tools.MCPExposure) (toolObservation, error) {
 	events <- AgentEvent{Type: EventToolCallProposed, ToolCall: call}
 
 	var tool tools.Tool
@@ -658,6 +671,18 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	// that runs and the other has been removed. Approve is consulted only for
 	// the Ask outcome below.
 	params := json.RawMessage(call.Arguments)
+	// MCP selection is independent of approval mode. A hallucinated call
+	// must never run a hook, ask for approval or reach a hidden server tool.
+	_, mcp := tool.(tools.MCPTool)
+	rejectUnavailable := func() (toolObservation, error) {
+		const reason = "MCP tool unavailable for this request. Check /mcp select and /mcp budget."
+		events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: reason}
+		shadow.blocked(ctx, call, reason)
+		return a.rejected(call, params, reason)
+	}
+	if mcp && !a.toolRegistry.MCPAvailable(call.Name, a.session.MCPPolicy(), exposure) {
+		return rejectUnavailable()
+	}
 	policyResult := a.currentPolicy().Decide(permissions.Request{
 		ToolName:         call.Name,
 		RequiresApproval: tool.RequiresApproval(),
@@ -733,6 +758,11 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 
 	if err := ctx.Err(); err != nil {
 		return toolObservation{}, err
+	}
+	// A reconnect or selection change during hooks/approval invalidates
+	// this request's offer. Wait for a new request with the updated schema.
+	if mcp && !a.toolRegistry.MCPAvailable(call.Name, a.session.MCPPolicy(), exposure) {
+		return rejectUnavailable()
 	}
 	executedCall := call
 	executedCall.Arguments = string(params)
@@ -915,13 +945,9 @@ func validateToolCall(call provider.ToolCall) error {
 	return nil
 }
 
-// buildMessages assembles the message array sent to the provider. Persisted
+// messagesFor assembles the message array sent to the provider. Persisted
 // history remains complete; oversized tool results use the immutable bounded
 // projection recorded when the result first entered the session.
-func (a *Agent) buildMessages() []provider.Message {
-	return a.messagesFor(a.session.Current())
-}
-
 func (a *Agent) messagesFor(cur *session.Session) []provider.Message {
 	var msgs []provider.Message
 	if prompt := a.effectiveSystemPrompt(); prompt != "" {

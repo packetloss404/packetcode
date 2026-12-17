@@ -1,6 +1,6 @@
 # Backlog
 
-PacketCode is pre-1.0. Reconciled against source on 2026-12-16. The queue
+PacketCode is pre-1.0. Reconciled against source on 2026-12-17. The queue
 below tracks outstanding work. The [changelog](../CHANGELOG.md#unreleased)
 tracks implemented changes awaiting a release. Dated design
 decisions and test evidence explain the scope of the open items.
@@ -23,7 +23,7 @@ decision or an external dependency. This is the local engineering backlog.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–15 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Next are per-session MCP tool budgets and opt-in LM Studio discovery. |
+| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–17 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. The two remaining items in that sequence are P3. |
 | Remote workspaces | P1 · implemented for supervised groups | [OpenSSH and worktree checks](testing.md#openssh-and-git-worktrees) cover remote child termination and transport reuse. Detached descendants remain outside the guarantee. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Interface and accessibility | P2 · partial | Tall approval and narrow-screen keyboard cases have component coverage. Check native Windows console behavior before migrating terminal libraries. |
@@ -36,7 +36,7 @@ decision or an external dependency. This is the local engineering backlog.
 
 The December 16 review compared Codex CLI, Claude Code, Gemini CLI, GitHub
 Copilot CLI, OpenCode, Crush and Aider against PacketCode. This ordering takes
-precedence across the topic sections below. Items 1–15 and the parallel SSH
+precedence across the topic sections below. Items 1–17 and the parallel SSH
 P1 are implemented in [Unreleased](../CHANGELOG.md#unreleased). See
 [test coverage](testing.md#workspace-and-context-regressions) and the limits
 under [Packet Computers](#packet-computers). The release gate still applies.
@@ -58,11 +58,11 @@ under [Packet Computers](#packet-computers). The release gate still applies.
 | 13 | P2 | **Approval navigation and explanations.** Page through tall requests, keep decisions accessible on resize and explain literal shell commands, including compound commands, without execution. |
 | 14 | P2 | **Provider metadata and usage receipts.** Support offline metadata, explicit refresh, per-request tiers, cached input and unknown rates. Replay sanitized usage across the tier boundary. |
 | 15 | P2 | **Headless progress.** `run --jsonl` emits versioned progress and a final result. Keep tool payloads, reasoning and raw errors out of the stream. |
+| 16 | P2 | **MCP tool selection.** `/mcp select` and `/mcp budget` apply to saved chats, request estimates, advertised schemas and execution. Native tools and permissions remain independent. |
+| 17 | P2 | **LM Studio discovery.** Opt into bounded loopback probes for loaded text instances. Use their reported context and tool capabilities, preserve custom providers and recheck before generation. |
 
-### Following the first fifteen
+### Following the first seventeen
 
-16. P2 — Per-session MCP tool selection and schema token budgets.
-17. P2 — Opt-in LM Studio discovery with verified capabilities and bounded probes.
 18. P3 — Optional OS sandbox profiles with clear containment limits.
 19. P3 — Streamable HTTP MCP under the [approved contract](mcp-http-trust-contract.md).
     OAuth requires a separate amendment.
@@ -357,18 +357,11 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   integration path sanctions a third-party terminal agent. Reputational risk,
   not technical.
 - Expand Ollama pull progress, cancellation, and model-removal management.
-- Add optional MLX/local-runtime backends only if they can match the native tool
-  and streaming contracts without weakening Ollama's zero-config path. LM
-  Studio, llama.cpp, and LiteLLM are already usable through the `custom`
-  provider; the missing half is zero-config discovery — probe the well-known
-  ports and register what answers, reusing Ollama's existing capability
-  enrichment. The constraint above is the trap: a server that advertises tool
-  support but mangles parallel tool calls is worse than no discovery, because it
-  silently degrades a working setup. Gate on a real capability probe, default
-  tool support to false when unverified, put discovery behind an opt-in config
-  key so a stray listener cannot hijack a provider list, and use a short client
-  timeout so a dead endpoint cannot delay startup. One file per runtime; ship LM
-  Studio first and stop if it does not earn its keep.
+- Validate [LM Studio discovery](providers.md#lm-studio) against real loaded
+  models, including a model without tool training and parallel tool requests.
+  Native metadata and isolated replay tests cannot guarantee model behavior.
+  Evaluate adoption before adding discovery for llama.cpp, LiteLLM or MLX.
+  Keep other endpoints available through explicit custom providers.
 - Add provider-specific output/reasoning controls to the model picker when the upstream catalog exposes them.
 - Verify the MiniMax reasoning wire shape against a live key. The inline
   `<think>` path is implemented from the published tool-use guide, not from an

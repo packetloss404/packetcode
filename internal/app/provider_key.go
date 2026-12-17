@@ -80,7 +80,7 @@ func (a *App) openProviderKeyPrompt(slug string) tea.Cmd {
 	}
 	a.picker.Hide()
 	a.cancelKeyValidation()
-	if config.IsKeylessProvider(slug) {
+	if a.deps.Config.ProviderIsKeyless(slug) {
 		a.conversation.AppendSystem(fmt.Sprintf("provider: %s is keyless — no API key required", slug))
 		return a.openProviderPicker()
 	}

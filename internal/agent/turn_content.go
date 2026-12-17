@@ -29,9 +29,10 @@ func (i *ImageTurn) Matches(p provider.Provider, model, session string) bool {
 // non-serialized identifier. Provider call IDs can repeat between turns.
 type turnContentKey struct{}
 type turnContent struct {
-	images  *ImageTurn
-	imageID uint64
-	results []searchResult
+	mcpOffer tools.MCPExposure
+	images   *ImageTurn
+	imageID  uint64
+	results  []searchResult
 }
 
 type searchResult struct {

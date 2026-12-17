@@ -4,7 +4,7 @@ packetcode can extend its tool surface with external **MCP (Model
 Context Protocol) servers**. Each server is an external binary that
 speaks MCP over stdio JSON-RPC 2.0; packetcode spawns it as a child
 process at startup, discovers its tools over the handshake, and
-exposes each discovered tool to the LLM exactly like a built-in tool.
+offers the selected tools to models that support tool calling.
 Tool calls are forwarded as `tools/call` RPCs; the server's reply is
 surfaced to the conversation pane and counts against the existing
 approval flow.
@@ -145,6 +145,47 @@ Use `/permissions reset` to revoke remembered/session rules and restore the
 startup policy.
 
 ---
+
+## Choose tools for a chat
+
+Every new chat starts with all registered MCP tools selected and no schema
+budget. To reduce what goes into each request, first run `/mcp select`.
+It lists the registered aliases, approximate token counts and reasons for
+any exclusions. Copy exact names from your own list.
+
+```text
+/mcp select
+/mcp select filesystem__read_file filesystem__list_directory
+/mcp budget 1200
+/context
+```
+
+This example offers at most two MCP tools. The budget counts their names,
+descriptions, parameter schemas and framing. PacketCode considers selected
+aliases in alphabetical order. It skips a tool whose entire declaration
+would exceed the remaining budget and tries the next one. Estimates use
+the local context heuristic. Provider counts and actual bills can differ.
+Native tools, transcripts, tool results and response tokens are outside this
+budget. `/context` shows the effect on the whole request.
+
+| Command | Effect |
+| --- | --- |
+| `/mcp select` or `/mcp budget` | Show the current settings, schema estimates and included, unavailable or excluded aliases. |
+| `/mcp select <alias> ...` | Replace the selection. Unknown or duplicate names leave the previous settings intact. Use `--` before literal names that collide with keywords. |
+| `/mcp select none` | Omit all MCP tools while keeping native tools available. |
+| `/mcp select all` | Include current and future registrations subject to the budget. |
+| `/mcp budget N` | Set an independent cap of 1 to 100,000,000 estimated schema tokens per request. |
+| `/mcp budget off` | Remove the cap and keep the selection. |
+
+Make changes between turns. Resume restores both settings. Fork and rewind
+copy them into the new chat. A reconnect recalculates costs from current
+schemas and keeps explicitly chosen names even if temporarily missing.
+A replacement registration needs a fresh model request before use.
+
+**Tool selection controls exposure.** The normal permission rules still
+apply to every included call. Removing a tool neither stops the server
+process nor removes previous messages. To prevent startup, set `enabled = false`
+for that server and restart. Background jobs continue to exclude MCP tools.
 
 ## Debugging
 

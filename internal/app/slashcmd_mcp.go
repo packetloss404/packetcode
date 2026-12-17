@@ -28,18 +28,26 @@ const maxMCPLogTailBytes = 256 * 1024
 // the configured-servers table; `logs <name>` tails the named server's
 // stderr log.
 func (a *App) handleMCPCommand(args []string) (tea.Model, tea.Cmd) {
-	if a.mcp == nil {
-		a.conversation.AppendSystem("mcp: manager not available")
-		return a, nil
-	}
 	sub, name, err := parseMCPArgs(args)
 	if err != nil {
 		a.conversation.AppendSystem("mcp: " + err.Error())
 		return a, nil
 	}
+	// Keep saved settings accessible even if no server started this time.
+	if sub == "select" || sub == "budget" {
+		return a.handleMCPSession(sub, args[1:])
+	}
+	if a.mcp == nil {
+		a.conversation.AppendSystem("mcp: manager not available")
+		return a, nil
+	}
 	switch sub {
 	case "":
-		a.conversation.AppendSystem(renderMCPTable(a.mcp.Reports(), a.mcp.Clients()))
+		table := renderMCPTable(a.mcp.Reports(), a.mcp.Clients())
+		if s := a.mcpSelection(); s.configured() {
+			table += "\n" + s.summary() + "\n/mcp select to inspect tools · /mcp budget to inspect the cap"
+		}
+		a.conversation.AppendSystem(table)
 		return a, nil
 	case "status":
 		out, ok := renderMCPStatus(name, a.mcp.Reports(), a.mcp.Clients())
@@ -54,6 +62,9 @@ func (a *App) handleMCPCommand(args []string) (tea.Model, tea.Cmd) {
 		if !ok {
 			a.conversation.AppendSystem(fmt.Sprintf("mcp tools: no server named %s", name))
 			return a, nil
+		}
+		if s := a.mcpSelection(); s.configured() {
+			out += "\n/mcp select shows which tools are included in this chat."
 		}
 		a.conversation.AppendSystem(out)
 		return a, nil

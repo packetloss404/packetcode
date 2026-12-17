@@ -62,10 +62,10 @@ func RunSetup(in io.Reader, out io.Writer, cfg *config.Config, factories Factory
 		}
 
 		var key, enteredKey string
-		if source := credentialOverride(cfg, slug); source != "" && !config.IsKeylessProvider(slug) {
+		if source := credentialOverride(cfg, slug); source != "" && !cfg.ProviderIsKeyless(slug) {
 			key = cfg.GetProviderKey(slug)
 			fmt.Fprintf(out, "  Using %s. The key stays outside config.toml.\n", terminaltext.Clean(source))
-		} else if !config.IsKeylessProvider(slug) && !setupProviderRequiresKey(cfg, slug) && cfg.GetProviderKey(slug) != "" {
+		} else if !cfg.ProviderIsKeyless(slug) && !setupProviderRequiresKey(cfg, slug) && cfg.GetProviderKey(slug) != "" {
 			// A custom gateway may accept anonymous requests but still
 			// use a supplied key. Validate the same client as runtime.
 			key = cfg.GetProviderKey(slug)

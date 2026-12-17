@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -18,6 +20,7 @@ type pendingPreflight struct {
 	opt                    turnOptions
 	text                   string
 	attached               []string
+	tools                  []provider.ToolDefinition
 	sessionID, slug, model string
 	updated                time.Time
 	ctx                    context.Context
@@ -53,7 +56,7 @@ func (a *App) startPreflight(opt turnOptions, text string, attached []string) te
 
 	ctx, cancel := context.WithCancel(context.Background())
 	turn := &pendingPreflight{
-		opt: opt, text: text, attached: attached,
+		opt: opt, text: text, attached: attached, tools: req.Tools,
 		sessionID: cur.ID, updated: cur.UpdatedAt,
 		slug: prov.Slug(), model: model, ctx: ctx,
 	}
@@ -110,11 +113,22 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	// A pending MCP restart can replace tools without changing the saved
+	// session or model. A count for the old schemas cannot decide this turn.
+	sameTools := slices.EqualFunc(turn.tools, a.activeToolDefinitions(), func(x, y provider.ToolDefinition) bool {
+		return x.Name == y.Name && x.Description == y.Description && bytes.Equal(x.Parameters, y.Parameters)
+	})
+	used := cur.TokenUsage.ContextTokens
+	if !sameTools {
+		used = 0
+	}
 	window := prov.ContextWindow(model)
-	local := a.localInputTokens(turn.text, cur.TokenUsage.ContextTokens, cur.Messages, prov, model, turn.opt.imageParts()...)
+	local := a.localInputTokens(turn.text, used, cur.Messages, prov, model, turn.opt.imageParts()...)
 	threshold := int64(a.contextMgr.Threshold()) * int64(window)
 	compact := window > 0 && int64(local)*100 >= threshold
-	if msg.tokens <= 0 {
+	if !sameTools {
+		a.conversation.AppendSystem("Tool schemas changed during token counting. Using the local estimate.")
+	} else if msg.tokens <= 0 {
 		a.conversation.AppendSystem("Provider token count unavailable. Using the local estimate.")
 	} else if window > 0 {
 		native := int64(msg.tokens)*100 >= threshold

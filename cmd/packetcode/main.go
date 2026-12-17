@@ -174,8 +174,6 @@ func run(providerOverride, modelOverride, resumeID string, continueLast, trust b
 		}
 	}
 
-	factories := providerFactoriesFromConfig(cfg)
-
 	// First-run: no saved default provider yet → walk through setup.
 	// An explicit --provider is a session override, so respect it before
 	// deciding whether onboarding is needed. If that override is not
@@ -184,6 +182,10 @@ func run(providerOverride, modelOverride, resumeID string, continueLast, trust b
 	// A saved session owns its provider too. An unrelated unconfigured
 	// default must not put the first-run wizard in front of --resume.
 	if !continueLast && shouldRunSetup(cfg, providerOverride, resumeID) {
+		factories := providerFactoriesFromConfig(cfg)
+		if _, err := registerLMStudio(context.Background(), cfg, factories, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "packetcode: LM Studio discovery: %v\n", err)
+		}
 		_, err := app.RunSetup(os.Stdin, os.Stdout, cfg, factories)
 		if err != nil {
 			return err
@@ -550,6 +552,10 @@ func shouldRunSetup(cfg *config.Config, providerOverride, resumeID string) bool 
 	slug := strings.TrimSpace(cfg.Default.Provider)
 	if slug == "" {
 		return true
+	}
+	if slug == "lmstudio" && !cfg.Providers[slug].IsOpenAICompatible() {
+		// Report a disabled or unavailable local runtime, not a missing key.
+		return false
 	}
 	return providerRequiresAPIKey(cfg, slug) && cfg.GetProviderKey(slug) == ""
 }

@@ -187,7 +187,11 @@ output_per_1m = 0
 
 Static model entries are fallbacks for endpoints whose `/models` response is missing or incomplete. Use HTTPS for hosted gateways. Plain HTTP is suitable only for endpoints you control on a local or private network.
 
-See [Providers and Models](providers.md) for every built-in slug and its [configuration examples](providers.md#config-example) for local Ollama tuning.
+Opt into [LM Studio discovery](providers.md#lm-studio) with `lmstudio = true`
+under `[discovery]`. Start its local server and load a model before launching
+PacketCode. Use `/provider lmstudio` and `/model` to choose a loaded instance.
+See [Providers and Models](providers.md) for every built-in slug and
+[configuration examples](providers.md#config-example) for local Ollama tuning.
 
 ## 5. Codex Subscription and Reasoning Effort
 
@@ -618,11 +622,19 @@ Operational commands:
 /mcp
 /mcp status filesystem
 /mcp tools filesystem
+/mcp select filesystem__read_file
+/mcp budget 1200
 /mcp logs filesystem
 /mcp restart filesystem
 ```
 
 MCP calls participate in normal permissions. Match all MCP tools with `mcp:*` or one server with `filesystem__*`. Displayed logs use a bounded, redacted tail.
+
+Use [`/mcp select`](mcp.md#choose-tools-for-a-chat) to inspect the estimated
+schema cost of each alias, or replace the current selection with an exact
+list. Budgeting skips oversized declarations in alias order. The selection
+and budget follow the saved session. `/mcp select all` and `/mcp budget off`
+restore the defaults independently.
 
 `/mcp restart <name>` reconnects one server using the configuration loaded at
 PacketCode startup and refreshes its tool adapters. Configuration changes still

@@ -8,6 +8,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type Config struct {
 	SchemaVersion   int                        `toml:"schema_version,omitempty"`
 	Default         DefaultConfig              `toml:"default"`
 	Providers       map[string]ProviderConfig  `toml:"providers"`
+	Discovery       DiscoveryConfig            `toml:"discovery,omitempty"`
 	Behavior        BehaviorConfig             `toml:"behavior"`
 	Permissions     PermissionConfig           `toml:"permissions"`
 	MCP             map[string]MCPServerConfig `toml:"mcp"`
@@ -47,6 +49,28 @@ type Config struct {
 	dotEnv         *DotEnv
 	dotEnvProblems []string
 	compatProblems []string
+}
+
+// DiscoveryConfig is opt-in. The local probe has a fixed destination and uses no
+// credentials. Explicit provider definitions retain ownership of their slug.
+type DiscoveryConfig struct {
+	LMStudio bool `toml:"lmstudio,omitempty"`
+}
+
+// DiscoversLMStudio never repurposes a gateway, including one with a missing or mistyped type.
+func (c *Config) DiscoversLMStudio() bool {
+	return c != nil && c.Discovery.LMStudio && c.Providers["lmstudio"].OnlyModelPreference()
+}
+
+// OnlyModelPreference allows the default_model saved by the model picker.
+func (p ProviderConfig) OnlyModelPreference() bool {
+	return reflect.DeepEqual(p, ProviderConfig{DefaultModel: p.DefaultModel})
+}
+
+// ProviderIsKeyless distinguishes providers that never use API keys from
+// custom providers where a key is optional.
+func (c *Config) ProviderIsKeyless(slug string) bool {
+	return IsKeylessProvider(slug) || (slug == "lmstudio" && c.DiscoversLMStudio())
 }
 
 // ACPConfig controls the optional Agent Client Protocol stdio server. Enabled
@@ -292,12 +316,15 @@ func (c ProviderConfig) RequiresAPIKey(slug string) bool {
 // explicitly enabled custom provider reusing that slug honors
 // api_key_required like every other OpenAI-compatible endpoint.
 func (c *Config) ProviderRequiresAPIKey(slug string) bool {
+	if c.ProviderIsKeyless(slug) {
+		return false
+	}
 	if c == nil {
-		return !IsKeylessProvider(slug)
+		return true
 	}
 	provider, configured := c.Providers[slug]
 	if !configured {
-		return !IsKeylessProvider(slug)
+		return true
 	}
 	if slug == "sugar" && c.SugarUsesCustomProvider() {
 		if provider.APIKeyRequired != nil {
@@ -744,6 +771,9 @@ func (c *Config) BraveSearchAPIKey() string {
 
 // ProviderKeyWithOrigin is GetProviderKey plus where the value came from.
 func (c *Config) ProviderKeyWithOrigin(slug string) (string, KeyOrigin) {
+	if slug == "lmstudio" && c.DiscoversLMStudio() {
+		return "", KeyOrigin{}
+	}
 	envKey := c.ProviderAPIKeyEnvName(slug)
 	if v := os.Getenv(envKey); strings.TrimSpace(v) != "" {
 		return v, KeyOrigin{Source: KeySourceEnv, Name: envKey}

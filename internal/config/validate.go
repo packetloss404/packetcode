@@ -81,8 +81,10 @@ func (c *Config) ValidationProblems() []string {
 
 	if active := strings.TrimSpace(c.Default.Provider); active != "" {
 		_, configured := c.Providers[active]
-		known := configured || isReservedHostedProvider(active) || IsKeylessProvider(active)
+		known := configured || isReservedHostedProvider(active) || c.ProviderIsKeyless(active)
 		switch {
+		case active == "lmstudio" && !c.DiscoversLMStudio() && !c.Providers[active].IsOpenAICompatible():
+			problems = append(problems, "[default] lmstudio needs [discovery] lmstudio = true and a loaded local model, or an explicit OpenAI-compatible provider")
 		case !known:
 			problems = append(problems, fmt.Sprintf("[default] provider %q is not a built-in provider and has no [providers.%s] table", active, active))
 		case c.ProviderRequiresAPIKey(active) && c.GetProviderKey(active) == "":

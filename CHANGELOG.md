@@ -7,6 +7,10 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Choose MCP tools per chat with `/mcp select` and cap their estimated
+  schema tokens with `/mcp budget`. The settings follow resumed chats.
+- Enable `[discovery] lmstudio = true` to find loaded local models, their
+  context windows and reported tool support on LM Studio's default port.
 - Page through long approvals and check a complete shell command with
   `/permissions explain execute_command …` before running it.
 - Inspect per-request token counts, cache rates and pricing tiers with

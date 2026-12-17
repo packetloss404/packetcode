@@ -152,6 +152,12 @@ The optional `context_samples` history and `token_usage.context_estimated`
 flag are additive. Older files load without a history. Older binaries may
 discard these fields on save. Billing totals are independent of both fields.
 
+The optional `mcp_policy` field saves per-chat tool selection and the
+estimated schema budget. Missing settings select all registered MCP tools
+with no cap. Older builds can ignore and discard these preferences, which
+can expose more schemas on resume. Use server configuration and permission
+rules to control access across versions.
+
 New local chats record their canonical working directory. Explicit ID
 selection or `/resume --legacy` still opens unbound local history.
 Automatic continuation requires a matching workspace. The optional

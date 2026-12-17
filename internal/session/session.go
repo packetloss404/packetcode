@@ -50,6 +50,7 @@ type Session struct {
 	TokenUsage        TokenUsage                 `json:"token_usage"`
 	ContextSamples    []ContextSample            `json:"context_samples,omitempty"`
 	Cost              CostInfo                   `json:"cost"`
+	MCPPolicy         MCPPolicy                  `json:"mcp_policy,omitzero"`
 	// Immutable, disk-only recovery state. Never export it as chat content.
 	recovery *compactionBackup
 }
@@ -361,6 +362,9 @@ func (m *Manager) read(id string, upgrade bool) (*Session, error) {
 		return nil, fmt.Errorf("load session %s: %w", id,
 			compat.TooNew("session", s.FormatVersion, currentFormatVersion))
 	}
+	if err := s.MCPPolicy.normalize(); err != nil {
+		return nil, fmt.Errorf("decode session: %w", err)
+	}
 	if len(s.ContextSamples) > contextSampleLimit {
 		s.ContextSamples = s.ContextSamples[len(s.ContextSamples)-contextSampleLimit:]
 	}
@@ -498,10 +502,7 @@ func (m *Manager) SetProviderModel(slug, model string) error {
 		return nil
 	}
 	s.Provider, s.Model = slug, model
-	s.TokenUsage.ContextTokens = 0
-	s.TokenUsage.ContextEstimated = false
-	s.TokenUsage.ContextCacheCreation = 0
-	s.TokenUsage.ContextCacheRead = 0
+	s.clearOccupancy()
 	s.UpdatedAt = time.Now().UTC()
 	return writeSessionFile(m.dir, s)
 }
@@ -638,6 +639,10 @@ func (m *Manager) ListWithProblems() ([]Summary, []string, error) {
 			// remember is not on the list.
 			problems = append(problems, fmt.Sprintf("%s: %s", e.Name(),
 				compat.TooNew("session", s.FormatVersion, currentFormatVersion)))
+			continue
+		}
+		if err := s.MCPPolicy.normalize(); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %s", e.Name(), err))
 			continue
 		}
 		if e.Name() != s.ID+".json" {
@@ -785,6 +790,7 @@ func cloneSession(s *Session) *Session {
 		return nil
 	}
 	out := *s
+	out.MCPPolicy = s.MCPPolicy.clone()
 	out.Messages = cloneMessages(s.Messages)
 	out.ContextSamples = append([]ContextSample(nil), s.ContextSamples...)
 	if s.SpecialistCapsule != nil {
@@ -859,7 +865,7 @@ func (m *Manager) SaveFork(source *Session, worktree string) (*Session, error) {
 		FormatVersion: currentFormatVersion, ID: uuid.NewString(), Name: "Fork · " + source.Name, ForkedFrom: source.ID,
 		CreatedAt: now, UpdatedAt: now, Provider: source.Provider, Model: source.Model,
 		ComputerID: source.ComputerID, WorkingDir: source.WorkingDir, WorkspaceIdentity: source.WorkspaceIdentity,
-		Messages: cloneMessages(source.Messages),
+		Messages: cloneMessages(source.Messages), MCPPolicy: source.MCPPolicy.clone(),
 	}
 	if worktree != "" {
 		if source.ComputerID != "" {

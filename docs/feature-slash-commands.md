@@ -109,6 +109,8 @@ those commands.
 | `/mcp` | List MCP servers. |
 | `/mcp status <name>` | Show health/config. |
 | `/mcp tools <name>` | Show callable aliases. |
+| `/mcp select [all\|none\|<alias> ...]` | Inspect aliases or replace this session's selection. |
+| `/mcp budget [N\|off]` | Inspect or limit estimated schema tokens for MCP tools. |
 | `/mcp logs <name>` | Show redacted stderr tail. |
 | `/mcp restart <name>` | Reconnect one stdio server. |
 | `/statusline [refresh]` | Inspect/refresh statusline. |

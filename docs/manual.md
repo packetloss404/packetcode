@@ -634,6 +634,7 @@ approval and check history. The chat transcript remains available.
 | `mistral` | Mistral API key. |
 | `openrouter` | OpenRouter API key. |
 | `ollama` | No key; reachable Ollama server. |
+| `lmstudio` | Optional [local discovery](#lm-studio) of loaded models without a key. |
 
 Custom OpenAI-compatible providers can also be declared in the configuration file.
 
@@ -1178,7 +1179,9 @@ Manage loops with:
 /loop stop all
 ```
 
-## 8. Local Models with Ollama
+## 8. Local Models
+
+### Ollama
 
 Start the Ollama daemon, then launch or switch to the provider:
 
@@ -1205,6 +1208,23 @@ The default server is `http://localhost:11434`. Override it for a launch with `P
 Without explicit tuning, packetcode auto-sizes context per request, caps it to model metadata, keeps the model loaded for 30 minutes, and detects tool support. Optional Ollama-only settings are `num_ctx`, `keep_alive`, and `temperature`.
 
 If generation is slow, run `/ollama ps`. Partial GPU or CPU-only placement usually means the model/context is too large for available memory; choose a smaller model or reduce `num_ctx`.
+
+### LM Studio
+
+Start the local LM Studio server and load a text model. Add the following
+to `~/.packetcode/config.toml` and restart PacketCode.
+
+```toml
+[discovery]
+lmstudio = true
+```
+
+Choose `/provider lmstudio`, then `/model` to see loaded instance IDs,
+their active context windows and reported tool support. Launch directly
+with `packetcode --provider lmstudio`. The probe uses `127.0.0.1:1234`
+without credentials and checks the instance again before sending chat.
+Only enable it for a trusted local server. For other addresses or API keys,
+see [LM Studio and custom providers](providers.md#lm-studio).
 
 ## 9. MCP Servers
 
@@ -1241,8 +1261,22 @@ Inspect servers with:
 /mcp
 /mcp status filesystem
 /mcp tools filesystem
+/mcp select
+/mcp select filesystem__read_file
+/mcp budget 1200
 /mcp logs filesystem
 ```
+
+`/mcp select` and `/mcp budget` list exact aliases, estimated schema costs
+and exclusions. Select one or more names to replace the current selection.
+The budget includes complete declarations in alias order and skips those
+that do not fit. Native tools remain available. An included tool still needs
+its normal permissions. Check `/context` to see the combined estimate.
+
+`/mcp select none` hides MCP tools from future requests in this chat.
+Use `/mcp select all` and `/mcp budget off` to restore both defaults.
+Resume, fork and rewind preserve the settings. See [MCP tool selection](mcp.md#choose-tools-for-a-chat)
+for reconnect behavior and limits.
 
 Startup failures do not prevent packetcode from opening. Use
 `/mcp restart <name>` to reconnect a crashed server with its startup configuration;
@@ -1514,6 +1548,8 @@ Before destructive or broad work, a safe rhythm is:
 | `/mcp` | List configured MCP servers. |
 | `/mcp status <name>` | Show MCP server health. |
 | `/mcp tools <name>` | List a server's tools. |
+| `/mcp select [all\|none\|<alias> ...]` | Review or replace this chat's MCP tool selection. |
+| `/mcp budget [N\|off]` | Inspect or change the MCP schema token budget. |
 | `/mcp logs <name>` | Show a bounded stderr tail. |
 | `/mcp restart <name>` | Reconnect one stdio server with startup configuration. |
 | `/statusline [refresh]` | Show or refresh statusline output. |

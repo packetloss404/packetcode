@@ -599,6 +599,7 @@ packetcode sugar login</code></pre>
               <tr><td><code>subq</code></td><td>SubQ API key</td><td>Savant chat and tools with a shared 4M-token window.</td></tr>
               <tr><td><code>openrouter</code></td><td>OpenRouter API key</td><td>OpenRouter catalog and routing.</td></tr>
               <tr><td><code>ollama</code></td><td>None</td><td>Requires a reachable Ollama daemon.</td></tr>
+              <tr><td><code>lmstudio</code></td><td>None</td><td>Opt into discovery of loaded local models on <code>127.0.0.1:1234</code>.</td></tr>
               <tr><td>Custom slug</td><td>Optional/configured</td><td>OpenAI-compatible <code>/v1</code> endpoint.</td></tr>
             </tbody>
           </table>
@@ -645,6 +646,13 @@ packetcode --provider ollama</code></pre>
 /provider ollama
 /model qwen2.5-coder:14b</code></pre>
         <p>Packetcode defaults to <code>http://localhost:11434</code>, auto-sizes context against model metadata, detects tool support, and keeps the model warm for 30 minutes. Override the host with <code>PACKETCODE_OLLAMA_HOST</code>, <code>OLLAMA_HOST</code>, or <code>[providers.ollama].host</code>. If <code>/ollama ps</code> shows CPU spill, reduce <code>num_ctx</code> or choose a smaller model.</p>
+
+        <h3 id="lm-studio">LM Studio</h3>
+        <p>Start the local server, load a text model and add the following setting to <code>~/.packetcode/config.toml</code>.</p>
+        <pre><code>[discovery]
+lmstudio = true</code></pre>
+        <p>Restart PacketCode and select <code>/provider lmstudio</code>. Open <code>/model</code> for loaded instance IDs, context lengths and reported tool support. You can also launch <code>packetcode --provider lmstudio</code>. With no saved model the first loaded text instance in ID order is selected.</p>
+        <p>Only enable discovery for a trusted local server. Probes check <code>127.0.0.1:1234</code> without credentials and have a 750 ms timeout. An existing custom provider takes precedence. Use a custom endpoint for other ports or authentication.</p>
 
         <h3 id="custom-provider">Custom OpenAI-compatible endpoint</h3>
         <pre><code>[providers.localai]
@@ -1011,8 +1019,13 @@ LOG_LEVEL = "warn"</code></pre>
         <pre><code>/mcp
 /mcp status filesystem
 /mcp tools filesystem
+/mcp select
+/mcp select filesystem__read_file
+/mcp budget 1200
 /mcp logs filesystem
 /mcp restart filesystem</code></pre>
+        <p>Use <code>/mcp select</code> to see each tool's estimated schema size and inclusion status. Enter one or more exact aliases to replace the selection. A budget includes complete schemas in name order, skipping those that do not fit. Check the total with <code>/context</code>.</p>
+        <p>Use <code>/mcp select none</code> to hide MCP tools. Restore the defaults with <code>/mcp select all</code> and <code>/mcp budget off</code>. Both preferences follow resumed, forked and rewound chats. Native tools, server startup and approval rules are unchanged.</p>
         <p>MCP calls use normal permission rules; match all with <code>mcp:*</code> or a server with <code>filesystem__*</code>. Startup failures do not prevent the TUI from opening. Logs use a bounded, redacted tail.</p>
         <div class="callout limit"><span class="callout-title">MCP limit</span><p>Streamable HTTP, prompts/resources, and live configuration reload are not supported. The reviewed <a href="mcp-http-trust-contract.md">Streamable HTTP trust contract</a> pins exact origins/address classes, bounded bodyless same-origin redirects, disabled ambient proxies, system-root TLS, atomically bound target-only credentials, bounded credential-redacted output, per-call approval/revocation, and manual reconnect, but no URL field, transport flag, or HTTP client exists. Use <code>/mcp restart &lt;name&gt;</code> after a stdio process crash; restart PacketCode after changing configuration.</p></div>
 
@@ -1282,6 +1295,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/plan verify &lt;command&gt;</code>, <code>/plan verify --run &lt;code&gt;</code></td><td>Preview and confirm a local check.</td></tr>
               <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;]</code></td><td>Inspect or manage Ollama.</td></tr>
               <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect, or restart stdio MCP servers.</td></tr>
+              <tr><td><code>/mcp select [all|none|&lt;alias&gt; ...]</code>, <code>/mcp budget [N|off]</code></td><td>Choose MCP tools for the chat and limit estimated schema tokens.</td></tr>
               <tr><td><code>/statusline [refresh]</code>, <code>/transcript</code>, <code>/clear</code>, <code>/help</code></td><td>Inspect or control the interface.</td></tr>
               <tr><td><code>/exit</code>, <code>/quit</code></td><td>Exit packetcode.</td></tr>
             </tbody>

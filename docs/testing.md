@@ -311,6 +311,33 @@ go test -race -count=1 -run 'RunJSONL|ServerUsageReader' ./cmd/packetcode
   The [JSON Lines contract](manual.md#json-lines-progress) explains the
   difference between request usage and final totals.
 
+## MCP selection and LM Studio
+
+```text
+go test -race -count=1 -run 'MCP|LMStudio' ./internal/session ./internal/tools ./internal/agent ./internal/app ./cmd/packetcode
+go test -race -count=1 ./internal/discover ./internal/provider/openaicompat
+```
+
+`TestLMStudioResumedMCPSelection` launches a disposable stdio server and
+uses a loopback HTTP fixture. It resumes a saved chat with three MCP tools.
+Only one tool is both selected and within budget. Check its presence in the
+preflight preview and both generation requests, the real stdio tool result
+in the follow-up and the two local usage receipts.
+
+Additional cases cover hidden calls under bypass, a server replacement
+during approval, stale preflight results, compaction and session isolation.
+Discovery cases cover keyless setup, inactive or conflicting configurations,
+timeouts, redirects, unloaded instances, capability changes and unsolicited
+tool calls. Interleaved call fixtures check argument ordering and rejection
+of an entire batch with duplicate IDs. These tests require neither LM Studio
+nor a live model.
+
+For an optional manual check, use a disposable directory and a trusted local
+LM Studio server. Verify that the picker lists only loaded LLMs and matches
+their actual context lengths. Compare a text-only model with a tool-trained
+model before evaluating single and parallel tool calls. Record model and
+server versions separately from the offline results.
+
 ## Local editing, recovery and shell jobs
 
 Use a disposable local Git repository. These focused checks use temporary

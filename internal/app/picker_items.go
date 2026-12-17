@@ -51,7 +51,10 @@ func providerItems(regs []provider.Provider, cfg *config.Config, activeSlug stri
 		}
 		if cfg != nil {
 			defModel = cfg.Providers[slug].DefaultModel
-			if !config.IsKeylessProvider(slug) {
+			if slug == "lmstudio" && cfg.DiscoversLMStudio() {
+				keyStatus = "local · loaded models"
+			}
+			if !cfg.ProviderIsKeyless(slug) {
 				if !cfg.ProviderRequiresAPIKey(slug) {
 					keyStatus = "keyless"
 				}
@@ -115,6 +118,10 @@ func modelItems(ms []provider.Model, activeID string, prov provider.Provider) []
 			pricing = "ChatGPT plan"
 		case "ollama":
 			pricing = "Ollama"
+		case "lmstudio":
+			if source, ok := prov.(interface{ PricingSource() string }); ok && source.PricingSource() == "local" {
+				pricing = "local"
+			}
 		}
 		if m.InputPer1M > 0 || m.OutputPer1M > 0 {
 			pricing = fmt.Sprintf("$%g/$%g per 1M in/out", m.InputPer1M, m.OutputPer1M)

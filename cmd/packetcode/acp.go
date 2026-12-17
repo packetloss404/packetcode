@@ -17,6 +17,7 @@ import (
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/app"
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/discover"
 	"github.com/packetcode/packetcode/internal/mcp"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
@@ -232,10 +233,17 @@ type packetModelCatalog struct {
 	cfg            *config.Config
 	activeProvider string
 	activeModel    string
+	probe          lmStudioProbe
 }
 
 func (c *packetModelCatalog) ListModels() ([]acp.ModelOption, error) {
 	out := make([]acp.ModelOption, 0, len(c.cfg.Providers)+1)
+	factories := providerFactoriesFromConfig(c.cfg)
+	local, _ := registerLMStudio(context.Background(), c.cfg, factories, c.probe)
+	activeModel := c.activeModel
+	if local != nil && c.activeProvider == local.Slug() && activeModel == "" {
+		activeModel = local.DefaultModelID()
+	}
 	seen := make(map[string]struct{})
 	add := func(providerSlug, model string) {
 		if providerSlug == "" || model == "" {
@@ -249,13 +257,19 @@ func (c *packetModelCatalog) ListModels() ([]acp.ModelOption, error) {
 		out = append(out, acp.ModelOption{
 			Provider: providerSlug,
 			Model:    model,
-			Default:  providerSlug == c.activeProvider && model == c.activeModel,
+			Default:  providerSlug == c.activeProvider && model == activeModel,
 		})
 	}
-	// The active pair leads the list even when it is absent from config
-	// (e.g. a --model CLI override).
-	add(c.activeProvider, c.activeModel)
-	factories := providerFactoriesFromConfig(c.cfg)
+	// Do not offer an unloaded instance just because it was saved earlier.
+	if c.activeProvider != discover.LMStudioSlug || c.cfg.Providers[c.activeProvider].IsOpenAICompatible() ||
+		(local != nil && local.ValidateModel(activeModel) == nil) {
+		add(c.activeProvider, activeModel)
+	}
+	if local != nil {
+		for _, model := range local.Models() {
+			add(local.Slug(), model.ID)
+		}
+	}
 	slugs := make([]string, 0, len(c.cfg.Providers))
 	for slug := range c.cfg.Providers {
 		if _, ok := factories[slug]; ok {
@@ -264,6 +278,9 @@ func (c *packetModelCatalog) ListModels() ([]acp.ModelOption, error) {
 	}
 	sort.Strings(slugs)
 	for _, slug := range slugs {
+		if local != nil && slug == local.Slug() {
+			continue
+		}
 		pc := c.cfg.Providers[slug]
 		add(slug, providerDefaultModel(c.cfg, slug))
 		if !pc.IsOpenAICompatible() {
@@ -558,7 +575,7 @@ func (f *packetACPFactory) NewSession(ctx context.Context, cfg acp.SessionConfig
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Provider != "" {
+	if cfg.Provider != "" && (cfg.Provider != discover.LMStudioSlug || !f.cfg.DiscoversLMStudio()) {
 		factories := providerFactoriesFromConfig(f.cfg)
 		if _, ok := factories[cfg.Provider]; !ok {
 			return nil, fmt.Errorf("%w %q", acp.ErrUnknownProvider, cfg.Provider)

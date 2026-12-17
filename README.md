@@ -6,7 +6,7 @@
 
 PacketCode is a keyboard-first coding agent for your terminal. Review a diff,
 approve an edit, or delegate a test run without leaving your project. Use a
-Codex subscription, another hosted provider, or a local model through Ollama.
+Codex subscription, another hosted provider, or a local model through Ollama or LM Studio.
 
 [Website](https://packetloss404.github.io/packetcode/) ·
 [Getting started](https://packetloss404.github.io/packetcode/guide/) ·
@@ -339,6 +339,7 @@ an available pinned ID.
 | `mistral` | API key | Mistral API, including Devstral and Codestral models. |
 | `openrouter` | API key | OpenRouter model catalog and routing. |
 | `ollama` | None | Native Ollama API; defaults to `localhost:11434`. |
+| `lmstudio` | None | [Opt-in discovery](docs/providers.md#lm-studio) of loaded LM Studio models on `127.0.0.1:1234`. |
 | Custom | Optional | Any configured OpenAI-compatible endpoint. |
 
 The `codex` provider is the zero-key path for an OpenAI Codex ChatGPT subscription. Run `codex login`, choose **Sign in with ChatGPT**, then start packetcode with `--provider codex` or select Codex in the provider picker.
@@ -349,7 +350,18 @@ high reasoning effort. Use `/effort low`, `/effort high` or `/effort max`.
 If you already use a custom OpenAI-compatible provider named `subq`, its
 configured endpoint takes precedence.
 
-See [Providers and models](docs/providers.md) for authentication, model discovery, local Ollama, and custom endpoints.
+To use **LM Studio**, start its local server, load a text model and add
+this to `~/.packetcode/config.toml`.
+
+```toml
+[discovery]
+lmstudio = true
+```
+
+Restart PacketCode and choose `/provider lmstudio`, then `/model`. You can
+also launch `packetcode --provider lmstudio`. Discovery leaves your default
+provider and existing custom endpoints alone. See [Providers and models](docs/providers.md)
+for authentication, local model support and custom endpoints.
 
 ## SSH Packet Computers
 
@@ -682,6 +694,7 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/trust [on\|off]` | Show or set bypass mode. |
 | `/ollama [status\|models\|ps\|pull <model>]` | Inspect and manage local/remote Ollama. |
 | `/mcp` | Inspect MCP servers, status, tools, and logs. |
+| `/mcp select`, `/mcp budget` | Choose the MCP tools for this chat and limit their estimated schema tokens. |
 | `/statusline [refresh]` | Show or refresh statusline output. |
 | `/transcript` | Open the current saved transcript. |
 | `/clear` | Clear visible output only. |
@@ -965,6 +978,10 @@ are not all under the same terms as packetcode.
 ## MCP, Hooks, Themes, and Statusline
 
 - MCP servers are external stdio processes configured under `[mcp.<name>]`; discovered tools use `<server>__<tool>` names and remain policy-gated.
+- Use `/mcp select` to inspect schema costs. For example, `/mcp select filesystem__read_file`
+  keeps one MCP tool and `/mcp budget 1000` caps schema estimates. Restore
+  the defaults with `/mcp select all` and `/mcp budget off`. [Selection](docs/mcp.md#choose-tools-for-a-chat)
+  follows the saved chat and leaves native tools and approvals unchanged.
 - Streamable HTTP is not enabled. Its reviewed v1 trust contract now pins exact
   origins/address classes, bounded bodyless same-origin redirects and atomically
   bound target-only credential rules, disabled ambient proxies, system-root

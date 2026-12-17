@@ -186,5 +186,5 @@ func (a *App) activeToolDefinitions() []provider.ToolDefinition {
 	if prov == nil || a.deps.Tools == nil || !prov.SupportsTools(modelID) {
 		return nil
 	}
-	return a.deps.Tools.Definitions()
+	return a.deps.Tools.DefinitionsFor(a.deps.Sessions.MCPPolicy())
 }
