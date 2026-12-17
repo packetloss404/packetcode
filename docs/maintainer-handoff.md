@@ -23,13 +23,16 @@ passed `--version` and `run --help`. The [gallery captures](images/README.md)
 use the published Linux executable. Repeat all three checks on the exact
 commit for the next release.
 
-On macOS, `TestLSPCommandTrustAndEnvironment` searches the entire child
-environment for the test value `private`. The standard path `/private/tmp`
-can trigger a false positive. The complete check passed using the equivalent
-`/tmp` path for the same temporary directory.
+During v0.9.0 verification, `TestLSPCommandTrustAndEnvironment` mistook
+`/private/tmp` for the dummy credential `private`. The release check passed
+with the equivalent `/tmp` path. The updated test exercises a `private/tmp`
+path on every platform and checks the credential name and value separately.
+On Apple silicon with Go 1.26.12, the original test reproduced the failure
+and the revised test passed 10 consecutive runs using literal `/private/tmp`
+paths.
 
 The [release changelog](../CHANGELOG.md#090---2026-12-17) covers all
-19 items in the [agreed backlog sequence](backlog.md#agreed-implementation-order).
+19 items in the [completed v0.9.0 sequence](backlog.md#shipped-in-v090).
 The [Linux shell sandbox](security.md#local-shell-sandbox) defaults to off.
 [Streamable HTTP MCP](mcp.md#streamable-http) requires a complete trust
 configuration and explicit consent for remote tools.
@@ -551,30 +554,21 @@ amount. Missing usage reports are tracked separately from missing rates.
 
 ## Recommended Next Work
 
-Follow [the agreed backlog order](backlog.md#agreed-implementation-order).
-All nineteen items in that sequence and the parallel SSH cancellation
-work are implemented in source. The topic sections still
-track separate testing, maintenance and release work. See the
-[MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio).
+Follow the [ten open P2s in order](backlog.md#agreed-implementation-order).
+Start with end-to-end coverage, the permissions and ACP review, then
+native Windows terminal checks. Workflow pipelines, live job transcripts
+and cross-line search with cancellation feedback round out the proposed
+v0.10.0 scope. The backlog lists acceptance criteria and the next four P2s.
 
-1. Run the [OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees)
-   for remote workspace changes. The disposable server covers real SSH,
-   SFTP and Git. Separately validate site-specific policies and network
-   failures. Inspect the destination after an unacknowledged rename.
-2. Add broader end-to-end smoke coverage for first-run setup, provider
-   switching, session resume, approvals, agents, workflows, and MCP. The run
-   command already has contract tests and native help smoke coverage.
-3. Check tall approval scrolling and resize on native ConPTY before
-   reconsidering a Bubble Tea v2 migration.
-4. Review the embedded models.dev snapshot, add opt-in live contract tests and
-   review count caps for search and directory results.
-5. Verify [both shell profiles and HTTP MCP](testing.md#shell-sandbox-and-remote-mcp)
-   on supported hosts. Other open work includes workflow pipeline stages and
-   cross-line transcript search.
-6. Continue the PacketADE/BridgeCode ledger from
-   [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)
-   and
-   [docs/bridgecode-plus-hardening-loop-2026-07-27.md](bridgecode-plus-hardening-loop-2026-07-27.md).
+Use the [MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio)
+and [shell sandbox and HTTP MCP checks](testing.md#shell-sandbox-and-remote-mcp)
+for integration changes. For remote workspaces, run the
+[OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees).
+Verify site-specific policies and network failures separately. Inspect
+the destination after an unacknowledged rename.
+
+See [PacketADE and BridgeCode](backlog.md#packetade-integration-and-bridgecode-plus)
+for the cross-project ledger and deferred compatibility gates.
 
 Avoid mixing these into one large change. Prefer bounded branches with focused
 tests and a short changelog entry.

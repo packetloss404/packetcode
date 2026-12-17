@@ -61,7 +61,9 @@ func TestLSPToolsLocalScopeAndFallback(t *testing.T) {
 func TestLSPCommandTrustAndEnvironment(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	outside := t.TempDir()
+	// Exercise the macOS /private/tmp path pattern on every platform.
+	outside := filepath.Join(t.TempDir(), "private", "tmp")
+	require.NoError(t, os.MkdirAll(outside, 0700))
 	name := "gopls"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
@@ -69,7 +71,9 @@ func TestLSPCommandTrustAndEnvironment(t *testing.T) {
 	untrusted := filepath.Join(root, name)
 	require.NoError(t, os.WriteFile(untrusted, []byte("local"), 0700))
 	t.Setenv("PATH", strings.Join([]string{root, ".", outside}, string(os.PathListSeparator)))
-	t.Setenv("PACKETCODE_PROVIDER_API_KEY", "private")
+	const credentialKey = "PACKETCODE_PROVIDER_API_KEY"
+	const credentialValue = "packetcode-test-only-lsp-secret-79a6"
+	t.Setenv(credentialKey, credentialValue)
 	spec := languageServers[".go"]
 	require.Nil(t, spec.command(t.Context(), root))
 	safe := filepath.Join(outside, name)
@@ -82,7 +86,11 @@ func TestLSPCommandTrustAndEnvironment(t *testing.T) {
 	require.NotNil(t, cmd)
 	require.Equal(t, safe, cmd.Path)
 	require.Contains(t, cmd.Env, "PATH="+outside)
-	require.NotContains(t, strings.Join(cmd.Env, "\n"), "private")
+	for _, entry := range cmd.Env {
+		key, value, _ := strings.Cut(entry, "=")
+		require.False(t, strings.EqualFold(key, credentialKey), "language server inherited %s", credentialKey)
+		require.False(t, strings.Contains(value, credentialValue), "credential leaked through %s", key)
+	}
 }
 
 func TestLSPFrameBounds(t *testing.T) {
