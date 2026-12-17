@@ -318,6 +318,7 @@ type App struct {
 	// "cancel requested, waiting for goroutine drain" — in that window a
 	// second Ctrl+C is a no-op (not a quit). Single-writer from Update.
 	cancelTurn       context.CancelFunc
+	turnProgress     turnProgress
 	startedAt        time.Time
 	operationLabel   string
 	operationStarted time.Time
@@ -368,11 +369,9 @@ type App struct {
 	catalogSwitch       *catalogSwitch
 }
 
-// isCancellation reports whether err is (or wraps) a context cancellation
-// or deadline, so the App can render a friendlier "turn cancelled" line
-// instead of the raw error text.
+// A timeout is a failure, not evidence that the user cancelled the turn.
 func isCancellation(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	return errors.Is(err, context.Canceled)
 }
 
 // New constructs the App and registers the active provider/model from
@@ -682,11 +681,7 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.agentView.Visible() && a.jobs != nil {
 			a.agentView.SetJobs(a.jobs.List())
 		}
-		if a.jobsPanel.Visible() && a.jobs != nil && a.jobsPanel.JobID() == msg.Snap.ID {
-			if transcript, ok := a.jobs.Transcript(msg.Snap.ID); ok {
-				a.jobsPanel.RefreshJob(msg.Snap, transcript)
-			}
-		}
+		a.refreshJobTranscript(msg.Snap)
 		if a.workflowView.Visible() && a.workflow != nil {
 			// A workflow's agents are ordinary jobs; refresh the live
 			// view so agent rows track job-state transitions too.
@@ -719,6 +714,7 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.spinner.Stop()
 		a.flushGoalText()
 		a.conversation.FinaliseAgent()
+		a.finishTurnProgress()
 		a.finishPlanTurn()
 		if !a.turnFailed && !a.conversation.Verbose() {
 			if summary := a.activity.summary(); summary != "" {
@@ -927,6 +923,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case agentview.OpenMsg:
 		return a.openJobTranscript(msg.JobID, "agent")
+
+	case agentview.FollowMsg:
+		return a.handleAgentFollow(msg.JobID)
 
 	case agentview.PeekMsg:
 		return a.handleAgentPeek(msg.JobID)
@@ -1146,13 +1145,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// a.streaming stays set: agentDoneMsg clears it when the channel closes.
 			// turnFailed is recorded now because the provider may already have
 			// buffered success, and a self-paced loop must not restart after drain.
-			a.turnFailed = true
-			if a.cancelTurn != nil {
-				a.cancelTurn()
-				a.cancelTurn = nil
-			}
-			a.spinner.Stop()
-			a.markOperationCancelling()
+			a.requestTurnStop()
 			// Ctrl+C cancels the user's own turn. A background job's approval
 			// is not part of that turn: rejecting it here would stop work the
 			// user never asked to stop, just because its prompt happened to be
@@ -1523,6 +1516,8 @@ func (a *App) View() string {
 		overlay = agents.View()
 	} else if a.workflowView.Visible() {
 		overlay = a.workflowView.View()
+	} else if hint := a.stopHint(); hint != "" {
+		overlay = hint
 	} else if hint := a.retryHint(time.Now()); hint != "" {
 		overlay = hint
 	} else if a.spinner.Active() {

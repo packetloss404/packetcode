@@ -3,7 +3,8 @@
 Packetcode workflows are versioned TOML specifications that orchestrate
 ordinary background jobs. Phases and steps run in declaration order; a
 `parallel` step fans out over its `fan_out` values. A step may also declare an
-independent, read-only verifier and a hard retry cap.
+independent, read-only verifier and a hard retry cap. Optional
+[pipeline stages](#pipeline-stages) let you review and confirm groups of phases.
 
 ## Commands
 
@@ -12,6 +13,8 @@ independent, read-only verifier and a hard retry cap.
 /workflows list
 /workflows validate <name>
 /workflows run [--computer <name>] <name> [key=value...]
+/workflows confirm <run-id> <stage-number>
+/workflows recover <run-id> <code>
 /workflows <run-id>
 /workflows stop <run-id>
 /workflows stop all
@@ -87,7 +90,7 @@ max = 2
 
 Step fields `provider`, `model`, and `system_prompt` override the work agent;
 `allow_write = true` opts that work into the normal write-agent policy and
-worktree behavior. A phase may set `continue_on_error = true`.
+worktree behavior. A phase outside a pipeline may set `continue_on_error = true`.
 
 Templates may reference:
 
@@ -98,6 +101,85 @@ Templates may reference:
 | `{{.item}}` | Current `fan_out` value in a parallel work step. |
 | `{{.result}}` | Completed work summary in a verifier prompt. |
 | `{{.attempt}}` | One-based attempt number in a verifier prompt. |
+
+## Pipeline stages
+
+Add `[[stages]]` to a version 1 workflow to require approval before each
+group of phases. Without stages, `/workflows run` starts immediately as before.
+This example lets you review the findings before starting the writer.
+
+```toml
+schema_version = 1
+name = "checked-edit"
+
+[[stages]]
+name = "inspect"
+phases = ["analysis", "selection"]
+
+[[stages]]
+name = "edit"
+phases = ["implementation"]
+
+[[phases]]
+name = "analysis"
+[[phases.steps]]
+name = "review"
+prompt = "Find broken cross-references in the README."
+
+[[phases]]
+name = "selection"
+[[phases.steps]]
+name = "plan"
+prompt = "Identify the smallest correction supported by these findings. {{.steps.review}}"
+
+[[phases]]
+name = "implementation"
+[[phases.steps]]
+name = "patch"
+allow_write = true
+prompt = "Correct the documented cross-reference only. {{.steps.plan}}"
+```
+
+Stage names must be unique and each stage must list at least one phase.
+Give phases unique names and list every phase exactly once, in declaration
+order. Pipelines reject `continue_on_error = true`. A failure blocks later
+work until recovery succeeds or the run ends.
+
+1. Use `/workflows validate checked-edit` to check the definition offline.
+2. Use `/workflows run checked-edit` to preview the target, inputs, prompt
+   templates, providers, fan-out, write access, verifiers and retry caps.
+   Defaults resolve through the jobs manager. No job starts yet. Edits to
+   the TOML file affect future runs only.
+3. Enter `/workflows confirm <run-id> 1` in the originating chat to authorize
+   both read-only phases. Tool permissions still apply. Open
+   `/workflows <run-id>` to inspect jobs and press Esc to return to chat.
+4. Review the results, then enter `/workflows confirm <run-id> 2` to start
+   the isolated write job or `/workflows stop <run-id>` to cancel. Use
+   `/workflows list` to see outstanding decisions.
+
+Each confirmation expires after five minutes and works once. A timeout
+fails the run. A cancellation stops pending decisions and requests a stop
+for active children. A stopped run cannot be continued. The stage position
+and confirmations exist only in the running app. After exit, saved jobs
+remain available for inspection and a fresh run starts at stage one.
+
+### Recovering a pipeline step
+
+When a verified step has retries left, Packetcode can offer
+`/workflows recover <run-id> <code>` with the failure reason, proposed
+action and next attempt number. Use the displayed single-use code within
+five minutes. Each recovery consumes one retry and stays within the same
+agent and token budgets.
+
+| Outcome | Available action |
+| --- | --- |
+| A read-only job fails with a known result, or its verifier rejects the work | Retry that read-only step, including its fan-out, then verify again. |
+| A verifier fails or returns an invalid verdict | Run only the verifier against the original evidence and any eligible isolated worktree. |
+| A writer fails, a verifier explicitly rejects a write, a job is cancelled or lost, or the retry cap is exhausted | The run stops. Inspect the jobs before deciding what to do next. |
+
+Recovery never repeats a write job or advances without a required passing
+verdict. A partially spawned fan-out stops. Successful earlier steps retain
+their job IDs, usage and bound summaries.
 
 ## Verification contract
 
@@ -126,8 +208,8 @@ verifier provider.
 
 ## Retry and budget behavior
 
-`retry.max` is the number of additional work attempts after the initial one;
-zero or an absent `[retry]` block means no retries. A failed verifier's reason
+`retry.max` limits additional attempts after the initial one. Zero or an
+absent `[retry]` block means no retries. A failed verifier's reason
 is appended to the next work prompt. The cap cannot be extended by model
 output or nested work.
 
@@ -138,11 +220,11 @@ new attempt and before each verifier. A parallel fan-out already in flight may
 finish over the boundary, but no later work is spawned once exhaustion is
 observed.
 
-Operational work failures still fail the step immediately; retry is driven by
-a completed verifier verdict, not used to hide spawn, cancellation, or tool
-failures.
+In workflows without stages, operational work failures fail the step
+immediately and verification failures can trigger automatic retries.
+Pipelines use the [explicit recovery rules](#recovering-a-pipeline-step) above.
 
-Each write-capable retry is a new ordinary write job with its own Git
+Outside a pipeline, each write-capable retry is a new ordinary write job with its own Git
 worktree. It re-attempts the task with verifier feedback; Packetcode does not
 merge attempt worktrees together, apply the winning worktree automatically, or
 clean up discarded attempts.

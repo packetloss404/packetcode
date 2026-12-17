@@ -38,6 +38,7 @@ import (
 // spinner.
 type Model struct {
 	visible      bool
+	live         bool
 	snap         jobs.Snapshot
 	msgs         []provider.Message
 	vp           viewport.Model
@@ -47,7 +48,6 @@ type Model struct {
 	title        string
 	meta         string
 	manifest     string
-	body         string
 	messageStart int
 	search       transcriptSearch
 }
@@ -63,6 +63,7 @@ func New() Model {
 // transcript. The transcript slice is copied defensively so later
 // mutations by the caller don't race with rendering.
 func (m *Model) Show(snap jobs.Snapshot, msgs []provider.Message) {
+	m.live = false
 	m.search = transcriptSearch{}
 	m.snap = snap
 	m.manifest = jobs.ArtifactManifest(snap.Artifacts, 12)
@@ -74,10 +75,21 @@ func (m *Model) Show(snap jobs.Snapshot, msgs []provider.Message) {
 	m.refresh()
 }
 
+// ShowLive opens a job's redacted stream. Keep using that source through
+// completion, even after the live header marker disappears.
+func (m *Model) ShowLive(snap jobs.Snapshot, msgs []provider.Message) {
+	m.Show(snap, msgs)
+	m.live = true
+}
+
+// Live reports whether refreshes should read the redacted stream.
+func (m Model) Live() bool { return m.live }
+
 // ShowSession opens the same transcript viewer for the active chat
 // session. The header stays outside the viewport, which gives the
 // modal a useful sticky anchor while the body scrolls.
 func (m *Model) ShowSession(title, meta string, msgs []provider.Message) {
+	m.live = false
 	m.search = transcriptSearch{}
 	m.manifest = ""
 	m.snap = jobs.Snapshot{}
@@ -167,7 +179,9 @@ func (m *Model) Resize(w, h int) {
 	m.vp.Height = max(1, h-5)
 	if m.visible {
 		m.refreshContent(follow)
-		m.moveMatch(0)
+		if first, last := m.search.matchRows(); first >= 0 && (first < m.vp.YOffset || last >= m.vp.YOffset+m.vp.Height) {
+			m.moveMatch(0)
+		}
 	}
 }
 
@@ -186,7 +200,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		// event. A paste into the viewer must not activate a shortcut.
 		if km.Type == tea.KeyRunes && !km.Alt && !km.Paste && len(km.Runes) > 0 && km.Runes[0] == '/' {
 			m.search = transcriptSearch{editing: true}
-			m.search.index(m.body)
+			m.refreshContent(false)
 			km.Runes = km.Runes[1:]
 			if len(km.Runes) > 0 {
 				m.editSearch(km)
@@ -300,7 +314,10 @@ func (m Model) renderHeader() string {
 		}
 		age = shortDuration(ref.Sub(s.CreatedAt))
 	}
-	state := s.State.String()
+	state := s.DisplayState()
+	if m.live && !s.State.IsTerminal() {
+		state = "live · " + state
+	}
 	id := theme.StyleAccent.Render(fmt.Sprintf("[job:%s]", singleLine(s.ID)))
 	rest := theme.StyleSecondary.Render(fmt.Sprintf(
 		"%s · %s · %s · %s",
@@ -369,45 +386,31 @@ func (m *Model) refreshContent(followBottom bool) {
 	if m.vp.Width <= 0 {
 		return
 	}
-	var b strings.Builder
-	contentW := m.vp.Width
+	b := transcriptBuilder{width: m.vp.Width, indexing: m.search.active()}
 	if m.mode == "job" {
 		for _, notice := range m.snap.ModelNotices {
-			b.WriteString(theme.StyleWarning.Width(contentW - 2).Render("model: " + terminaltext.Clean(notice)))
-			b.WriteByte('\n')
+			b.block(theme.StyleWarning, "model: "+terminaltext.Clean(notice))
 		}
 		if manifest := m.manifest; manifest != "" {
-			b.WriteString(theme.StyleSecondary.Bold(true).Render("artifacts"))
-			b.WriteByte('\n')
-			b.WriteString(theme.StyleDim.Width(contentW).Render(terminaltext.Clean(manifest)))
+			b.block(theme.StyleSecondary.Bold(true), "artifacts")
+			b.block(theme.StyleDim, terminaltext.Clean(manifest))
 			if len(m.msgs) > 0 {
-				b.WriteString("\n\n")
+				b.block(theme.StyleDim, "")
 			}
 		}
 	}
-	// Completion can prepend an artifact index containing the very term
-	// being searched. Keep both the selected line and scroll offset relative
-	// to the messages, regardless of new results in the prefix.
-	top, selected := m.vp.YOffset, m.search.currentRow()
-	start := strings.Count(b.String(), "\n")
-	if top >= m.messageStart || selected >= m.messageStart {
-		top += start - m.messageStart
+	top := m.vp.YOffset
+	if top >= m.messageStart {
+		top += b.row - m.messageStart
 	}
-	if selected >= m.messageStart {
-		selected += start - m.messageStart
-	}
-	m.messageStart = start
-	for i, msg := range m.msgs {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(renderMessage(msg, contentW))
+	m.messageStart = b.row
+	messageOffset := b.text.Len()
+	for _, msg := range m.msgs {
+		b.message(msg)
 	}
 	if m.mode == "patch" {
-		for i, line := range strings.Split(strings.ReplaceAll(m.manifest, "\t", "    "), "\n") {
-			if i > 0 {
-				b.WriteByte('\n')
-			}
+		b.hardWrap = true
+		for line := range strings.SplitSeq(m.manifest, "\n") {
 			style := theme.StylePrimary
 			switch {
 			case strings.HasPrefix(line, "+"):
@@ -417,31 +420,86 @@ func (m *Model) refreshContent(followBottom bool) {
 			case strings.HasPrefix(line, "@@"):
 				style = theme.StyleAccent
 			}
-			b.WriteString(style.Render(ansi.Hardwrap(line, contentW, true)))
+			b.block(style, line)
 		}
 	} else if len(m.msgs) == 0 {
-		b.WriteString(theme.StyleDim.Render("(no messages yet)"))
+		b.block(theme.StyleDim, "(no messages yet)")
 	}
-	m.body = b.String()
-	m.vp.SetContent(m.body)
+	oldRow, oldLast := m.search.matchRows()
+	screenRow := oldRow - m.vp.YOffset
+	fullyVisible := screenRow >= 0 && oldLast < m.vp.YOffset+m.vp.Height
+	m.vp.SetContent(b.body.String())
 	m.vp.SetYOffset(top)
-	if m.search.active() {
-		m.search.index(m.body)
-		m.findMatches(selected)
+	if b.indexing {
+		selected := m.search.reindex(&b, messageOffset)
+		if m.findMatches(selected) {
+			// Keep the selection on the same screen row, including any
+			// manual scrolling for context since the last navigation.
+			newRow, newLast := m.search.matchRows()
+			if fullyVisible {
+				// Streaming the rest of a word can wrap the end of a match.
+				screenRow = min(screenRow, max(0, m.vp.Height-(newLast-newRow+1)))
+			}
+			m.vp.SetYOffset(newRow - screenRow)
+		}
 	}
 	if followBottom {
 		m.vp.GotoBottom()
 	}
 }
 
-// renderMessage formats a single provider.Message for the modal body.
-// User messages get an accent-bordered bubble, assistant messages a
-// neutral-bordered bubble, tool messages a dim inline line, and system
-// messages italic secondary text.
-func renderMessage(msg provider.Message, width int) string {
+// Wrap the same sanitized text we search, before adding frame and padding.
+// This keeps user newlines distinct from layout breaks at every width.
+type transcriptBuilder struct {
+	body, text         strings.Builder
+	width, row         int
+	indexing, hardWrap bool
+	rows               []searchRow
+}
+
+func (b *transcriptBuilder) block(style lipgloss.Style, content string) {
+	if b.row > 0 {
+		b.body.WriteByte('\n')
+	}
+	width := max(1, b.width-style.GetHorizontalFrameSize())
+	left := style.GetBorderLeftSize() + style.GetPaddingLeft()
+	b.row += style.GetBorderTopSize()
+	var lines strings.Builder
+	first := true
+	for line := range strings.SplitSeq(content, "\n") {
+		if !first {
+			lines.WriteByte('\n')
+		}
+		first = false
+		var wrapped string
+		if b.hardWrap {
+			wrapped = ansi.Hardwrap(line, width, true)
+		} else {
+			wrapped = ansi.Wrap(line, width, "")
+			// A breakpoint such as a trailing hyphen can overflow a full
+			// word-wrapped row. Include it in the next searchable row.
+			if len(wrapped) > width && lipgloss.Width(wrapped) > width {
+				wrapped = ansi.Hardwrap(wrapped, width, true)
+			}
+		}
+		if b.indexing {
+			b.indexLine(line, wrapped, left)
+		}
+		lines.WriteString(wrapped)
+		b.row += 1 + strings.Count(wrapped, "\n")
+	}
+	b.row += style.GetBorderBottomSize()
+	body := lines.String()
+	if style.GetHorizontalBorderSize() > 0 {
+		body = lipgloss.PlaceHorizontal(width, lipgloss.Left, body)
+	}
+	b.body.WriteString(style.Render(body))
+}
+
+func (b *transcriptBuilder) message(msg provider.Message) {
 	switch msg.Role {
 	case provider.RoleUser:
-		return renderBubble("user", theme.AccentPrimary, terminaltext.Clean(msg.Content), theme.StyleUserMessage, width)
+		b.bubble("user", theme.AccentPrimary, terminaltext.Clean(msg.Content), theme.StyleUserMessage)
 	case provider.RoleAssistant:
 		content := strings.TrimSpace(terminaltext.Clean(msg.Content))
 		if content == "" && len(msg.ToolCalls) > 0 {
@@ -453,36 +511,27 @@ func renderMessage(msg provider.Message, width int) string {
 				fmt.Sprintf("(tool calls: %s)", strings.Join(names, ", ")),
 			)
 		}
-		return renderBubble("assistant", theme.TextPrimary, content, theme.StyleAgentMessage, width)
+		b.bubble("assistant", theme.TextPrimary, content, theme.StyleAgentMessage)
 	case provider.RoleTool:
 		name := msg.Name
 		if name == "" {
 			name = "tool"
 		}
-		head := theme.StyleDim.Width(width).Render(fmt.Sprintf("[tool:%s]", singleLine(name)))
+		b.block(theme.StyleDim, fmt.Sprintf("[tool:%s]", singleLine(name)))
 		body := strings.TrimSpace(terminaltext.Clean(msg.Content))
-		if body == "" {
-			return head
+		if body != "" {
+			b.block(theme.StyleDim, body)
 		}
-		return head + "\n" + theme.StyleDim.Render(ansi.Wrap(body, width, ""))
 	case provider.RoleSystem:
-		return theme.StyleSystemMessage.Width(width).Render(terminaltext.Clean(msg.Content))
+		b.block(theme.StyleSystemMessage, terminaltext.Clean(msg.Content))
+	default:
+		b.block(theme.StyleSecondary, terminaltext.Clean(msg.Content))
 	}
-	// Unknown role: render the content as secondary text so we never
-	// drop it silently.
-	return theme.StyleSecondary.Width(width).Render(terminaltext.Clean(msg.Content))
 }
 
-// renderBubble mirrors conversation.renderBubble so the transcript
-// styling matches the main pane.
-func renderBubble(author string, color lipgloss.Color, body string, base lipgloss.Style, width int) string {
+func (b *transcriptBuilder) bubble(author string, color lipgloss.Color, body string, base lipgloss.Style) {
 	header := lipgloss.NewStyle().Foreground(color).Bold(true).Render(author)
-	content := header + "\n" + body
-	w := width - 2
-	if w < 8 {
-		w = 8
-	}
-	return base.Width(w).Render(content)
+	b.block(base, header+"\n"+body)
 }
 
 // shortDuration renders a duration as "12s" / "1m03s" — same shape as

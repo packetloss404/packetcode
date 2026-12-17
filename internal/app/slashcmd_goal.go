@@ -104,9 +104,7 @@ func (a *App) handleGoal(args []string) (tea.Model, tea.Cmd) {
 		if len(args) == 1 && args[0] == "stop" && g.running() {
 			a.finishGoal("stopped by user")
 			if a.cancelTurn != nil {
-				a.turnFailed = true
-				a.cancelTurn()
-				a.markOperationCancelling()
+				a.requestTurnStop()
 			}
 			return a, nil
 		}

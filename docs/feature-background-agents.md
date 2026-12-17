@@ -78,10 +78,32 @@ evidence rather than shared with the foreground or another worker.
 | `Up` / `Down`, `j` / `k` | Move selection. |
 | `p` | Peek. |
 | `Enter` / `o` | Open transcript. |
-| `c` | Cancel active job. |
+| `f` | Follow a running job's redacted output. |
+| `c` | Request cancellation. The job shows `cancelling` until the worker finishes. |
 | `i` | Inject a completed handoff. |
 | `x` | Ignore a completed handoff. |
 | `Esc` | Clear a draft or return to chat. |
+
+### Follow a running job
+
+Select a running job and press `f`. The panel opens at the latest output.
+Scroll up or press `/` to search. Press `G` to return to the newest output.
+Press `q` or `Esc` to return to the list without stopping the job. During
+search, `Esc` first leaves search. To switch jobs, select another row and
+press `f` again.
+
+The live view shows assistant replies as they arrive and the names of tools
+the agent calls. It omits reasoning, prompts, tool arguments and results,
+answers to questions and raw errors. PacketCode masks configured credentials
+and common credential fields. It holds possible credential fragments across
+updates. Redaction cannot recognize every transformation of a secret.
+
+The panel retains up to 24 messages and 16 KiB of message content. It marks
+omitted history and clips a long reply at the limit. When the job ends, the
+header shows its outcome and the panel keeps the redacted view. Close the
+panel and press `Enter` to inspect the regular transcript, which can include
+sensitive tool output. Following creates no extra saved transcript and sends
+no messages to the foreground model.
 
 ## Results and Persistence
 
@@ -133,6 +155,8 @@ Full logs, diffs, and files remain in the job transcript/worktree rather than be
 /workflows run review
 /workflows run --computer production review
 /workflows run review target="the staged diff"
+/workflows confirm <run-id> <stage-number>
+/workflows recover <run-id> <code>
 /workflows stop <run-id>
 /workflows stop all
 ```
@@ -172,7 +196,7 @@ mode = "single"
 prompt = "Synthesize these findings:\n\n{{.steps.review}}"
 ```
 
-Optional step fields are `provider`, `model`, `system_prompt`, and `allow_write`. `continue_on_error = true` belongs on a phase. Runs have a default 16-agent guard plus the global job limits. `workflow_token_budget` prevents later steps from starting after completed child usage reaches the configured boundary; a fan-out already running may finish above it.
+Optional step fields are `provider`, `model`, `system_prompt`, and `allow_write`. Workflows without stages support `continue_on_error = true` on phases. Runs have a default 16-agent guard plus the global job limits. `workflow_token_budget` prevents later steps from starting after completed child usage reaches the configured boundary. A fan-out already running may finish above it.
 
 Version 1 workflows may attach a read-only `[phases.steps.verify]` agent and a
 hard `[phases.steps.retry]` cap. Missing or malformed structured verdicts fail
@@ -182,8 +206,13 @@ budgets. Steps without verifiers remain unverified. See
 
 Cancellation is cascading and race-safe: registered children are cancelled, sibling fan-out jobs are stopped after a failure, and terminal results are drained with bounded waits.
 
-Explicit pipeline stages beyond the current ordered phases/steps remain in the
-[BACKLOG](backlog.md).
+Version 1 workflows can group phases into explicit `[[stages]]` with a
+unique `name` and a list such as `phases = ["analysis", "synthesis"]`.
+List every phase exactly once in declaration order. For these pipelines,
+`/workflows run` previews the work and `/workflows confirm <run-id> <stage-number>`
+authorizes one stage. If a step fails, use `/workflows recover` only with
+the code offered for that attempt. See [Workflows](workflows.md) for
+verification, retry limits and recovery without repeating completed writes.
 
 ## Clarification questions
 
@@ -236,6 +265,5 @@ Loop bodies can spawn agents or invoke workflows.
 - SSH cancellation allows time for [remote process group verification](feature-packet-computers.md).
   Detached descendants, unsupported hosts and transport loss still require
   inspection. Job status alone cannot prove that all side effects stopped.
-- Sub-agent transcript output is not streamed into foreground conversation.
-- Explicit workflow pipeline stages beyond ordered phases/steps are deferred.
+- [Live output](#follow-a-running-job) stays in Agent View.
 - Managed local transfers require explicit `/worktree` confirmation. Use Git directly for remote checkouts or conflicts.

@@ -22,6 +22,8 @@ func literalCommandInput(cmd string, args []string) bool {
 		cmd, args = strings.TrimPrefix(args[0], "/"), args[1:]
 	}
 	return cmd == "answer" || cmd == "image" ||
+		((cmd == "workflows" || cmd == "workflow") && len(args) > 0 &&
+			(strings.EqualFold(args[0], "confirm") || strings.EqualFold(args[0], "recover"))) ||
 		(cmd == "plan" && len(args) > 0 && args[0] == "verify") ||
 		(cmd == "mcp" && len(args) > 1 && (args[0] == "select" || args[0] == "budget")) ||
 		(cmd == "permissions" && len(args) > 1 && args[0] == "explain")

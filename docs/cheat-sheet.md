@@ -37,8 +37,10 @@ Choose `--jsonl` for [progress and a terminal result](manual.md#json-lines-progr
 | Chosen agent model | `/spawn --provider codex --model gpt-6.3-astra audit auth` |
 | Isolated write agent | `/spawn --write fix the focused tests` |
 | Agent control | `/agents`, `/agents <id>`, `/jobs [id]`, `/jobs resubmit [id]`, `/cancel <id|all>` |
+| Follow a running agent | Select the job in `/agents` and press `f`. Use `/` to search, `n` or `N` to move and `G` to catch up. |
 | Computers | `/computers`, `/computers ssh ...`, then `packetcode --computer <name>` |
 | Workflow | `/workflows validate <name>`, `/workflows run review target="the staged diff"`, `/workflows run --computer prod review`, `/workflows list`, `/workflows stop all` |
+| Staged workflow | `/workflows confirm <id> <stage-number>`, `/workflows recover <id> <code>` when offered |
 | Repeat work | `/loop Continue until complete`, `/loop 10m /workflows run review`, `/loop list`, `/loop stop all` |
 | Review and recovery | `/diff`, `/review`, `/rewind`, `/fork`, `/fork --worktree` |
 | Active turn | `/steer <correction>`, `/btw <question>`, `/goal status`, `/goal stop` |

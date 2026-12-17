@@ -36,6 +36,7 @@ type rowKind int
 
 const (
 	rowRun rowKind = iota
+	rowStage
 	rowPhase
 	rowStep
 	rowAgent
@@ -260,7 +261,20 @@ func (m *Model) rebuildRows() {
 		if strings.TrimSpace(run.Err) != "" {
 			m.rows = append(m.rows, row{kind: rowError, runID: run.ID, text: "error: " + run.Err, depth: 1})
 		}
-		for _, ph := range run.Phases {
+		nextStage := 0
+		for pi, ph := range run.Phases {
+			if nextStage < len(run.Stages) && run.Stages[nextStage].FirstPhase == pi {
+				stage := run.Stages[nextStage]
+				nextStage++
+				label := fmt.Sprintf("stage %d [%s] %q", nextStage, stage.State, stage.Name)
+				if c := run.Confirmation; c != nil && c.Stage == nextStage {
+					label = fmt.Sprintf("stage %d [waiting] · Esc to confirm in chat · %q", nextStage, stage.Name)
+					if c.RecoveryCode != "" {
+						label = fmt.Sprintf("stage %d [waiting] · Esc to review recovery · %q", nextStage, stage.Name)
+					}
+				}
+				m.rows = append(m.rows, row{kind: rowStage, runID: run.ID, text: label})
+			}
 			m.rows = append(m.rows, row{kind: rowPhase, runID: run.ID, text: ph.Name, depth: 1})
 			for _, st := range ph.Steps {
 				m.rows = append(m.rows, row{kind: rowStep, runID: run.ID, text: stepHeaderText(st), depth: 2})
@@ -465,6 +479,8 @@ func (m Model) renderRow(r row, selected bool, w int) string {
 	switch r.kind {
 	case rowRun:
 		return m.renderRunRow(r, selected, w)
+	case rowStage:
+		return theme.StyleAccent.Bold(true).Render(truncate("  "+r.text, w))
 	case rowPhase:
 		return m.renderPhaseRow(r, w)
 	case rowStep:
@@ -514,7 +530,7 @@ func (m Model) renderAgentRow(r row, selected bool, w int) string {
 	}
 	j := r.job
 	id := theme.StyleAccent.Render(padOrTrunc(shortID(j.ID), 8))
-	state := renderJobState(j.State.String(), 10)
+	state := renderJobState(j.DisplayState(), 10)
 	prov := providerLabel(j.Provider, j.Model)
 	// Background tokens are cumulative input/output API usage, not the
 	// foreground conversation's context-window occupancy.
@@ -564,7 +580,7 @@ func renderRunState(s workflow.RunState) string {
 	switch s {
 	case workflow.RunRunning:
 		return lipgloss.NewStyle().Foreground(theme.Info).Render(label)
-	case workflow.RunPending:
+	case workflow.RunPending, workflow.RunWaiting:
 		return lipgloss.NewStyle().Foreground(theme.Warning).Render(label)
 	case workflow.RunCompleted:
 		return lipgloss.NewStyle().Foreground(theme.Success).Render(label)
@@ -586,7 +602,7 @@ func renderJobState(s string, w int) string {
 	switch state {
 	case "running":
 		return lipgloss.NewStyle().Foreground(theme.Info).Render(label)
-	case "queued":
+	case "queued", "cancelling":
 		return lipgloss.NewStyle().Foreground(theme.Warning).Render(label)
 	case "completed", "done", "success", "succeeded":
 		return lipgloss.NewStyle().Foreground(theme.Success).Render(label)

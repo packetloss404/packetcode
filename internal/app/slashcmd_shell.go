@@ -39,11 +39,19 @@ func (a *App) handleShell(args []string) (tea.Model, tea.Cmd) {
 		}
 		text, err = jobs.Output(args[1], offset, 0)
 	case len(args) == 3 && args[0] == "stop" && args[2] == "--yes":
+		pending, wait, stopErr := jobs.RequestStop(args[1])
+		if stopErr != nil {
+			err = stopErr
+			break
+		}
+		if pending {
+			a.conversation.AppendSystem(terminaltext.Clean(args[1] + " · stop requested · waiting for exit"))
+		}
 		session := a.deps.Sessions.Current().ID
 		return a, func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			result, err := jobs.Stop(ctx, args[1])
+			result, err := wait(ctx)
 			if err != nil {
 				result = err.Error()
 			}

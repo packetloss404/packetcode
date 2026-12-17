@@ -7,6 +7,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Transcript search finds phrases across soft wraps and keeps the selected
+  occurrence through resizing and new output. Turns, jobs and background
+  commands distinguish pending stop requests from final outcomes.
 - Shell prefix rules set to `ask` now prompt on matching commands inside
   chains and pipelines in Auto and Bypass. Uncertain matches can also
   prompt. Explicit denies continue to take precedence.
@@ -16,6 +19,10 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Workflow pipelines preview each stage and require confirmation. Bounded
+  recovery can retry read-only work or verification without replaying writes.
+- In Agent View, press `f` on a running job to follow filtered assistant
+  text and tool names without adding either to the foreground model's context.
 - The opt-in diagnostic log records live permission changes and remembered
   approvals without command text, rule patterns or free-form reasons.
 - Offline interactive restart tests and native Windows ConPTY checks cover

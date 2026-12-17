@@ -561,10 +561,12 @@ amount. Missing usage reports are tracked separately from missing rates.
 
 ## Recommended Next Work
 
-Follow the [seven remaining P2s in order](backlog.md#agreed-implementation-order).
-The [first three](backlog.md#implemented-since-v091) are implemented.
-Start with workflow pipelines, then live job transcripts and cross-line
-search with cancellation feedback to complete the proposed v0.10.0 scope.
+The [first six P2s](backlog.md#implemented-since-v091) in the proposed
+v0.10.0 scope are implemented. Run the [workflow, transcript and stop
+checks](testing.md#workflow-transcript-and-stop-checks) alongside the
+release checks. The [four remaining P2s](backlog.md#agreed-implementation-order)
+start with undo storage and result limits, followed by filesystem
+confinement, a read-only doctor tool and provider controls.
 
 Use the [MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio)
 and [shell sandbox and HTTP MCP checks](testing.md#shell-sandbox-and-remote-mcp)

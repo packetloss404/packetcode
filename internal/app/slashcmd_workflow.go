@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,6 +18,8 @@ import (
 //	/workflows list            list saved specs and active runs
 //	/workflows validate <name> validate a spec without executing it
 //	/workflows run [--computer <name>] <name>  start a workflow by name
+//	/workflows confirm <id> <stage-number>     authorize one pending stage
+//	/workflows recover <id> <code>             authorize one offered retry
 //	/workflows stop [id|all]   cancel a run (or every run)
 //	/workflows <id>            open the view focused on a run
 func (a *App) handleWorkflowCommand(args []string) (tea.Model, tea.Cmd) {
@@ -37,6 +41,8 @@ func (a *App) handleWorkflowCommand(args []string) (tea.Model, tea.Cmd) {
 		return a.handleWorkflowList()
 	case "run", "start":
 		return a.handleWorkflowRun(args[1:])
+	case "confirm", "recover":
+		return a.handleWorkflowApproval(strings.ToLower(args[0]), args[1:])
 	case "stop", "cancel":
 		return a.handleWorkflowStop(args[1:])
 	default:
@@ -71,6 +77,9 @@ func (a *App) handleWorkflowValidate(args []string) (tea.Model, tea.Cmd) {
 		"workflows validate: %s is valid (schema v%d, %d phases, %d steps, %d verified, %d unverified, retry cap %d)",
 		wf.Name, wf.SchemaVersion, len(wf.Phases), steps, verified, steps-verified, retries,
 	))
+	if len(wf.Stages) > 0 {
+		a.conversation.AppendSystem(a.workflowPreview(wf))
+	}
 	return a, nil
 }
 
@@ -94,6 +103,9 @@ func (a *App) handleWorkflowList() (tea.Model, tea.Cmd) {
 			b.WriteString(fmt.Sprintf("\n    %s  %-14s %-10s target=%s", r.ID, r.Workflow, r.State, workflowRunTarget(r)))
 			if strings.TrimSpace(r.Err) != "" {
 				b.WriteString(" — " + firstLine(r.Err))
+			}
+			if r.Confirmation != nil {
+				b.WriteString("\n" + a.workflowDecision(r))
 			}
 		}
 	}
@@ -129,6 +141,14 @@ func (a *App) handleWorkflowRun(args []string) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if len(wf.Stages) > 0 {
+		session := a.deps.Sessions.Current()
+		if session == nil {
+			a.conversation.AppendSystem("workflows run: a pipeline needs an active chat")
+			return a, nil
+		}
+		opts.SessionID = session.ID
+	}
 	run, err := a.workflow.StartWithOptions(context.Background(), wf, opts)
 	if err != nil {
 		a.conversation.AppendSystem("workflows run: " + err.Error())
@@ -138,15 +158,123 @@ func (a *App) handleWorkflowRun(args []string) (tea.Model, tea.Cmd) {
 	if opts.Computer != "" {
 		target = opts.Computer
 	}
+	if len(wf.Stages) > 0 {
+		snap, _ := a.workflow.Get(run.ID)
+		a.conversation.AppendSystem(fmt.Sprintf("[workflow:%s preview · %q]\n%s\n%s",
+			run.ID, wf.Name, a.workflowPreview(wf), a.workflowDecision(snap)))
+		return a, nil
+	}
 	a.conversation.AppendSystem(fmt.Sprintf("[workflow:%s started — %s · target %s] %s", run.ID, wf.Name, target, workflowShape(wf)))
 	a.workflowView.ShowFocused(a.workflow.List(), run.ID)
+	return a, nil
+}
+
+func (a *App) workflowPreview(wf workflow.Workflow) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d stages · each requires confirmation · job permissions still apply", len(wf.Stages))
+	if len(wf.Inputs) != 0 {
+		fmt.Fprintf(&b, "\nInputs %q", wf.Inputs)
+	}
+	pi := 0
+	for i, stage := range wf.Stages {
+		fmt.Fprintf(&b, "\nStage %d %q", i+1, stage.Name)
+		for range stage.Phases {
+			phase := wf.Phases[pi]
+			pi++
+			for _, step := range phase.Steps {
+				mode, access := "single", "read-only"
+				if step.Mode == workflow.StepParallel {
+					mode = fmt.Sprintf("parallel ×%d %q", len(step.FanOut), step.FanOut)
+				}
+				if step.Agent.AllowWrite {
+					access = "write · isolated worktree"
+				}
+				fmt.Fprintf(&b, "\n  %q / %q · %s · %s · %q/%q · %q", phase.Name, step.Name, access, mode,
+					cmp.Or(step.Agent.Provider, "default"), cmp.Or(step.Agent.Model, "default"), step.Agent.Prompt)
+				if step.Agent.SystemPrompt != "" {
+					fmt.Fprintf(&b, " · system %q", step.Agent.SystemPrompt)
+				}
+				if v := step.Verify; v != nil {
+					fmt.Fprintf(&b, "\n    read-only verifier receives evidence · %q/%q · %q · retry cap %d",
+						v.Provider, v.Model, v.Prompt, step.Retry.Max)
+					if v.SystemPrompt != "" {
+						fmt.Fprintf(&b, " · system %q", v.SystemPrompt)
+					}
+				} else {
+					b.WriteString(" · unverified")
+				}
+			}
+		}
+	}
+	return a.deps.Config.OutputFilter().Text(b.String())
+}
+
+func (a *App) workflowDecision(run workflow.RunSnapshot) string {
+	c := run.Confirmation
+	if c == nil {
+		return ""
+	}
+	if cur := a.deps.Sessions.Current(); cur == nil || cur.ID != run.SessionID {
+		return "Return to the originating chat to confirm this pipeline."
+	}
+	stage := run.Stages[c.Stage-1]
+	target := cmp.Or(run.TargetLabel(), a.deps.ComputerID, "active workspace")
+	if run.Computer == "" {
+		target += " " + a.deps.WorkingDir
+	}
+	what := fmt.Sprintf("Stage %d %q · target %q", c.Stage, stage.Name, target)
+	cmd := fmt.Sprintf("/workflows confirm %s %d", run.ID, c.Stage)
+	if c.RecoveryCode != "" {
+		action := "retry read-only work and verify"
+		if c.VerifierOnly {
+			action = "retry only the read-only verifier on existing work"
+		}
+		what += fmt.Sprintf(" · step %q failed (%q) · %s · attempt %d/%d",
+			c.Step, firstLine(c.Reason), action, c.Attempt, c.MaxAttempts)
+		cmd = fmt.Sprintf("/workflows recover %s %s", run.ID, c.RecoveryCode)
+	} else if stage.WriteJobs > 0 {
+		what += fmt.Sprintf(" · %d write-enabled job(s)", stage.WriteJobs)
+	} else {
+		what += " · read-only"
+	}
+	return fmt.Sprintf("%s · confirm by %s with %s or /workflows stop %s",
+		a.deps.Config.OutputFilter().Text(what), c.Expires.Local().Format("15:04:05"), cmd, run.ID)
+}
+
+func (a *App) handleWorkflowApproval(action string, args []string) (tea.Model, tea.Cmd) {
+	if len(args) != 2 {
+		a.conversation.AppendSystem("workflows: use /workflows confirm <id> <stage-number> or /workflows recover <id> <code>")
+		return a, nil
+	}
+	run, ok := a.workflow.Get(args[0])
+	cur := a.deps.Sessions.Current()
+	if !ok || run.Confirmation == nil || cur == nil || run.SessionID != cur.ID {
+		a.conversation.AppendSystem("workflows: no pending confirmation for that run in this chat")
+		return a, nil
+	}
+	var err error
+	if action == "confirm" {
+		stage, parseErr := strconv.Atoi(args[1])
+		if parseErr != nil {
+			a.conversation.AppendSystem("workflows confirm: expected a stage number")
+			return a, nil
+		}
+		err = a.workflow.Confirm(run.ID, stage)
+	} else {
+		err = a.workflow.Recover(run.ID, args[1])
+	}
+	if err != nil {
+		a.conversation.AppendSystem("workflows: " + err.Error())
+	} else {
+		a.conversation.AppendSystem(fmt.Sprintf("[workflow:%s · stage %d confirmed · /workflows %s to inspect]", run.ID, run.Confirmation.Stage, run.ID))
+	}
 	return a, nil
 }
 
 func (a *App) handleWorkflowStop(args []string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 || strings.EqualFold(args[0], "all") {
 		n := a.workflow.CancelAll()
-		a.conversation.AppendSystem(fmt.Sprintf("workflows stop: cancelled %d run(s)", n))
+		a.conversation.AppendSystem(fmt.Sprintf("workflows stop: cancellation requested for %d run(s)", n))
 		if a.workflowView.Visible() {
 			a.workflowView.SetRuns(a.workflow.List())
 		}
@@ -189,6 +317,13 @@ func (a *App) handleWorkflowCancel(id string) (tea.Model, tea.Cmd) {
 // handleWorkflowUpdate reacts to a run state change delivered off-thread. On a
 // terminal transition it appends a one-line system message summarising the run.
 func (a *App) handleWorkflowUpdate(run workflow.RunSnapshot) (tea.Model, tea.Cmd) {
+	// The first stage preview is synchronous with /workflows run. Subsequent
+	// requests arrive asynchronously and may already have been consumed.
+	if c := run.Confirmation; c != nil && (c.Stage > 1 || c.RecoveryCode != "") {
+		if current, ok := a.workflow.Get(run.ID); ok && current.Confirmation != nil && *current.Confirmation == *c {
+			a.conversation.AppendSystem(a.workflowDecision(run))
+		}
+	}
 	if !run.State.IsTerminal() {
 		return a, nil
 	}

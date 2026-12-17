@@ -364,13 +364,17 @@ Open `/agents`, or press Left Arrow from an empty idle prompt. In list mode:
 | `n` | Focus the new-task composer. |
 | `Up`/`Down`, `j`/`k` | Move selection. |
 | `p` | Peek at output. |
+| `f` | Follow a running agent's filtered output without sending it to the foreground model. |
 | `Enter` or `o` | Open the transcript. |
 | `c` | Cancel an active job. |
 | `i` | Inject a terminal result into foreground context. |
 | `x` | Ignore a terminal result. |
 | `Esc` | Clear a composer draft, return to the list, or close the view. |
 
-Live transcript refresh preserves your scroll position unless you were already at the bottom. Jobs are grouped by needs-input, working, completed, failed, cancelled, and abandoned state.
+Scroll up to pause automatic scrolling, then press `G` to catch up. Search
+with `/` across soft wraps. The selected occurrence stays anchored as the
+terminal resizes and new output arrives, while it remains in the buffer.
+An agent shows pending cancellation until the worker reports its outcome.
 
 ### Result lifecycle
 
@@ -435,13 +439,20 @@ Workflows give repeated orchestration a declarative shape. Phases execute in ord
 /workflows run --computer production review
 /workflows run review target="the staged diff"
 /workflows <run-id>
+/workflows confirm <run-id> <stage-number>
+/workflows recover <run-id> <code>
 /workflows stop <run-id>
 /workflows stop all
 ```
 
 In a remote foreground session, work agents, retries, and verifiers inherit the active computer. From a local session, `--computer <name>` routes the entire run to one registered computer. Remote sessions load built-in and local user workflow definitions; remote project definition discovery is deferred to avoid blocking the TUI on SFTP. Each write-enabled workflow agent gets a separate worktree, so later steps see its summary rather than unmerged files; use one write step for a cohesive migration.
 
-Example `.packetcode/workflows/focused-review.toml`:
+Add [stages](workflows.md) to preview the pipeline and confirm each stage
+in the originating chat. A recovery code authorizes only the offered
+read-only retry or verifier check. It cannot replay a write or increase
+the run's retry, agent or token limits.
+
+Example `.packetcode/workflows/focused-review.toml`
 
 ```toml
 schema_version = 1

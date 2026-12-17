@@ -75,6 +75,9 @@ type PeekMsg struct{ JobID string }
 // OpenMsg is emitted when the user requests the full job view.
 type OpenMsg struct{ JobID string }
 
+// FollowMsg opens the redacted live view of the selected running job.
+type FollowMsg struct{ JobID string }
+
 // CancelMsg is emitted when the user requests cancellation for a job.
 type CancelMsg struct{ JobID string }
 
@@ -299,6 +302,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case "enter", "o", "O":
 		return m, m.emitForSelection(func(id string) tea.Msg { return OpenMsg{JobID: id} })
+	case "f", "F":
+		if job, ok := m.selectedJob(); ok && job.State == StateRunning {
+			return m, emit(FollowMsg{JobID: job.ID})
+		}
+		return m, nil
 	case "c", "C":
 		if job, ok := m.selectedJob(); !ok || !canCancel(job) {
 			return m, nil
@@ -356,10 +364,18 @@ func (m Model) summary(w int) string {
 }
 
 func (m Model) footerText() string {
-	parts := []string{"↑/↓ move", "p peek", "enter open", "n new task"}
+	parts := []string{"↑/↓ move", "p peek", "enter open"}
+	// The prompt directly below the list also advertises n. Leave room
+	// for the selected job's actions on narrow screens.
+	if m.modalWidth() >= 82 {
+		parts = append(parts, "n new task")
+	}
 	if job, ok := m.selectedJob(); ok {
 		if job.NeedsInput {
 			parts = append([]string{"a answer"}, parts...)
+		}
+		if job.State == StateRunning {
+			parts = append(parts, "f follow")
 		}
 		if canCancel(job) {
 			parts = append(parts, "c cancel")
@@ -687,6 +703,9 @@ func (m Model) renderJobRow(j Job, selected bool, w int) string {
 }
 
 func statusBadge(j Job) string {
+	if cancelling(j) {
+		return "cancelling"
+	}
 	switch {
 	case j.NeedsApproval:
 		return "approval"
@@ -754,7 +773,11 @@ func abandonCauseLabel(j Job) string {
 // canCancel is false for every terminal state, abandoned included. There is
 // nothing left to stop, and offering the key implies the job is still live.
 func canCancel(j Job) bool {
-	return groupForState(j.State) == groupActive
+	return groupForState(j.State) == groupActive && !cancelling(j)
+}
+
+func cancelling(j Job) bool {
+	return groupForState(j.State) == groupActive && j.LastActivity == "cancelling"
 }
 
 // canDecideResult is true for abandoned jobs. Whatever partial work and error
@@ -816,6 +839,9 @@ func newestTime(j Job) time.Time {
 }
 
 func rowMessage(j Job) string {
+	if cancelling(j) {
+		return "cancellation requested"
+	}
 	if j.NeedsApproval {
 		return "needs approval: " + nonEmpty(j.LastMessage, j.Prompt)
 	}

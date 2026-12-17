@@ -347,20 +347,14 @@ func (a *App) startNextQueuedInput() (tea.Model, tea.Cmd) {
 }
 
 func (a *App) setOperation(label string) {
+	a.turnProgress = turnProgress{}
 	a.operationLabel = label
 	a.operationStarted = time.Now()
 	a.refreshTopBar()
 }
 
-func (a *App) markOperationCancelling() {
-	a.operationLabel = "cancelling"
-	if a.operationStarted.IsZero() {
-		a.operationStarted = time.Now()
-	}
-	a.refreshTopBar()
-}
-
 func (a *App) clearOperation() {
+	a.turnProgress = turnProgress{}
 	a.operationLabel = ""
 	a.operationStarted = time.Time{}
 	a.refreshTopBar()
@@ -460,6 +454,7 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		a.conversation.AppendAgentReasoning(modelID, providerSlug, ev.Text)
 
 	case agent.EventToolCallProposed:
+		a.turnProgress.tool = ev.ToolCall.Name
 		a.flushGoalText()
 		// A tool preamble is never the final answer of a self-paced loop.
 		a.lastAgentText = ""
@@ -483,6 +478,7 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		return a, a.bufferToolOutput(ev.CallID, ev.Chunk)
 
 	case agent.EventToolCallExecuted:
+		a.turnProgress.tool = ""
 		// The authoritative result is about to commit. Drop any unflushed
 		// streamed preview for this call so it cannot render twice (the
 		// committed result is the single copy).
@@ -493,6 +489,7 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		}
 
 	case agent.EventToolCallRejected:
+		a.turnProgress.tool = ""
 		reason := ev.Text
 		if reason == "" {
 			reason = "user rejected the proposed action"
@@ -509,20 +506,17 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		a.refreshTopBar()
 
 	case agent.EventDone:
-		// EventDone is the channel-close signal at the agent level. The
-		// channel close itself produces agentDoneMsg.
+		a.turnProgress.terminal = ev.Type
 
 	case agent.EventError:
-		// A ctx.Canceled chain (from Ctrl+C) renders as a dim system
-		// line reading "turn cancelled" rather than the alarming
-		// "error: context canceled" text. Provider errors wrap with
-		// %w, so errors.Is walks the whole chain.
-		if isCancellation(ev.Error) {
-			a.conversation.AppendSystem("turn cancelled")
-		} else if ev.Error != nil {
-			a.conversation.AppendError(ev.Error.Error())
-		} else {
-			a.conversation.AppendError("turn failed without an error description")
+		a.turnProgress.terminal = ev.Type
+		a.turnProgress.cancelled = isCancellation(ev.Error)
+		if !a.turnProgress.cancelled {
+			if ev.Error != nil {
+				a.conversation.AppendError(ev.Error.Error())
+			} else {
+				a.conversation.AppendError("turn failed without an error description")
+			}
 		}
 		a.turnFailed = true
 		if a.cancelTurn != nil {

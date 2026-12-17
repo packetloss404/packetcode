@@ -221,7 +221,7 @@ func formatAgentPeek(snap jobs.Snapshot) string {
 	if snap.ComputerName != "" {
 		target = snap.ComputerName
 	}
-	head := fmt.Sprintf("[agent:%s — %s · %s · %s]", snap.ID, snap.State.String(), target, prov)
+	head := fmt.Sprintf("[agent:%s — %s · %s · %s]", snap.ID, snap.DisplayState(), target, prov)
 	if body == "" {
 		return head
 	}
@@ -508,6 +508,35 @@ func (a *App) handleAgentIgnore(id string) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
+func (a *App) handleAgentFollow(id string) (tea.Model, tea.Cmd) {
+	// A queued key action can arrive after the list closed or selection changed.
+	if a.jobs == nil || !a.agentView.Visible() || a.agentDispatchFocused ||
+		a.jobsPanel.Visible() || a.agentView.SelectedID() != id {
+		return a, nil
+	}
+	if snap, msgs, ok := a.jobs.LiveTranscript(id); ok && snap.State == jobs.StateRunning {
+		a.jobsPanel.ShowLive(snap, msgs)
+	}
+	return a, nil
+}
+
+func (a *App) refreshJobTranscript(snap jobs.Snapshot) {
+	if a.jobs == nil || !a.jobsPanel.Visible() || a.jobsPanel.JobID() != snap.ID {
+		return
+	}
+	// Keep the redacted source even on completion and out-of-order updates.
+	// Only an explicit open should ever display the saved job history.
+	if a.jobsPanel.Live() {
+		if current, msgs, ok := a.jobs.LiveTranscript(snap.ID); ok {
+			a.jobsPanel.RefreshJob(current, msgs)
+		}
+		return
+	}
+	if msgs, ok := a.jobs.Transcript(snap.ID); ok {
+		a.jobsPanel.RefreshJob(snap, msgs)
+	}
+}
+
 func (a *App) openJobTranscript(id, label string) (tea.Model, tea.Cmd) {
 	snap, ok := a.jobs.Get(id)
 	if !ok {
@@ -566,7 +595,7 @@ func (a *App) handleCancelCommand(args []string) (tea.Model, tea.Cmd) {
 	target := args[0]
 	if target == "all" {
 		n := a.jobs.CancelAll()
-		a.conversation.AppendSystem(fmt.Sprintf("[cancelled %d jobs]", n))
+		a.conversation.AppendSystem(fmt.Sprintf("[cancellation requested for %d %s]", n, plural(n, "job", "jobs")))
 		a.refreshTopBar()
 		if a.agentView.Visible() {
 			a.agentView.SetJobs(a.jobs.List())
@@ -634,7 +663,7 @@ func renderJobsTable(snaps []jobs.Snapshot) string {
 			target = s.ComputerName
 		}
 		fmt.Fprintf(&b, "%-8s %-10s %-12s %-9s %-23s %-6s %-12s %s\n",
-			s.ID, trunc(s.State.String(), 10), trunc(target, 12), trunc(rootMode, 9), trunc(prov, 23), age, trunc(tok, 12), prompt)
+			s.ID, trunc(s.DisplayState(), 10), trunc(target, 12), trunc(rootMode, 9), trunc(prov, 23), age, trunc(tok, 12), prompt)
 		if wt := worktreeSummary(s); wt != "" {
 			fmt.Fprintf(&b, "      %s\n", wt)
 		}

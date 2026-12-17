@@ -19,6 +19,41 @@ import (
 
 const fakeJobKey = "test-job-key-9e53"
 
+func TestShellStopPendingUntilExit(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	j := &shellJob{id: "sh_test", status: "running", cancel: cancel, done: make(chan struct{})}
+	s := &ShellJobs{jobs: []*shellJob{j}}
+	expired, expire := context.WithCancel(context.Background())
+	expire()
+	_, err := s.Stop(expired, j.id)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, ctx.Err())
+	pending, wait, err := s.RequestStop(j.id)
+	require.NoError(t, err)
+	require.True(t, pending)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.True(t, s.Running())
+	_, err = wait(expired)
+	require.ErrorContains(t, err, "teardown unconfirmed")
+	status, err := s.Status(j.id)
+	require.NoError(t, err)
+	require.Contains(t, status, "waiting for exit")
+	output, err := s.Output(j.id, 0, 0)
+	require.NoError(t, err)
+	require.Contains(t, output, "waiting for exit")
+	j.status = "shell exited · process tree NOT confirmed stopped"
+	close(j.done)
+	pending, _, err = s.RequestStop(j.id)
+	require.NoError(t, err)
+	require.False(t, pending)
+	s.jobs = nil // a chat switch cannot redirect the original waiter
+	status, err = wait(context.Background())
+	require.NoError(t, err)
+	require.Contains(t, status, "NOT confirmed stopped")
+	require.NotContains(t, status, "waiting")
+}
+
 func shellTestRig(t *testing.T) (*Registry, *ShellJobs, *toolout.Store) {
 	t.Helper()
 	store, err := toolout.Open(t.TempDir(), toolout.Options{})

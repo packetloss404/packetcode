@@ -12,10 +12,25 @@ Agent View opens in list mode. Press `n` to focus the task composer, then
 Enter to start a read-only agent. Esc returns from the composer to the list
 and a second Esc closes the workspace.
 
-### Find a line in a transcript
+### Follow a running agent
 
-Press `/` and type part of a visible line. Search ignores case and follows
-the current terminal wrapping. While typing, use the up and down arrows
+Select a running job and press `f`. The live view shows recent assistant text
+and tool names. It filters secrets before display and omits prompts, reasoning,
+tool arguments, tool results and answers to questions. It holds up to 24
+messages and 16 KiB of content. Look for a notice when output is clipped.
+The view keeps the same filtered history when the job ends. Use Enter or
+`o` from the list to inspect the ordinary transcript separately.
+
+Scrolling up pauses automatic scrolling. Press `G` or End to catch up.
+Closing the view leaves the job running. Following a job does not add its
+output to the foreground model's context.
+
+### Find text in a transcript
+
+Press `/` and type a phrase. Search ignores case and matches across soft
+wraps within one line of the original text. Resizing or receiving new
+output keeps the selected occurrence in view while it remains available.
+While typing, use the up and down arrows
 to step through results. Press Enter to keep the query, then `n` or `N`
 to move forward or back. Esc clears the search before it closes the view.
 `G` or End returns to the latest output. The same controls work in the
@@ -30,8 +45,9 @@ Jobs are grouped into Needs Input, Working, Completed, Failed, and Cancelled. Ro
 | `n` | Focus the new-agent task composer. |
 | Up/Down or `j`/`k` | Move. |
 | `p` | Peek at current/completed output. |
+| `f` | Follow a running agent's filtered output. |
 | Enter or `o` | Open transcript. |
-| `c` | Cancel an active job. |
+| `c` | Request cancellation. The row shows pending cancellation until the worker reports its outcome. |
 | `a` | Return to chat to answer the selected job's question. |
 | `i` | Inject a completed result into foreground context. |
 | `x` | Ignore a completed result. |

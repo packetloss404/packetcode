@@ -241,7 +241,7 @@ func (j *shellJob) wait(ctx context.Context, cmd *computers.ShellCommand, group 
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		status = "timed out · " + describeTeardown(&outcome)
 	case ctx.Err() != nil:
-		status = "stopped by request · " + describeTeardown(&outcome)
+		status = "shell exited after stop request · " + describeTeardown(&outcome)
 	case err != nil:
 		status = fmt.Sprintf("failed · exit %d", cmd.ProcessState.ExitCode())
 	}
@@ -308,21 +308,45 @@ func (s *ShellJobs) Output(id string, offset int64, limit int) (string, error) {
 }
 
 func (s *ShellJobs) Stop(ctx context.Context, id string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	_, wait, err := s.RequestStop(id)
+	if err != nil {
+		return "", err
+	}
+	return wait(ctx)
+}
+
+// RequestStop signals a running shell synchronously and returns a waiter
+// bound to this job, even if the chat changes while teardown is pending.
+// A completed job returns its original outcome immediately.
+func (s *ShellJobs) RequestStop(id string) (pending bool, wait func(context.Context) (string, error), err error) {
 	s.mu.Lock()
 	j, err := s.findLocked(id)
 	s.mu.Unlock()
 	if err != nil {
-		return "", err
+		return false, nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return "", err
+	const stopping = "stop requested · waiting for exit"
+	j.mu.Lock()
+	if j.status == "running" {
+		j.status = stopping
 	}
-	j.cancel()
+	pending = j.status == stopping
+	j.mu.Unlock()
+	if pending {
+		j.cancel()
+	}
+	return pending, j.waitForExit, nil
+}
+
+func (j *shellJob) waitForExit(ctx context.Context) (string, error) {
 	select {
 	case <-j.done:
-		return s.Status(id)
+		return j.summary(), nil
 	case <-ctx.Done():
-		return "", fmt.Errorf("stop requested, teardown unconfirmed: %w", ctx.Err())
+		return "", fmt.Errorf("%s · stop requested, teardown unconfirmed: %w", j.id, ctx.Err())
 	}
 }
 

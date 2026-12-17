@@ -16,7 +16,7 @@
 
 
 
- ↑/↓ move · p peek · enter open · n new task · c cancel · Esc return
+ ↑/↓ move · p peek · enter open · f follow · c cancel · Esc return
 ────────────────────────────────────────────────────────────────────────
 ❯ press n to dispatch a new agent
 ────────────────────────────────────────────────────────────────────────
@@ -45,7 +45,7 @@
 12:16-38 fg=e1e1e8
 12:67-71 fg=494960
 13:2-60 fg=494960
-19:2-68 fg=494960
+19:2-66 fg=494960
 20:1-72 fg=2a2a3c
 21:1-2 fg=white
 21:3-33 fg=494960

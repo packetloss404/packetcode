@@ -1,5 +1,5 @@
 ---
-description: Write or debug a packetcode workflow TOML - schema_version 1, phases, single and parallel steps, template bindings, verifier pass_contract, and retry caps. Use when authoring .packetcode/workflows/<name>.toml.
+description: Write or debug a packetcode workflow TOML - schema_version 1, pipeline stages, phases, single and parallel steps, template bindings, verifier pass_contract, and retry caps. Use when authoring .packetcode/workflows/<name>.toml.
 ---
 
 # Authoring a packetcode workflow
@@ -62,10 +62,10 @@ max = 2
 
 Step overrides: `provider`, `model`, `system_prompt`, and `allow_write = true`
 (which opts the step into normal write-agent policy and worktree behaviour). A
-phase may set `continue_on_error = true`.
+phase outside a pipeline may set `continue_on_error = true`.
 
 Template values: `{{.inputs.<name>}}`, `{{.steps.<bind>}}` (an earlier step's
-final summaries - requires that step to declare `bind`), `{{.item}}` (current
+final summaries, with `bind` defaulting to the step name), `{{.item}}` (current
 `fan_out` value), `{{.result}}` and `{{.attempt}}` (verifier prompts only).
 
 ## The thing that trips people up
@@ -75,9 +75,35 @@ prior summaries through bindings but **do not inherit prior filesystem edits**.
 Keep one cohesive mutation inside one write step. Do not split "edit" and "fix
 up the edit" across two steps and expect the second to see the first's files.
 
-Likewise, each write-capable retry is a fresh job with a fresh worktree.
+Outside a pipeline, each write-capable retry is a fresh job with a fresh worktree.
 packetcode does not merge attempt worktrees, apply the winner, or clean up
 discarded attempts.
+
+## Optional pipeline stages
+
+To gate the two phases in the example, add these tables before `[[phases]]`.
+
+```toml
+[[stages]]
+name = "inspect"
+phases = ["analysis"]
+
+[[stages]]
+name = "report"
+phases = ["synthesis"]
+```
+
+Give each stage and phase a unique name. List every phase once in order.
+Empty stages and `continue_on_error = true` are refused. Pipeline runs
+preview the frozen definition before starting. The user must enter
+`/workflows confirm <run-id> <stage-number>` in the originating chat for
+each stage, starting at 1. Confirmations expire after five minutes.
+
+Within the verified step's existing retry limit, a pipeline may offer
+`/workflows recover <run-id> <code>` to retry a failed read-only step or
+rerun an inconclusive verifier against existing work. Recovery never
+repeats writes. An explicitly rejected write, cancellation, timeout or
+exhausted budget stops the pipeline. Runs cannot continue after restart.
 
 ## Verifiers
 
@@ -104,9 +130,9 @@ so when you propose it.
 
 `retry.max` counts **additional** attempts after the first; absent or zero means
 none. A failed verifier's reason is appended to the next work prompt. The cap
-cannot be raised by model output or nested work. Retry is driven by a completed
-verifier verdict only - an operational failure (spawn error, cancellation, tool
-failure) fails the step immediately rather than being retried.
+cannot be raised by model output or nested work. Outside pipelines,
+verification failures can trigger automatic retries. Operational work
+failures fail the step immediately.
 
 Every work agent and verifier counts against the per-run 16-agent guard, the
 global job limits, and `workflow_token_budget`. An in-flight parallel fan-out may

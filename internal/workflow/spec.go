@@ -106,11 +106,19 @@ type Phase struct {
 	ContinueOnError bool
 }
 
+// Stage groups consecutive phases behind one explicit user decision. When
+// present, the stages must cover every phase exactly once, in order.
+type Stage struct {
+	Name   string   `toml:"name"`
+	Phases []string `toml:"phases"`
+}
+
 // Workflow is a named, reusable orchestration spec.
 type Workflow struct {
 	SchemaVersion int
 	Name          string
 	Inputs        map[string]string
+	Stages        []Stage
 	Phases        []Phase
 }
 
@@ -120,7 +128,8 @@ type Workflow struct {
 // Placement deliberately lives outside schema-versioned TOML: every work
 // attempt, retry, and verifier in one run executes against the same target.
 type RunOptions struct {
-	Computer string
+	Computer  string
+	SessionID string // originating chat for interactive confirmations
 }
 
 // VerificationState is the user-visible verification outcome for a step.
@@ -171,6 +180,7 @@ type RunState string
 
 const (
 	RunPending   RunState = "pending"
+	RunWaiting   RunState = "waiting"
 	RunRunning   RunState = "running"
 	RunCompleted RunState = "completed"
 	RunFailed    RunState = "failed"
@@ -221,13 +231,36 @@ type PhaseSnapshot struct {
 	Steps []StepSnapshot
 }
 
+type StageSnapshot struct {
+	Name       string
+	FirstPhase int // zero-based position in RunSnapshot.Phases
+	WriteJobs  int // includes each write-enabled fan-out item
+	State      RunState
+}
+
+// Confirmation pauses the driver before a stage or a bounded recovery. A
+// recovery has its own one-use code so a repeated stage approval cannot retry.
+type Confirmation struct {
+	Stage        int // one-based
+	Expires      time.Time
+	RecoveryCode string
+	Step         string
+	Attempt      int
+	MaxAttempts  int
+	VerifierOnly bool
+	Reason       string
+}
+
 // RunSnapshot is a safe-to-copy projection of a Run for UI consumption. The
 // engine produces a fresh RunSnapshot on every state transition.
 type RunSnapshot struct {
 	ID           string
+	SessionID    string
 	Workflow     string
 	State        RunState
 	Err          string
+	Stages       []StageSnapshot
+	Confirmation *Confirmation
 	Phases       []PhaseSnapshot
 	StartedAt    time.Time
 	FinishedAt   time.Time

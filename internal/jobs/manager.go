@@ -1394,6 +1394,14 @@ func (m *Manager) stampSnapshotLocked(j *Job, at time.Time, activity, message st
 		j.CreatedAt = at
 	}
 	j.UpdatedAt = at
+	// A late chunk, worktree update or approval must not hide an outstanding
+	// cancellation while the worker is draining.
+	if !j.State.IsTerminal() && normalizeCancelRequest(j.CancelRequest) != CancelRequestNone {
+		if activity != "cancelling" {
+			activity, message = "cancelling", ""
+		}
+		needsInput, needsApproval = false, false
+	}
 	if activity != "" {
 		j.LastActivity = activity
 	}
@@ -1429,6 +1437,9 @@ func (m *Manager) markTerminalCause(j *Job, newState State, cause AbandonCause, 
 		return
 	}
 	j.State = newState
+	if j.LastActivity == "cancelling" {
+		j.LastMessage = ""
+	}
 	if newState == StateAbandoned {
 		j.AbandonCause = normalizeAbandonCause(cause)
 	}
@@ -1515,18 +1526,22 @@ func (m *Manager) markRunning(j *Job) error {
 func (m *Manager) updateActivity(j *Job, activity, message string, needsInput, needsApproval bool) {
 	// Only the first 160 runes are visible. Bound the scan as the response
 	// grows, and never publish a partial key to a subscriber or job record.
-	message = strings.TrimSpace(message)
-	if len(message) > 160*4 {
-		message = message[:160*4]
-	}
-	safe, _, _ := m.cfg.OutputFilter.Split(message)
-	message = redact.Common(safe)
+	preview := liveText(m.cfg.OutputFilter, message[:min(len(message), 160*4)], false)
 	m.mu.Lock()
 	if j.State.IsTerminal() {
 		m.mu.Unlock()
 		return
 	}
-	m.stampSnapshotLocked(j, time.Now().UTC(), activity, message, needsInput, needsApproval)
+	if activity == activityResponding {
+		// Once clipped, further deltas in this reply cannot change either
+		// view. Avoid queueing identical snapshots for every token.
+		if len(j.live.current) > maxLiveBytes && j.LastActivity == activity {
+			m.mu.Unlock()
+			return
+		}
+		j.live.setReply(message)
+	}
+	m.stampSnapshotLocked(j, time.Now().UTC(), activity, preview, needsInput, needsApproval)
 	subs := snapshotCallbacks(m.subscribers)
 	snap := snapshotOf(j)
 	persisted := toPersisted(j)

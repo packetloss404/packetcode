@@ -102,13 +102,18 @@ type Run struct {
 	ComputerName string
 	WorkingDir   string
 
-	mu        sync.Mutex
-	state     RunState
-	err       error
-	phases    []PhaseResult
-	cancel    context.CancelFunc
-	cancelled bool
-	children  map[string]struct{}
+	mu           sync.Mutex
+	sessionID    string
+	state        RunState
+	err          error
+	phases       []PhaseResult
+	stages       []StageSnapshot
+	stage        int // one-based, zero for a phase-only run
+	confirmation *Confirmation
+	approved     chan struct{}
+	cancel       context.CancelFunc
+	cancelled    bool
+	children     map[string]struct{}
 }
 
 // Start validates wf, registers a new run, and launches its driver goroutine
@@ -135,12 +140,30 @@ func (e *Engine) StartWithOptions(ctx context.Context, wf Workflow, opts RunOpti
 
 	run := &Run{
 		ID:        newRunID(),
+		sessionID: opts.SessionID,
 		Workflow:  wf.Name,
 		Computer:  strings.TrimSpace(opts.Computer),
 		StartedAt: time.Now().UTC(),
 		state:     RunPending,
 		cancel:    cancel,
 		children:  make(map[string]struct{}),
+	}
+	if len(wf.Stages) > 0 {
+		wf = freezePipeline(wf)
+		pi := 0
+		for _, stage := range wf.Stages {
+			snap := StageSnapshot{Name: stage.Name, FirstPhase: pi}
+			for range stage.Phases {
+				for _, step := range wf.Phases[pi].Steps {
+					if step.Agent.AllowWrite {
+						snap.WriteJobs += workAgents(step)
+					}
+				}
+				pi++
+			}
+			run.stages = append(run.stages, snap)
+		}
+		run.requestConfirmation(Confirmation{Stage: 1})
 	}
 	// Pre-build the phase/step skeleton so snapshots have structure before
 	// any agent has been spawned.
@@ -175,8 +198,10 @@ func (e *Engine) StartWithOptions(ctx context.Context, wf Workflow, opts RunOpti
 // sequentially, and each step's agents per its mode. It fails fast on the
 // first step error unless the phase is marked ContinueOnError.
 func (e *Engine) drive(ctx context.Context, run *Run, wf Workflow) {
-	run.setState(RunRunning)
-	e.emit(run)
+	if len(run.stages) == 0 {
+		run.setState(RunRunning)
+		e.emit(run)
+	}
 
 	e.mu.Lock()
 	maxAgents := e.maxAgents
@@ -189,6 +214,22 @@ func (e *Engine) drive(ctx context.Context, run *Run, wf Workflow) {
 
 outer:
 	for pi, ph := range wf.Phases {
+		if len(run.stages) != 0 && pi == run.stages[run.stage-1].FirstPhase {
+			if pi > 0 {
+				if firstErr = workflowBudgetError(run, tokenBudget); firstErr != nil {
+					break
+				}
+				if spawned >= maxAgents {
+					firstErr = fmt.Errorf("workflow agent cap reached before stage %d", run.stage)
+					break
+				}
+				run.requestConfirmation(Confirmation{Stage: run.stage})
+				e.emit(run)
+			}
+			if firstErr = e.waitForConfirmation(ctx, run); firstErr != nil {
+				break
+			}
+		}
 		for si, st := range ph.Steps {
 			if err := workflowBudgetError(run, tokenBudget); err != nil {
 				// Guarded like the ctx.Err() check below it. In a
@@ -222,6 +263,11 @@ outer:
 					break outer
 				}
 			}
+		}
+		if run.stage < len(run.stages) && run.stages[run.stage].FirstPhase == pi+1 {
+			run.mu.Lock()
+			run.stage++
+			run.mu.Unlock()
 		}
 	}
 
@@ -289,6 +335,8 @@ func (e *Engine) runStep(
 
 	maxAttempts := st.Retry.Max + 1
 	lastVerifyReason := ""
+	staged := len(run.stages) != 0
+	verifierOnly := false
 	for attemptNumber := 1; attemptNumber <= maxAttempts; attemptNumber++ {
 		if err := workflowBudgetError(run, tokenBudget); err != nil {
 			sr.Err = err
@@ -307,13 +355,18 @@ func (e *Engine) runStep(
 			preview.JobIDs = append([]string(nil), current.JobIDs...)
 			e.publishStep(run, pi, si, preview)
 		}
-		attempt := e.runWorkAttempt(
-			ctx, run, st, inputs, steps, attemptNumber, lastVerifyReason,
-			spawned, maxAgents, tokenBudget > 0, progress,
-		)
+		// A verifier recovery reuses the original worktree and evidence.
+		// Its own attempt contains only the new verifier's usage and job.
+		attempt := AttemptResult{Number: attemptNumber}
+		if !verifierOnly {
+			attempt = e.runWorkAttempt(
+				ctx, run, st, inputs, steps, attemptNumber, lastVerifyReason,
+				spawned, maxAgents, tokenBudget > 0, progress,
+			)
+			sr.Agents = append([]jobs.Result(nil), attempt.Agents...)
+			sr.JobIDs = append([]string(nil), attempt.JobIDs...)
+		}
 		sr.Attempts = append(sr.Attempts, attempt)
-		sr.Agents = append([]jobs.Result(nil), attempt.Agents...)
-		sr.JobIDs = append([]string(nil), attempt.JobIDs...)
 		if attempt.Err != nil {
 			sr.Err = attempt.Err
 			if st.Verify != nil {
@@ -321,6 +374,15 @@ func (e *Engine) runStep(
 				sr.VerifyReason = "work attempt failed before verification: " + attempt.Err.Error()
 			}
 			publish()
+			if staged && attemptNumber < maxAttempts && recoverableReadFailure(st, attempt) {
+				sr.Err = e.waitForRecovery(ctx, run, st, attemptNumber+1, maxAgents-*spawned, tokenBudget, sr.VerifyReason, false)
+				if sr.Err == nil {
+					sr.Verification = VerificationPending
+					lastVerifyReason = ""
+					continue
+				}
+				publish()
+			}
 			return sr
 		}
 
@@ -340,12 +402,12 @@ func (e *Engine) runStep(
 			return sr
 		}
 
-		workEvidence := verifierEvidenceOf(attempt.Agents)
+		workEvidence := verifierEvidenceOf(sr.Agents)
 		if strings.TrimSpace(workEvidence) == "" {
 			workEvidence = "(the work agents returned no evidence)"
 		}
 		verifierResult, verifierID, verifierErr := e.runVerifier(
-			ctx, run, st, inputs, steps, workEvidence, workspaceForVerifier(attempt.Agents), attemptNumber,
+			ctx, run, st, inputs, steps, workEvidence, workspaceForVerifier(sr.Agents), attemptNumber,
 			spawned, maxAgents, tokenBudget > 0,
 			func(id string) {
 				sr.Attempts[len(sr.Attempts)-1].VerifierJobID = id
@@ -361,6 +423,7 @@ func (e *Engine) runStep(
 
 		verdict := VerificationFailed
 		reason := ""
+		inconclusive := verifierErr != nil
 		if verifierErr != nil {
 			reason = verifierErr.Error()
 		} else {
@@ -369,6 +432,7 @@ func (e *Engine) runStep(
 			verdict = parsed
 			reason = parsedReason
 			if parseErr != nil {
+				inconclusive = true
 				reason = parseErr.Error()
 			}
 		}
@@ -387,6 +451,21 @@ func (e *Engine) runStep(
 			return sr
 		}
 		lastVerifyReason = firstNonEmpty(reason, "verifier returned fail")
+		if attemptNumber < maxAttempts && staged {
+			// Never turn an explicit rejection into a re-vote on unchanged
+			// work. A revised attempt is only safe for read-only agents.
+			verifierOnly = inconclusive
+			if (!inconclusive && st.Agent.AllowWrite) || (verifierErr != nil && verifierResult.State != jobs.StateFailed) {
+				sr.Err = fmt.Errorf("step %q: verification failed: %s", st.Name, lastVerifyReason)
+				publish()
+				return sr
+			}
+			if err := e.waitForRecovery(ctx, run, st, attemptNumber+1, maxAgents-*spawned, tokenBudget, lastVerifyReason, verifierOnly); err != nil {
+				sr.Err = err
+				publish()
+				return sr
+			}
+		}
 		if attemptNumber < maxAttempts {
 			sr.Verification = VerificationPending
 			sr.VerifyReason = fmt.Sprintf("attempt %d failed verification: %s; retrying", attemptNumber, lastVerifyReason)
@@ -457,7 +536,7 @@ func (e *Engine) runWorkAttempt(
 			attempt.Err = fmt.Errorf("step %q: render prompt: %w", st.Name, err)
 			return attempt
 		}
-		if attemptNumber > 1 {
+		if attemptNumber > 1 && previousVerifyReason != "" {
 			prompt += fmt.Sprintf(
 				"\n\nThis is retry attempt %d. The previous verifier failed the work: %s\nAddress that evidence before returning a revised result.",
 				attemptNumber, previousVerifyReason,
@@ -523,6 +602,9 @@ func (e *Engine) runVerifier(
 	requireUsage bool,
 	onStarted func(string),
 ) (jobs.Result, string, error) {
+	if err := ctx.Err(); err != nil {
+		return jobs.Result{}, "", err
+	}
 	if st.Verify == nil {
 		return jobs.Result{}, "", fmt.Errorf("step %q: verifier is not configured", st.Name)
 	}
@@ -832,6 +914,7 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 
 	rs := RunSnapshot{
 		ID:           run.ID,
+		SessionID:    run.sessionID,
 		Workflow:     run.Workflow,
 		State:        run.state,
 		StartedAt:    run.StartedAt,
@@ -840,6 +923,19 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 		ComputerID:   run.ComputerID,
 		ComputerName: run.ComputerName,
 		WorkingDir:   run.WorkingDir,
+	}
+	if run.confirmation != nil && !run.cancelled {
+		c := *run.confirmation
+		rs.Confirmation = &c
+	}
+	for i, stage := range run.stages {
+		stage.State = RunPending
+		if i+1 < run.stage {
+			stage.State = RunCompleted
+		} else if i+1 == run.stage {
+			stage.State = run.state
+		}
+		rs.Stages = append(rs.Stages, stage)
 	}
 	if run.err != nil {
 		rs.Err = run.err.Error()
@@ -899,6 +995,10 @@ func (r *Run) setState(s RunState) {
 
 func (r *Run) finish(s RunState, err error) {
 	r.mu.Lock()
+	if r.cancelled {
+		s = RunCancelled
+	}
+	r.confirmation = nil
 	r.state = s
 	if err != nil {
 		r.err = err
@@ -1030,6 +1130,9 @@ func Validate(wf Workflow) error {
 	}
 	if len(wf.Phases) == 0 {
 		return fmt.Errorf("workflow %q: no phases", wf.Name)
+	}
+	if err := validateStages(wf); err != nil {
+		return err
 	}
 	for _, ph := range wf.Phases {
 		if len(ph.Steps) == 0 {

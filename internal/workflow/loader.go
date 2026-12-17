@@ -130,6 +130,7 @@ type tomlWorkflow struct {
 	SchemaVersion int               `toml:"schema_version"`
 	Name          string            `toml:"name"`
 	Inputs        map[string]string `toml:"inputs"`
+	Stages        []Stage           `toml:"stages"`
 	Phases        []tomlPhase       `toml:"phases"`
 }
 
@@ -193,7 +194,7 @@ func loadTOMLWorkflow(path string) (Workflow, error) {
 		// Default the name to the filename stem so `run <file>` works.
 		tw.Name = strings.TrimSuffix(filepath.Base(path), ".toml")
 	}
-	wf := Workflow{SchemaVersion: tw.SchemaVersion, Name: tw.Name, Inputs: tw.Inputs}
+	wf := Workflow{SchemaVersion: tw.SchemaVersion, Name: tw.Name, Inputs: tw.Inputs, Stages: tw.Stages}
 	for _, tp := range tw.Phases {
 		ph := Phase{Name: tp.Name, ContinueOnError: tp.ContinueOnError}
 		for _, ts := range tp.Steps {

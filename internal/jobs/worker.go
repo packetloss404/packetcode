@@ -35,6 +35,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	defer m.wg.Done()
 	defer func() {
 		if r := recover(); r != nil {
+			m.finishLiveReply(j, false)
 			if runtimeBackend != nil {
 				_ = runtimeBackend.Close()
 			}
@@ -292,9 +293,13 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 		case agent.EventTextDelta:
 			reasoningActive = false
 			inflightAssistant.WriteString(ev.Text)
-			m.updateActivity(j, "responding", inflightAssistant.String(), false, false)
+			m.updateActivity(j, activityResponding, inflightAssistant.String(), false, false)
 		case agent.EventToolCallProposed:
 			reasoningActive = false
+			m.finishLiveReply(j, true)
+			m.liveTool(j, ev.ToolCall.Name)
+			// A proposed call ends the provider reply even on rejection.
+			inflightAssistant.Reset()
 			m.updateActivity(j, "tool proposed", ev.ToolCall.Name, false, false)
 		case agent.EventToolApprovalRequested:
 			// The job adapter resolves read-only requests and missing
@@ -310,9 +315,6 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			m.updateActivity(j, "tool rejected", ev.Text, false, false)
 			artifacts = appendTextArtifact(artifacts, "tool_rejection", filter.Text(ev.ToolCall.Name), filter.Text(ev.Text), filter.Text(ev.ToolCall.Name), true, time.Now().UTC())
 		case agent.EventToolCallExecuted:
-			// A tool call ends the current "assistant turn"; reset the
-			// inflight buffer so we capture only the FINAL assistant
-			// text (the one preceding EventDone).
 			msg := ev.ToolResult.Content
 			if msg == "" {
 				msg = ev.ToolCall.Name
@@ -329,7 +331,6 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 				m.updateActivity(j, "tool executed", msg, false, false)
 				artifacts = appendToolArtifact(filter, artifacts, ev.ToolCall, ev.ToolResult, time.Now().UTC())
 			}
-			inflightAssistant.Reset()
 		case agent.EventUsageUpdate:
 			if err := m.applyUsage(j, ev.Usage, ev.Quote); err != nil {
 				lastErr = errors.Join(lastErr, fmt.Errorf("persist job usage: %w", err))
@@ -353,6 +354,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 		}
 	}
 
+	m.finishLiveReply(j, sawDone && lastErr == nil && ctx.Err() == nil)
 	transcript := snapshotTranscript(sess)
 	artifacts = appendWorktreeArtifactsForBackend(ctx, artifacts, j, runtimeBackend, filter)
 	// A terminal snapshot is an ownership boundary: publish it only after the

@@ -13,15 +13,11 @@ covers work that needs a design decision or an external dependency.
 
 ## Agreed implementation order
 
-Seven P2s remain in the agreed order. [Items 1–3](#implemented-since-v091) are complete.
-The remaining v0.10.0 priorities are items 4–6, starting with workflow
-pipelines. Items 7–10 follow in the order shown.
+Four P2s remain in the agreed order. [Items 1–6](#implemented-since-v091)
+cover the proposed v0.10.0 scope. They are implemented and unreleased.
 
 | Order | P2 work | Acceptance criteria |
 | --- | --- | --- |
-| 4 | **[Workflow pipelines](#agents-loops-and-workflows)** | Define explicit stages, show what the user confirms and test failure, cancellation and recovery without repeating completed writes. Keep verifier and retry limits in force. |
-| 5 | **Live background-agent transcripts** | Let users opt into following a running job in Agent View. Redact sensitive output and keep the stream out of the foreground model context. |
-| 6 | **Transcript search and cancellation feedback** | Match across wrapped lines and keep the selected match stable during resize and streaming. Distinguish a pending stop from a provider or child process that has exited. |
 | 7 | **Undo storage and result limits** | Set a per-session byte budget for [undo backups](#tools-execution-and-code-intelligence) and protect active undo history. Review `search_codebase` and `list_directory` caps and make truncation visible. |
 | 8 | **Filesystem confinement** | Compare `safefs.go` and `LocalBackend` on symlinks, paths outside the root and non-regular files. Consolidate once tests show equivalent protection for native tools and code intelligence. |
 | 9 | **Read-only `doctor` tool** | Share the CLI's structured checks with the agent. Test redaction of the model-facing report and ensure that a diagnostic request cannot change configuration. |
@@ -40,6 +36,16 @@ pipelines. Items 7–10 follow in the order shown.
 3. **[Native Windows terminal checks](tui-parity-harness.md#native-windows-conpty).**
    Real ConPTY tests exercise paging, live resizes, keyboard decisions
    and return to long tool output. POSIX snapshots still run separately.
+4. **[Workflow pipelines](workflows.md#pipeline-stages).** Preview runs and
+   confirm stages individually. Recovery is limited to verified steps with
+   remaining budget and never replays completed writes.
+5. **[Live background-agent transcripts](feature-agent-view.md#follow-a-running-agent).**
+   Press `f` on a running agent to follow bounded, filtered output without
+   sending it to the foreground model.
+6. **[Transcript search](feature-agent-view.md#find-text-in-a-transcript) and
+   cancellation feedback.** Search follows occurrences across soft wraps,
+   resizing and new output. Foreground turns, jobs and managed shell commands
+   show pending stop requests separately from final outcomes.
 
 ## Additional work
 
@@ -126,10 +132,6 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## TUI and Interaction Parity
 
-- Evaluate matching across wrapped lines in transcript search. Current
-  results are per visible line. Keep the displayed position stable during
-  resize and streaming updates before widening the matching scope.
-- Improve visibility when cancellation is draining a provider or child process that has not exited yet.
 - Check terminal-specific clipboard, font and scrollback behavior on
   real emulators alongside the [automated checks](supported-terminals.md).
 - Continue comparing lifecycle states against Claude Code while preserving packetcode provider colors and multi-provider controls.
@@ -146,8 +148,6 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## Agents, Loops, and Workflows
 
-- Add explicit workflow pipeline stages beyond the current ordered
-  phases/steps and step-level verifier/retry contract.
 - Add a broader versioned example workflow library.
 - **Ruled 2026-08-14: packetcode does not resume jobs across a restart.** Durable
   execution after the originating app closes belongs to PacketAgent, so PCMP9 is
@@ -158,7 +158,6 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
   interrupted job is now carried by the `abandoned` state under Packet
   Computers, promoted from PCMP9 precondition to the primary terminal state and
   shipped 2026-08-14 as PCMP10.
-- Add optional live sub-agent transcript streaming without injecting it into foreground model context.
 
 ## Tools, Execution, and Code Intelligence
 

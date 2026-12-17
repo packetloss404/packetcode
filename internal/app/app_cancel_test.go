@@ -218,6 +218,7 @@ func (p *drainPump) RunUntil(deadline time.Duration, pred func() bool) {
 // goroutine drains, and a.streaming flips to false on agentDoneMsg.
 func TestApp_CtrlC_DuringStream_CancelsTurn(t *testing.T) {
 	r := newTestApp(t)
+	r.app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	prov := &hangingProvider{}
 	wireAgent(r, prov)
 
@@ -243,6 +244,9 @@ func TestApp_CtrlC_DuringStream_CancelsTurn(t *testing.T) {
 	if snap := a.statusLineSnapshot(); snap.Operation.Label != "cancelling" {
 		t.Fatalf("operation label = %q, want cancelling", snap.Operation.Label)
 	}
+	if !strings.Contains(a.View(), "waiting for provider") {
+		t.Fatalf("missing pending stop hint: %q", a.stopHint())
+	}
 
 	// Continue draining; eventually agentDoneMsg arrives and flips
 	// streaming to false.
@@ -251,6 +255,53 @@ func TestApp_CtrlC_DuringStream_CancelsTurn(t *testing.T) {
 	})
 	if a.streaming {
 		t.Fatalf("expected streaming=false after agentDoneMsg")
+	}
+	if a.stopHint() != "" {
+		t.Fatal("stop hint survived the end of the turn")
+	}
+}
+
+func TestStopFeedbackWaitsForDrain(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		event agent.AgentEvent
+		want  string
+	}{
+		{"cancelled", agent.AgentEvent{Type: agent.EventError, Error: context.Canceled}, "turn cancelled"},
+		{"buffered success", agent.AgentEvent{Type: agent.EventDone}, "turn finished before cancellation took effect"},
+		{"deadline", agent.AgentEvent{Type: agent.EventError, Error: context.DeadlineExceeded}, "context deadline exceeded"},
+		{"no outcome", agent.AgentEvent{}, "turn ended · cancellation unconfirmed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a := newTestApp(t).app
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			a.streaming, a.cancelTurn = true, cancel
+			a.setOperation("working")
+			a.width = 80
+			call := provider.ToolCall{ID: "call", Name: "execute_command", Arguments: `{"command":"echo hello"}`}
+			a.handleAgentEvent(agent.AgentEvent{Type: agent.EventToolCallProposed, ToolCall: call})
+			a.handleKey(tea.KeyMsg{Type: tea.KeyCtrlC})
+			a.handleKey(tea.KeyMsg{Type: tea.KeyCtrlC})
+			if ctx.Err() == nil || !strings.Contains(a.stopHint(), "waiting for command cleanup") {
+				t.Fatalf("wrong pending command state: %q", a.stopHint())
+			}
+			a.width = 16
+			if hint := a.stopHint(); !strings.HasPrefix(hint, "Stopping") || lipgloss.Width(hint) > a.width {
+				t.Fatalf("bad narrow hint %q", hint)
+			}
+			if test.event.Type != 0 {
+				a.handleAgentEvent(test.event)
+			}
+			if a.stopHint() == "" || strings.Contains(convText(a), "turn cancelled") {
+				t.Fatal("stop reported before drain")
+			}
+			a.updateInner(agentDoneMsg{})
+			convContains(t, a, test.want)
+			if a.stopHint() != "" || test.want != "turn cancelled" && strings.Contains(convText(a), "turn cancelled") {
+				t.Fatalf("wrong final state: %s", convText(a))
+			}
+		})
 	}
 }
 

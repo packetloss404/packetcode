@@ -224,7 +224,7 @@ Completed turns move into your terminal's normal scrollback. The small live area
 | `Ctrl+D` | Quit from an empty prompt. |
 | `Ctrl+L` | Clear visible output while keeping the saved session. |
 | `Esc` | Clear transcript search or close the open view. In an approval prompt it selects **Reject this request**. |
-| `/` in a transcript | Search rendered lines without matching case. Press Enter to keep results, `n` or `N` to move, and `G` or End to follow the latest output. |
+| `/` in a transcript | Search across soft wraps without matching case. Enter keeps results, `n` or `N` moves between occurrences, and `G` or End follows the latest output. |
 
 The input grows to multiple rows as needed. Its default maximum height is 10 rows and is configurable with `max_input_rows`.
 
@@ -1010,6 +1010,12 @@ keeps sixteen recent records. A requested timeout can be up to 24 hours.
 Switching sessions or exiting normally stops managed shell jobs. SSH,
 headless runs and background agents do not offer these shell controls.
 
+`/shell stop` first reports a stop request. Check `/shell status <id>`
+for the shell's exit and the separate process tree cleanup result. If
+cleanup is unconfirmed, descendants may still be running. For a foreground
+turn, `Ctrl+C` shows what PacketCode is waiting for. A cancelled turn
+confirms that the local turn ended. A remote service may still be working.
+
 A foreground command retains up to 256 KiB inline. Larger results keep the
 beginning and end and, when available, a handle for `read_tool_output`.
 The local store defaults to 64 MiB. If the full output could not be kept,
@@ -1085,14 +1091,23 @@ with the job so an abandoned run still records what it was doing.
 | `n` | Focus the new-agent task composer. |
 | `Up` / `Down`, `j` / `k` | Move between agents. |
 | `p` | Peek at output. |
+| `f` | Follow a running agent's filtered output. |
 | `Enter` or `o` | Open the selected transcript. |
-| `c` | Cancel an active agent. |
+| `c` | Request cancellation and watch for the final status. |
 | `i` | Inject a completed result into foreground context. |
 | `a` | Open the selected job's question in chat and prefill its ID when the input is empty. |
 | `x` or `d` | Ignore a completed result. |
 | `Esc` | Clear a composer draft, return to the list, or return to chat. |
 
-Results are not silently added to your foreground conversation. Inject the useful ones, ignore ones you do not need, or let the foreground model explicitly collect delegated results.
+Following shows up to 24 recent messages and 16 KiB of assistant text
+and tool names. It excludes reasoning, prompts, answers and tool payloads.
+Scroll up to pause at an earlier point. Search keeps the selected match
+through resizes and new output while the text is retained. Press `G` or
+End to return to the latest output. Closing the view leaves the job running.
+
+Following adds nothing to the foreground model's context. Inject useful
+results, ignore ones you do not need, or let the foreground model explicitly
+collect delegated results.
 
 ### Job commands
 
@@ -1105,7 +1120,8 @@ Results are not silently added to your foreground conversation. Inject the usefu
 /cancel all
 ```
 
-`/jobs` prints a compact job table; `/jobs <id>` opens the live transcript. Transcripts refresh while jobs run and retain full output beyond the bounded result summary.
+`/jobs` prints a compact job table. `/jobs <id>` opens the ordinary job
+transcript, which can include tool output beyond the bounded result summary.
 
 Jobs persist under `~/.packetcode/jobs/`. After an interruption, a job that
 was running with an unknown outcome shows as `abandoned`. A job still in
@@ -1140,11 +1156,25 @@ Workflows arrange sequential phases and parallel fan-out over the background job
 /workflows run --computer production review
 /workflows run review target="the staged diff"
 /workflows <run-id>
+/workflows confirm <run-id> <stage-number>
+/workflows recover <run-id> <code>
 /workflows stop <run-id>
 /workflows stop all
 ```
 
 `/workflow` is also accepted as an alias. Bare `/workflows` opens the run view. In that view, arrows or `j`/`k` move, `Enter`/`o` expands a row, `c` cancels the selected active run, and `Esc`/`q` returns to chat.
+
+For a [pipeline](workflows.md) with `[[stages]]`, `run` previews the
+target, inputs, phases, permissions and verification settings before
+starting any jobs. Review the preview in the originating chat. Use the
+displayed `confirm` command within five minutes to start one stage.
+Each new stage needs its own confirmation. Tool approvals still apply.
+
+Use `recover` only when offered. Its single-use code authorizes a retry
+of the indicated read-only work or verifier within the remaining limits.
+Completed writes stay untouched. Use `stop` to end the run. Closing the
+app ends the opportunity to recover it. Definitions without stages keep
+their original execution behavior.
 
 Before exiting, check the status beside the **workflow name**. An agent
 can show `completed` while a later phase is still running. After a restart,
@@ -1183,7 +1213,7 @@ mode = "single"
 prompt = "Synthesize these findings:\n\n{{.steps.review}}"
 ```
 
-Optional step fields include `provider`, `model`, `system_prompt`, and `allow_write`. A phase may set `continue_on_error = true`.
+Optional step fields include `provider`, `model`, `system_prompt`, and `allow_write`. Only workflows without stages may set `continue_on_error = true` on a phase.
 
 Every workflow file must declare `schema_version = 1`. Validate a definition
 before it spends tokens:
@@ -1600,6 +1630,7 @@ Before destructive or broad work, a safe rhythm is:
 | `/computers status <name>` | Show a computer's stored record. |
 | `/computers ssh <name> <user@host> <root> --fingerprint <SHA256:...>` | Register a pinned SSH computer. |
 | `/workflows [run [--computer name] <name>\|validate <name>\|list\|stop [id\|all]\|<id>]` | Validate, run, or inspect local or remote workflows. |
+| `/workflows confirm <id> <stage>`, `/workflows recover <id> <code>` | Confirm one stage or authorize an offered recovery. |
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop [id\|all]`. |
 | `/image [path]`, `/image drop <n>`, `/image clear` | Stage, review or discard local images. |
 | `/image send <prompt>` | Send staged images with a single prompt. |

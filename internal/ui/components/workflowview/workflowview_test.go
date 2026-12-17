@@ -47,6 +47,31 @@ func TestWorkflowView_ShowBuildsRows(t *testing.T) {
 	}
 }
 
+func TestWorkflowView_StageProgressAndRecovery(t *testing.T) {
+	runs := sampleRuns()
+	runs[0].State = workflow.RunWaiting
+	runs[0].Phases = append(runs[0].Phases, workflow.PhaseSnapshot{Name: "report"})
+	runs[0].Stages = []workflow.StageSnapshot{
+		{Name: "inspect", State: workflow.RunCompleted},
+		{Name: "publish", State: workflow.RunWaiting, FirstPhase: 1},
+	}
+	runs[0].Confirmation = &workflow.Confirmation{Stage: 2}
+	m := New()
+	m.Resize(100, 24)
+	m.Show(runs)
+	view := m.View()
+	for _, label := range []string{"stage 1 [completed]", "stage 2 [waiting]", "Esc to confirm in chat"} {
+		if !strings.Contains(view, label) {
+			t.Fatalf("missing %q in %s", label, view)
+		}
+	}
+	runs[0].Confirmation.RecoveryCode = "abc"
+	m.SetRuns(runs)
+	if !strings.Contains(m.View(), "review recovery") {
+		t.Fatal(m.View())
+	}
+}
+
 func TestWorkflowView_OpenAgentEmitsOpenMsg(t *testing.T) {
 	m := New()
 	m.Resize(100, 24)

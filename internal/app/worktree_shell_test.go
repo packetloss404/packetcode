@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -112,9 +113,9 @@ func TestShellSlashAndCheckpointWiring(t *testing.T) {
 	require.Nil(t, cmd)
 	convContains(t, a, "--yes")
 	_, cmd = a.handleShell([]string{"stop", "unknown", "--yes"})
-	require.NotNil(t, cmd)
-	a.updateInner(cmd())
+	require.Nil(t, cmd)
 	convContains(t, a, "unknown or expired")
+	require.NotContains(t, convText(a), "stop requested")
 	r.prov.turns = [][]provider.StreamEvent{
 		{
 			{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{ID: "shell", Name: "execute_command"}},
@@ -137,7 +138,20 @@ func TestShellSlashAndCheckpointWiring(t *testing.T) {
 	require.NoError(t, err)
 	require.NoFileExists(t, filepath.Join(root, "created.txt"))
 	cmdTool, _ := a.deps.Tools.Get("execute_command")
-	result, err := cmdTool.Execute(context.Background(), []byte(`{"command":"echo test","background":true}`))
+	command := `{"command":"sleep 30","background":true}`
+	if runtime.GOOS == "windows" {
+		command = `{"command":"ping -n 31 127.0.0.1 >NUL","background":true}`
+	}
+	result, err := cmdTool.Execute(context.Background(), []byte(command))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	id := result.Metadata["id"].(string)
+	_, cmd = a.handleShell([]string{"stop", id, "--yes"})
+	require.NotNil(t, cmd)
+	convContains(t, a, id+" · stop requested · waiting for exit")
+	a.updateInner(cmd())
+	convContains(t, a, id+" · shell exited after stop request · process tree")
+	result, err = cmdTool.Execute(context.Background(), []byte(`{"command":"echo test","background":true}`))
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.NoError(t, a.rebindSessionScopedTools(r.sessions.Current().ID))

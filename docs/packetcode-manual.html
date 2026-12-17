@@ -815,6 +815,7 @@ action = "ask"</code></pre>
 /shell status &lt;id&gt;
 /shell output &lt;id&gt; [offset]
 /shell stop &lt;id&gt; --yes</code></pre>
+        <p>A stop request is pending until the shell exits. Read <code>/shell status &lt;id&gt;</code> for the separate process tree cleanup result. If cleanup is unconfirmed, descendants may still be running. During a foreground turn, <kbd>Ctrl</kbd>+<kbd>C</kbd> shows what PacketCode is waiting for. The final cancellation message refers to the local turn. Remote work may continue.</p>
         <h3 id="manage-local-worktrees">Manage local worktrees</h3>
         <p>At the repository root, use <code>/worktree list</code> for a finished job or fork ID. Preview <code>/worktree apply &lt;id&gt;</code> for unstaged changes or <code>/worktree merge &lt;id&gt;</code> for a committed fast-forward. Both need a clean destination. Preview <code>/worktree cleanup &lt;id&gt;</code> to remove a clean checkout and retain the branch. Close other sessions first. A fork needs that directory to resume.</p>
         <p>Inspect the files, then repeat the same command with <code>--yes</code> within five minutes. Changed previews need fresh confirmation. Use Git directly for conflicts, protected paths, symlinks, submodules or transfers above 100 paths or 16 MiB.</p>
@@ -836,7 +837,7 @@ action = "ask"</code></pre>
 
         <h3 id="agent-view">Agent View</h3>
         <p>Open <code>/agents</code>, press Left Arrow from an empty idle prompt, or open one transcript with <code>/agents &lt;id&gt;</code>.</p>
-        <p>In a job transcript or <code>/transcript</code>, press <kbd>/</kbd> to search visible lines without matching case. Enter keeps the results. Use <kbd>n</kbd> and <kbd>N</kbd> to step through them, Esc to clear, and <kbd>G</kbd> or End to follow new output.</p>
+        <p>In a job transcript or <code>/transcript</code>, press <kbd>/</kbd> to search across soft wraps without matching case. Enter keeps the results. Use <kbd>n</kbd> and <kbd>N</kbd> to step through occurrences, Esc to clear, and <kbd>G</kbd> or End to follow new output. The selection survives resizing and new output while the matching text is retained.</p>
         <p>Each job owns a bounded <code>todo_write</code> list. Its row shows completed/total items and the current in-progress (or next pending) item; the list persists with the job so an abandoned run retains that evidence.</p>
         <div class="table-wrap">
           <table>
@@ -845,8 +846,9 @@ action = "ask"</code></pre>
               <tr><td><kbd>N</kbd></td><td>Focus the new-agent composer.</td></tr>
               <tr><td><kbd>Up</kbd>/<kbd>Down</kbd>, <kbd>J</kbd>/<kbd>K</kbd></td><td>Move between agents.</td></tr>
               <tr><td><kbd>P</kbd></td><td>Peek at output.</td></tr>
+              <tr><td><kbd>F</kbd></td><td>Follow a running agent's filtered output.</td></tr>
               <tr><td><kbd>Enter</kbd> or <kbd>O</kbd></td><td>Open the transcript.</td></tr>
-              <tr><td><kbd>C</kbd></td><td>Cancel an active agent.</td></tr>
+              <tr><td><kbd>C</kbd></td><td>Request cancellation and watch for the final status.</td></tr>
               <tr><td><kbd>A</kbd></td><td>Open the selected job's question in chat.</td></tr>
               <tr><td><kbd>I</kbd></td><td>Inject a terminal result into foreground context.</td></tr>
               <tr><td><kbd>X</kbd> or <kbd>D</kbd></td><td>Ignore a completed result.</td></tr>
@@ -854,7 +856,8 @@ action = "ask"</code></pre>
             </tbody>
           </table>
         </div>
-        <p>Use <code>/jobs</code>, <code>/jobs &lt;id&gt;</code>, <code>/cancel &lt;id&gt;</code>, and <code>/cancel all</code> from chat. Live transcripts preserve your scroll position unless you were already at the bottom.</p>
+        <p>Following shows up to 24 recent messages and 16 KiB of filtered assistant text and tool names. It omits prompts, reasoning, answers and tool payloads. Scroll up to pause. Closing the view leaves the job running. Following adds nothing to foreground model context.</p>
+        <p>Use <code>/jobs</code>, <code>/jobs &lt;id&gt;</code>, <code>/cancel &lt;id&gt;</code>, and <code>/cancel all</code> from chat. Open the ordinary transcript with <code>/jobs &lt;id&gt;</code> to review tool output.</p>
         <p><code>/jobs resubmit</code> lists jobs abandoned by a previous app exit and <code>/jobs resubmit &lt;id&gt;</code> re-runs one. This starts a <strong>new</strong> job from the saved prompt &mdash; nothing is resumed. The original keeps its cancelled state and all of its evidence, and the two records link both ways. One resubmit per job; a saved prompt over 32&nbsp;KiB is refused rather than truncated.</p>
 
         <h3 id="result-lifecycle">Result lifecycle</h3>
@@ -891,8 +894,12 @@ git cherry-pick &lt;commit&gt;</code></pre>
 /workflows run --computer production review
 /workflows run review target="the staged diff"
 /workflows &lt;run-id&gt;
+/workflows confirm &lt;run-id&gt; &lt;stage-number&gt;
+/workflows recover &lt;run-id&gt; &lt;code&gt;
 /workflows stop &lt;run-id&gt;
 /workflows stop all</code></pre>
+        <p>To add confirmation gates, define <code>[[stages]]</code> with a unique <code>name</code> and a <code>phases</code> list for each stage. Cover all named phases once in declaration order. Leave <code>continue_on_error</code> off. Review the target, inputs, permissions and steps in the preview. Confirm one stage at a time in the originating chat within five minutes. Tool approvals still apply.</p>
+        <p>If offered, use the single-use recovery code to retry failed read-only work or an inconclusive verifier within the original limits. Recovery never repeats a write. Stop the run to discard the request. Pending runs end on app exit.</p>
         <p>A built-in <code>review</code> workflow is immediately available. User definitions live in <code>~/.packetcode/workflows/*.toml</code>; local project definitions in <code>.packetcode/workflows/*.toml</code> take precedence. Remote sessions load built-ins plus local user definitions; remote project discovery is deferred so workflow loading does not block the TUI on SFTP.</p>
         <p>A remote foreground session routes the whole run to its active computer; from a local session, use <code>--computer &lt;name&gt;</code>. Every work agent, retry, and verifier uses that target. Each write-enabled workflow agent gets its own worktree, so later steps receive summaries rather than another job's unmerged files.</p>
         <pre><code>schema_version = 1
@@ -1295,6 +1302,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/jobs resubmit [id]</code></td><td>Re-run a job abandoned by a previous app exit (new job; the original is not resumed).</td></tr>
               <tr><td><code>/computers [status &lt;name&gt;|ssh ...|remove ...]</code></td><td>Manage Packet Computers; use <code>packetcode --computer &lt;name&gt;</code> for a foreground SSH workspace.</td></tr>
               <tr><td><code>/workflows [run [--computer name] &lt;name&gt;|validate &lt;name&gt;|list|stop [id|all]|&lt;id&gt;]</code></td><td>Validate, run, or inspect local or remote workflows.</td></tr>
+              <tr><td><code>/workflows confirm &lt;id&gt; &lt;stage&gt;</code>, <code>/workflows recover &lt;id&gt; &lt;code&gt;</code></td><td>Confirm one stage or authorize an offered recovery.</td></tr>
               <tr><td><code>/loop [interval] &lt;prompt|/command&gt;</code></td><td>Repeat work; use <code>list</code> or <code>stop</code>.</td></tr>
               <tr><td><code>/image [path]</code>, <code>/image drop &lt;n&gt;</code>, <code>/image clear</code></td><td>Stage, review or discard local images.</td></tr>
               <tr><td><code>/image send &lt;prompt&gt;</code></td><td>Send images for one turn only.</td></tr>

@@ -309,6 +309,27 @@ snippets and absent credentials. Repository map tests use temporary trees
 with tracked and nested ignores, symlinks, small budgets and missing Git.
 These checks verify local contracts. They make no paid requests.
 
+## Workflow, transcript and stop checks
+
+```text
+go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview ./internal/jobs ./internal/ui/components/agentview ./internal/ui/components/jobs ./internal/app ./internal/tools
+```
+
+- With the offline workflow fixtures, check that previewing a pipeline
+  starts no jobs. Confirm one stage, reject stale confirmations and stop
+  at a later gate. Force a verifier failure and check the job IDs, work
+  counts, retry limits and token totals after an offered recovery.
+- Press `f` on a running agent. Check that credentials split across
+  chunks, reasoning and tool arguments stay out of this view and the
+  foreground context. Complete the job while following and verify the
+  display remains filtered.
+- Search for a phrase across a soft wrap. Select a later occurrence, resize
+  and append text. The same occurrence should remain selected. Use `G` to
+  return to the latest output.
+- Delay cancellation in the fake provider and shell tests. Verify pending
+  status until the turn drains or the process exits. Test late completion,
+  timeout and unconfirmed process tree cleanup separately.
+
 ## Approval navigation, receipts and headless progress
 
 ```text

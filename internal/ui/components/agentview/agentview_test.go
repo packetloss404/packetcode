@@ -250,6 +250,33 @@ func TestAgentView_ActionMessagesUseSelectedJob(t *testing.T) {
 	assert.Equal(t, IgnoreMsg{JobID: "done1111"}, runCmd(t, cmd))
 }
 
+func TestFollowOnlyOfferedForRunningJobs(t *testing.T) {
+	m := New()
+	m.Resize(72, 24)
+	for _, state := range []string{StateQueued, StateCompleted, StateCancelled, StateFailed, StateAbandoned} {
+		m.Show([]Job{snap("other", state, time.Now(), "example")})
+		require.NotContains(t, ansi.Strip(m.View()), "f follow")
+		_, cmd := m.Update(key("f"))
+		require.Nil(t, cmd)
+	}
+	job := snap("running", StateRunning, time.Now(), "example")
+	m.Show([]Job{job})
+	require.Contains(t, ansi.Strip(m.View()), "f follow")
+	_, cmd := m.Update(key("f"))
+	require.Equal(t, FollowMsg{JobID: "running"}, runCmd(t, cmd))
+	_, cmd = m.Update(key("enter"))
+	require.Equal(t, OpenMsg{JobID: "running"}, runCmd(t, cmd))
+
+	job.LastActivity = "cancelling"
+	m.SetJobs([]Job{job})
+	out := ansi.Strip(m.View())
+	require.Contains(t, out, "cancellation requested")
+	require.Contains(t, out, "cancelling")
+	require.NotContains(t, out, "c cancel")
+	_, cmd = m.Update(key("c"))
+	require.Nil(t, cmd)
+}
+
 func TestAgentView_EmptyShowsPlaceholderAndNoAction(t *testing.T) {
 	m := New()
 	m.Resize(80, 20)

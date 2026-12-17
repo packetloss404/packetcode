@@ -186,6 +186,7 @@ type Job struct {
 	boundProvider provider.Provider // runtime only, never persisted
 	ownerLease    string            // identity of the per-job lock file
 	injecting     bool              // a result consumer is running outside the manager lock
+	live          liveTranscript    // bounded display text only, never persisted or included in a result
 
 	ID               string   // 8-char short id, also the subsession suffix
 	SessionID        string   // full id of the job's underlying session.Session
@@ -298,6 +299,15 @@ type Snapshot struct {
 	WorktreePath, WorktreeBranch, WorktreeBase, WorktreeNote string
 	Recovered                                                bool
 	ResubmitOf, ResubmittedAs                                string
+}
+
+// DisplayState distinguishes a pending stop from a terminal outcome
+// without introducing another persisted lifecycle state.
+func (s Snapshot) DisplayState() string {
+	if !s.State.IsTerminal() && s.LastActivity == "cancelling" {
+		return "cancelling"
+	}
+	return s.State.String()
 }
 
 // AwaitingApproval, AwaitingAnswer and Blocked split the one "this job is
