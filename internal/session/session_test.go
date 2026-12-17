@@ -47,6 +47,51 @@ func TestManager_RoundTrip(t *testing.T) {
 	assert.Equal(t, "refactor-the-auth-middleware-to-jwt", loaded.Name)
 }
 
+func TestManager_AddMessageSaveErrorDoesNotDuplicateOnRetry(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir)
+	created, err := m.New("subq", "subq-savant-1.4")
+	require.NoError(t, err)
+	blocked := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocked, nil, 0o600))
+	m.dir = blocked
+
+	msg := provider.Message{Role: provider.RoleUser, Content: "Keep one message"}
+	require.Error(t, m.AddMessage(msg))
+	assert.Empty(t, m.Current().Messages)
+	assert.Equal(t, "untitled", m.Current().Name)
+	m.dir = dir
+	require.NoError(t, m.AddMessage(msg))
+	saved, err := NewManager(dir).Load(created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []provider.Message{msg}, saved.Messages)
+	assert.Equal(t, "keep-one-message", saved.Name)
+}
+
+func TestManager_SettersPreserveStateOnSaveError(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		update func(*Manager) error
+	}{
+		{"workspace", func(m *Manager) error { return m.BindWorkspace("pc_remote", "/srv/app", "identity") }},
+		{"provider model", func(m *Manager) error { return m.SetProviderModel("openai", "gpt-5") }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewManager(t.TempDir())
+			_, err := m.New("subq", "subq-savant-1.4")
+			require.NoError(t, err)
+			require.NoError(t, m.UpdateUsage(provider.Usage{InputTokens: 100, OutputTokens: 20}, 1, 2))
+			before := m.Current()
+			blocked := filepath.Join(t.TempDir(), "file")
+			require.NoError(t, os.WriteFile(blocked, nil, 0o600))
+			m.dir = blocked
+
+			require.Error(t, tt.update(m))
+			assert.Equal(t, before, m.Current())
+		})
+	}
+}
+
 func TestManager_MigratesLegacyToolResultProjectionWithoutLosingFullContent(t *testing.T) {
 	dir := t.TempDir()
 	large := strings.Repeat("界", 30_000)

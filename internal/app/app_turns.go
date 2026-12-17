@@ -58,7 +58,18 @@ func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
 		a.queueTurn(opt)
 		return a, nil
 	}
+	if !a.validateTurnTarget(opt) {
+		return a, nil
+	}
 	return a.startTurnResolved(opt)
+}
+
+func (a *App) validateTurnTarget(opt turnOptions) bool {
+	if a.validImageTurn(opt.images) && a.validPlanTurn(opt) {
+		return true
+	}
+	a.pauseQueuedInputs()
+	return false
 }
 
 // startTurnResolved is the one place a turn begins.
@@ -68,10 +79,6 @@ func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
 // and a skill expansion (up to MaxBodyBytes) is sent without being echoed
 // into the conversation pane.
 func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
-	if !a.validImageTurn(opt.images) || !a.validPlanTurn(opt) {
-		a.pauseQueuedInputs()
-		return a, nil
-	}
 	if opt.goal == nil && a.goal.running() {
 		// A queued goal may have been dropped during compaction. Never
 		// interpret an unrelated prompt's reply as a goal decision.
@@ -121,8 +128,7 @@ func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, compact bool) (tea.Model, tea.Cmd) {
-	if !a.validImageTurn(opt.images) || !a.validPlanTurn(opt) {
-		a.pauseQueuedInputs()
+	if !a.validateTurnTarget(opt) {
 		return a, nil
 	}
 	if compact {
@@ -327,14 +333,13 @@ func (a *App) startNextQueuedInput() (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 	}
-	a.queuedInputs = slices.Delete(a.queuedInputs, 0, 1)
 	// Every field, not just Text. Dropping Display here sent the framed skill
 	// body back through the auto-compact branch, which re-queues by display --
 	// so a /deploy that happened to cross the compaction threshold pasted its
 	// whole body into the pane, which is the exact thing Display exists to
 	// prevent.
 	cur := a.deps.Sessions.Current()
-	return a.startTurnWith(turnOptions{
+	opt := turnOptions{
 		skipAutoCompact: cur != nil && next.CompactSessionID == cur.ID,
 		display:         next.Label(),
 		goal:            next.goal,
@@ -348,7 +353,12 @@ func (a *App) startNextQueuedInput() (tea.Model, tea.Cmd) {
 		loopID:          next.LoopID,
 		sourceLoopID:    next.SourceLoopID,
 		skillGrant:      next.SkillGrant,
-	})
+	}
+	if !a.validateTurnTarget(opt) {
+		return a, nil
+	}
+	a.queuedInputs = slices.Delete(a.queuedInputs, 0, 1)
+	return a.startTurnResolved(opt)
 }
 
 func (a *App) setOperation(label string) {

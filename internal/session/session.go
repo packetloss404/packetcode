@@ -205,15 +205,15 @@ func (m *Manager) NewForWorkspace(providerSlug, model string, ws Workspace) (*Se
 // BindWorkspace records an explicit binding on an existing session.
 func (m *Manager) BindWorkspace(computerID, workingDir string, workspaceIdentity ...string) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.current == nil {
-		m.mu.Unlock()
 		return fmt.Errorf("bind workspace: no current session")
 	}
-	m.current.ComputerID = strings.TrimSpace(computerID)
-	m.current.WorkingDir = strings.TrimSpace(workingDir)
-	m.current.WorkspaceIdentity = optionalIdentity(workspaceIdentity)
-	m.mu.Unlock()
-	return m.Save()
+	next := *m.current
+	next.ComputerID = strings.TrimSpace(computerID)
+	next.WorkingDir = strings.TrimSpace(workingDir)
+	next.WorkspaceIdentity = optionalIdentity(workspaceIdentity)
+	return m.publishSessionLocked(next)
 }
 
 // ValidateWorkspace permits explicit local resume of older unbound histories.
@@ -390,21 +390,32 @@ func (m *Manager) Save() error {
 	return writeSessionFile(m.dir, s)
 }
 
+// publishSessionLocked saves a staged session before replacing the current one.
+// Callers hold m.mu while preparing and publishing next.
+func (m *Manager) publishSessionLocked(next Session) error {
+	next.UpdatedAt = time.Now().UTC()
+	if err := writeSessionFile(m.dir, &next); err != nil {
+		return err
+	}
+	m.current = &next
+	return nil
+}
+
 // AddMessage appends m to the current session and auto-saves.
 func (m *Manager) AddMessage(msg provider.Message) error {
 	ensureMessageModelProjection(&msg, m.modelToolResultLimit)
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.current == nil {
-		m.mu.Unlock()
 		return fmt.Errorf("add message: no current session")
 	}
-	m.current.Messages = append(m.current.Messages, msg)
+	next := *m.current
+	next.Messages = append(next.Messages, msg)
 	// Auto-name from the first user prompt (40-char window, no path-y chars).
-	if m.current.Name == "untitled" && msg.Role == provider.RoleUser && msg.Content != "" {
-		m.current.Name = sanitizeName(msg.Content)
+	if next.Name == "untitled" && msg.Role == provider.RoleUser && msg.Content != "" {
+		next.Name = sanitizeName(msg.Content)
 	}
-	m.mu.Unlock()
-	return m.Save()
+	return m.publishSessionLocked(next)
 }
 
 // UpdateUsage adds a stream completion's token counts and estimated cost
@@ -501,10 +512,10 @@ func (m *Manager) SetProviderModel(slug, model string) error {
 	if s.Provider == slug && s.Model == model {
 		return nil
 	}
-	s.Provider, s.Model = slug, model
-	s.clearOccupancy()
-	s.UpdatedAt = time.Now().UTC()
-	return writeSessionFile(m.dir, s)
+	next := *s
+	next.Provider, next.Model = slug, model
+	next.clearOccupancy()
+	return m.publishSessionLocked(next)
 }
 
 // SetContextTokens immediately updates the live context occupancy without

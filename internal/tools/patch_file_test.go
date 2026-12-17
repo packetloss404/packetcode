@@ -161,6 +161,35 @@ func TestPatchFile_PreviewPatchDiff_Valid(t *testing.T) {
 	assert.Contains(t, unified, "a.txt (proposed)")
 }
 
+func TestPatchFile_PrefersLiteralOverDifferentNormalizedSpan(t *testing.T) {
+	const original = "x one\ntwo y\r\none\r\ntwo\r\n"
+	backend := &memoryRuntimeBackend{files: map[string][]byte{"a.txt": []byte(original)}}
+
+	tool := NewPatchFileToolWithBackend(backend)
+	patches := []PatchOp{{Search: "one\ntwo", Replace: "changed"}}
+	preview, err := tool.PreviewPatchDiff("a.txt", patches)
+	require.NoError(t, err)
+	assert.Contains(t, preview, "+x changed y")
+	assert.Equal(t, original, string(backend.files["a.txt"]))
+
+	body, err := json.Marshal(patchFileParams{Path: "a.txt", Patches: patches})
+	require.NoError(t, err)
+	res, err := tool.Execute(context.Background(), body)
+	require.NoError(t, err)
+	require.False(t, res.IsError, "%s", res.Content)
+	assert.Contains(t, res.Content, preview)
+	assert.Equal(t, 0, res.Metadata["normalized_matches"])
+
+	assert.Equal(t, "x changed y\r\none\r\ntwo\r\n", string(backend.files["a.txt"]))
+}
+
+func TestPatchFile_PreservesNormalizationAtLiteralSpan(t *testing.T) {
+	got, _, count, err := applyPatches("alpha\nbeta  \r\ngamma\n", []PatchOp{{Search: "beta", Replace: "BETA"}}, "a.txt")
+	require.NoError(t, err)
+	assert.Equal(t, "alpha\nBETA  \r\ngamma\n", got)
+	assert.Equal(t, 1, count)
+}
+
 func TestPatchFile_PreviewPatchDiff_EmptyPatches(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "a.txt")
@@ -284,14 +313,11 @@ func TestPatchFile_PreviewPatchDiff_MultiplePatches(t *testing.T) {
 // patch_file, implemented in the PART 1 (peer-owned) slice of patch_file.go.
 // The contract:
 //
-//   - Exact-first: a search that appears exactly once as a literal substring
-//     applies unchanged (regression). count>1 literal matches is still the
-//     "matches N times; must be unique" error.
-//   - When the exact search has zero literal matches, a normalized line-based
-//     fallback runs that tolerates CRLF/LF line-ending differences and
-//     per-line TRAILING whitespace. On a normalized hit the ORIGINAL span is
-//     spliced so the file's real line endings (and any trailing whitespace on
-//     the matched line) are preserved.
+//   - A unique literal match takes precedence over normalization at a
+//     different location. Multiple literal matches are rejected.
+//   - Normalization also handles a match at the literal location when there
+//     is trailing whitespace. It tolerates CRLF/LF differences and trailing
+//     whitespace while preserving the file's line endings outside the span.
 //   - A normalized match resolving to 2+ sites is ambiguous: the patch is
 //     rejected and the file left byte-for-byte unchanged.
 //   - A genuine no-match still returns the not-found error.
@@ -333,10 +359,8 @@ func TestPatchFile_WhitespaceTolerance(t *testing.T) {
 			// The file's "beta" line carries a trailing space, so the literal
 			// block "beta\ngamma" is absent and the exact path finds nothing.
 			// The normalized fallback matches (trailing whitespace ignored) and
-			// splices the replacement over the original span. A single-line
-			// search like "beta" would instead be a literal substring of
-			// "beta " and take the exact path, so a multi-line search is used
-			// here to actually drive the trailing-whitespace fallback.
+			// splices the replacement over the original span. The multi-line
+			// search covers normalization without a literal match.
 			content:     "alpha\nbeta \ngamma\n",
 			search:      "beta\ngamma",
 			replace:     "BETA\nGAMMA",

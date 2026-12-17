@@ -74,6 +74,30 @@ func TestTracker_Reset(t *testing.T) {
 	assert.Zero(t, out)
 }
 
+func TestTracker_ResetSaveErrorPreservesTotals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tally.json")
+	tr, err := NewTracker(path, fixedPricing)
+	require.NoError(t, err)
+	require.NoError(t, tr.RecordUsage("s1", "openai", "gpt-4.1", 100, 50))
+	before := tr.TotalCost()
+	require.Positive(t, before)
+	blocked := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocked, nil, 0o600))
+	tr.path = filepath.Join(blocked, "tally.json")
+
+	require.Error(t, tr.Reset())
+	assert.Equal(t, before, tr.TotalCost())
+	saved, err := NewTracker(path, fixedPricing)
+	require.NoError(t, err)
+	assert.Equal(t, before, saved.TotalCost())
+	tr.path = path
+	require.NoError(t, tr.Reset())
+	assert.Zero(t, tr.TotalCost())
+	saved, err = NewTracker(path, fixedPricing)
+	require.NoError(t, err)
+	assert.Zero(t, saved.TotalCost())
+}
+
 func TestTracker_Breakdown(t *testing.T) {
 	tr, _ := NewTracker(filepath.Join(t.TempDir(), "tally.json"), fixedPricing)
 	require.NoError(t, tr.RecordUsage("s1", "openai", "gpt-4.1", 1000, 500))

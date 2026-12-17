@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -168,7 +169,7 @@ func WorkspaceIdentity(c Computer, workingDir string) string {
 	return fmt.Sprintf("pcws_sha256_%x", sum[:])
 }
 
-// Upsert validates and stores c, then persists the registry. Names are
+// Upsert validates and persists c before publishing the new registry. Names are
 // unique case-insensitively so `/computers <name>` is unambiguous.
 func (r *Registry) Upsert(c Computer) (Computer, error) {
 	now := time.Now().UTC()
@@ -178,9 +179,9 @@ func (r *Registry) Upsert(c Computer) (Computer, error) {
 	}
 
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	for id, existing := range r.byID {
 		if id != norm.ID && strings.EqualFold(existing.Name, norm.Name) {
-			r.mu.Unlock()
 			return Computer{}, &ErrInvalid{
 				Reason: fmt.Sprintf("name %q is already used by computer %s", norm.Name, id),
 			}
@@ -189,18 +190,19 @@ func (r *Registry) Upsert(c Computer) (Computer, error) {
 	if prev, ok := r.byID[norm.ID]; ok && !prev.CreatedAt.IsZero() {
 		norm.CreatedAt = prev.CreatedAt
 	}
-	r.byID[norm.ID] = norm
-	r.mu.Unlock()
-
-	if err := r.save(); err != nil {
+	next := maps.Clone(r.byID)
+	next[norm.ID] = norm
+	if err := r.saveLocked(next); err != nil {
 		return Computer{}, err
 	}
+	r.byID = next
 	return norm, nil
 }
 
 // Remove deletes a computer by name and persists the result.
 func (r *Registry) Remove(name string) (bool, error) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	want := strings.ToLower(strings.TrimSpace(name))
 	var found string
 	for id, c := range r.byID {
@@ -210,35 +212,30 @@ func (r *Registry) Remove(name string) (bool, error) {
 		}
 	}
 	if found == "" {
-		r.mu.Unlock()
 		return false, nil
 	}
-	delete(r.byID, found)
-	r.mu.Unlock()
-
-	if err := r.save(); err != nil {
+	next := maps.Clone(r.byID)
+	delete(next, found)
+	if err := r.saveLocked(next); err != nil {
 		return false, err
 	}
+	r.byID = next
 	return true, nil
 }
 
-// save writes the registry with atomic temp-file-then-rename semantics,
-// matching how sessions and jobs persist.
-func (r *Registry) save() error {
-	r.mu.RLock()
-	computers := make([]Computer, 0, len(r.byID))
-	for _, c := range r.byID {
+// saveLocked atomically writes a candidate registry. Callers hold r.mu across
+// the write and publication so concurrent updates persist in the same order.
+func (r *Registry) saveLocked(next map[string]Computer) error {
+	computers := make([]Computer, 0, len(next))
+	for _, c := range next {
 		computers = append(computers, c)
 	}
-	unreadable := append([]json.RawMessage(nil), r.unreadable...)
-	dir := r.dir
-	r.mu.RUnlock()
 
 	sort.Slice(computers, func(i, j int) bool {
 		return strings.ToLower(computers[i].Name) < strings.ToLower(computers[j].Name)
 	})
 
-	f := registryFile{Version: registryVersion, Computers: make([]json.RawMessage, 0, len(computers)+len(unreadable))}
+	f := registryFile{Version: registryVersion, Computers: make([]json.RawMessage, 0, len(computers)+len(r.unreadable))}
 	for _, c := range computers {
 		row, err := json.Marshal(c)
 		if err != nil {
@@ -246,16 +243,16 @@ func (r *Registry) save() error {
 		}
 		f.Computers = append(f.Computers, row)
 	}
-	f.Computers = append(f.Computers, unreadable...)
+	f.Computers = append(f.Computers, r.unreadable...)
 
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(r.dir, 0o700); err != nil {
 		return fmt.Errorf("computers: ensure dir: %w", err)
 	}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return fmt.Errorf("computers: marshal registry: %w", err)
 	}
-	if err := atomicfile.Write(filepath.Join(dir, FileName), data, 0o600, ".registry.*.json.tmp"); err != nil {
+	if err := atomicfile.Write(filepath.Join(r.dir, FileName), data, 0o600, ".registry.*.json.tmp"); err != nil {
 		return fmt.Errorf("computers: %w", err)
 	}
 	return nil

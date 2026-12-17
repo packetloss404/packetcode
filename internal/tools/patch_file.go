@@ -90,16 +90,12 @@ type patchFileParams struct {
 // "(current)" / "(proposed)" wording so the approval modal and the
 // post-apply conversation block read the same way.
 //
-// Matching is exact-first. A search that appears exactly once as a literal
-// substring is applied UNCHANGED (the original behavior). A literal substring
-// that appears 2+ times is still the "matches N times; must be unique" error.
-//
-// When the exact search has ZERO literal matches, a normalized line-based
-// fallback runs that tolerates (a) CRLF vs LF line endings and (b) per-line
-// trailing whitespace. The normalized match must still be UNIQUE; 2+ candidate
-// sites is an ambiguous error and never a guess. On a normalized hit the
-// ORIGINAL (un-normalized) span is spliced so the file's real line endings
-// elsewhere are preserved.
+// A unique line-aligned literal match is applied directly. Otherwise a
+// normalized line-based match tolerates CRLF vs LF and trailing whitespace.
+// A unique mid-line literal match takes precedence over a normalized match at
+// a different location. Normalization at the literal location preserves
+// surrounding whitespace. Multiple literal matches or multiple normalized
+// fallback candidates are rejected as ambiguous.
 //
 // normalizedCount returns how many of the patches were resolved via the
 // normalized fallback (0 means every patch took the exact path), so callers
@@ -138,16 +134,13 @@ func applyPatches(original string, patches []PatchOp, path string) (updated, uni
 		if ferr != nil {
 			return "", "", 0, fmt.Errorf("patch #%d %s in %s", i+1, ferr, path)
 		}
-		if ok {
+		if ok && (count == 0 || start == strings.Index(updated, op.Search)) {
 			updated = updated[:start] + op.Replace + updated[end:]
 			normalizedCount++
 			continue
 		}
 
-		// Neither path matched. If a literal substring exists but is not
-		// line-aligned and the normalized matcher did not claim it, apply it
-		// as a legacy mid-line edit so existing exact-substring behavior is
-		// preserved; otherwise it is genuinely not found.
+		// Use the literal location when normalization finds a different one.
 		if count == 1 {
 			updated = strings.Replace(updated, op.Search, op.Replace, 1)
 			continue

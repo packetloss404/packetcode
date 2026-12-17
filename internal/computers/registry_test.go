@@ -251,6 +251,35 @@ func TestRemove(t *testing.T) {
 	assert.Empty(t, reloaded.List())
 }
 
+func TestRegistryFailedWritesPreservePublishedComputers(t *testing.T) {
+	dir := t.TempDir()
+	r, err := Load(dir)
+	require.NoError(t, err)
+	saved, err := r.Upsert(Computer{Name: "registered", Kind: KindLocal})
+	require.NoError(t, err)
+	blocked := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocked, nil, 0o600))
+	r.dir = blocked
+
+	_, err = r.Upsert(Computer{Name: "pending", Kind: KindLocal})
+	require.Error(t, err)
+	assert.Equal(t, []Computer{saved}, r.List(), "failed registration must not be visible")
+	removed, err := r.Remove("registered")
+	require.Error(t, err)
+	assert.False(t, removed)
+	assert.Contains(t, r.List(), saved, "failed removal must keep the registered computer")
+
+	r.dir = dir
+	_, err = r.Upsert(Computer{Name: "retry", Kind: KindLocal})
+	require.NoError(t, err)
+	reloaded, err := Load(dir)
+	require.NoError(t, err)
+	_, found := reloaded.Get("registered")
+	assert.True(t, found, "retry persisted the previously failed removal")
+	_, found = reloaded.Get("pending")
+	assert.False(t, found, "retry persisted the previously failed registration")
+}
+
 // Losing the machine list silently is worse than failing loudly.
 func TestLoad_MalformedFileIsAnError(t *testing.T) {
 	dir := t.TempDir()

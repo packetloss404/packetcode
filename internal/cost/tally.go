@@ -303,9 +303,13 @@ func (t *Tracker) SessionTokens(sessionID string) (int, int) {
 // Reset clears the tally and resets start_time.
 func (t *Tracker) Reset() error {
 	t.mu.Lock()
-	t.tally = Empty()
 	defer t.mu.Unlock()
-	return t.tally.Save(t.path)
+	next := Empty()
+	if err := next.Save(t.path); err != nil {
+		return err
+	}
+	t.tally = next
+	return nil
 }
 
 // StartTime returns the unix timestamp the current tally window began at.

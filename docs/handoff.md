@@ -4,6 +4,14 @@
 answers U1 and F-09 for the current PacketBench desktop path. PacketBench
 retired the ACP client. An external ACP launcher must keep stdin private.
 
+## December 17 Savant review follow-up
+
+The [Savant implementation results](research/subq-tooling.md#verified-implementation)
+record the three fixes and their before-and-after regressions. Resume from the
+[remaining plans and fixes](research/subq-tooling.md#remaining-plans-and-fixes)
+for ACP and shared state, workflow result delivery, provider verification, and
+the next product proposals.
+
 ## September 11 usability and developer update
 
 The behavior baseline is `7f7ecb3`, with

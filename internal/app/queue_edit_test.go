@@ -12,9 +12,50 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/require"
 
+	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
 )
+
+func TestQueueResumePreservesDraftWithChangedDestination(t *testing.T) {
+	for _, test := range []struct {
+		name, notice string
+		stage        func(*testAppRig, *queuedInput)
+	}{
+		{
+			name:   "image model changed",
+			notice: "Image destination changed or unavailable.",
+			stage: func(r *testAppRig, draft *queuedInput) {
+				draft.images = &agent.ImageTurn{Provider: r.prov, Model: "fake-mini", Session: r.sessions.Current().ID}
+			},
+		},
+		{
+			name:   "approved plan changed",
+			notice: "Plan or permission mode changed.",
+			stage: func(r *testAppRig, draft *queuedInput) {
+				draft.plan = &planPrompt{session: r.sessions.Current().ID, revision: "previous", policy: r.app.currentPermissionPolicy()}
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newTestApp(t)
+			a := r.app
+			draft := queuedInput{Text: "first draft", Display: "first prompt"}
+			test.stage(r, &draft)
+			following := queuedInput{Text: "following draft"}
+			a.queuedInputs = []queuedInput{draft, following}
+			a.queuePaused = true
+
+			_, cmd := a.handleQueueCommand([]string{"resume"})
+
+			require.Nil(t, cmd)
+			require.False(t, a.streaming)
+			require.True(t, a.queuePaused)
+			require.Equal(t, 1, strings.Count(flattenSpace(convText(a)), test.notice))
+			require.Equal(t, []queuedInput{draft, following}, a.queuedInputs)
+		})
+	}
+}
 
 func TestQueueEditsPreserveWhitespaceAndSendInChosenOrder(t *testing.T) {
 	r := newTestApp(t)
