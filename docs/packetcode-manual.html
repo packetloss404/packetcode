@@ -493,7 +493,7 @@ packetcode sugar login</code></pre>
         <h2 id="daily-work-title"><span class="section-no">02</span><a class="anchor-link" href="#daily-work">Daily terminal workflow</a></h2>
         <p>Type a request at the bottom prompt and press <kbd>Enter</kbd>. Specific outcome-and-verification prompts work best:</p>
         <pre><code>Add validation to the signup handler and run the focused tests.</code></pre>
-        <p>The foreground and ACP tools include root-scoped file/search/code intelligence, commands, skill retrieval, a per-session <code>todo_write</code> plan, and bounded HTTP(S) <code>fetch</code>. Fetch blocks private/loopback targets by default, disables ambient proxies, caps redirects/headers/body/time, and labels returned content as untrusted evidence; it is not a download or general web-search surface and is intentionally unavailable to background agents.</p>
+        <p>The foreground and ACP tools include root-scoped file search, code intelligence, commands, skills, a per-session <code>todo_write</code> plan and bounded HTTP(S) <code>fetch</code>. Fetch blocks private and loopback targets by default. Search and fetch treat results as untrusted evidence. Both are unavailable to background jobs.</p>
         <p>Completed turns move into normal terminal scrollback. The small live region is reserved for the current response, tool activity, prompt, context gauge, and permission mode.</p>
 
         <h3 id="everyday-keys">Everyday keys</h3>
@@ -529,6 +529,21 @@ packetcode sugar login</code></pre>
         <p>Type <code>/</code> for slash-command completion. Use arrows or <kbd>Ctrl</kbd>+<kbd>N</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> to move, <kbd>Tab</kbd> to accept, and <kbd>Esc</kbd> to dismiss. Prefix a literal slash prompt with two slashes:</p>
         <pre><code>//explain why this is not a command</code></pre>
         <p>The model receives <code>/explain why this is not a command</code> as ordinary text.</p>
+
+        <h3 id="share-screenshot">Share a screenshot</h3>
+        <pre><code>/image screenshots/before.png
+/image screenshots/after fix.jpg
+/image
+/image send Compare the spacing in these screenshots.</code></pre>
+        <p>Save PNG or JPEG files in your local project and choose a verified vision model. Supported adapters include Codex with image capability in its account cache, OpenAI, Anthropic and Gemini. Use <code>/image drop 2</code> to remove one staged file or <code>/image clear</code> to discard all. Paths can contain spaces. Remote, hidden and symlink paths are excluded.</p>
+        <p>Stage up to four images, each at most 4096 pixels per side and 4 MiB on disk. Re-encoded images must fit within 4 MiB combined. Check for visible secrets and verify the listed destination. Only <code>/image send</code> shares pixels with the selected provider, including token counts and tool follow-ups. Charges may apply. Saved chats keep prompt text and replies but omit the image bytes. Reattach for a later turn.</p>
+
+        <h3 id="local-map">Map a repository</h3>
+        <p>Use <code>/map</code> or <code>/map 4096</code> for a local overview of ranked file paths and declarations. The budget is 128–8192, default 2048, reserving one token per UTF-8 byte. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to cancel. The map excludes ignored, hidden, dependency and build paths and symlinks. Git is required to apply ignore rules. The agent can also request this information through <code>repo_map</code>, which sends the result to the model.</p>
+
+        <h3 id="search-web">Search the web</h3>
+        <p>Set <code>PACKETCODE_BRAVE_SEARCH_API_KEY</code> in the environment or a private <code>.env</code> and restart. Ask for public information and source links. The default profile asks for approval before <code>web_search</code> sends the query to Brave. Check for private information. Bypass or an allow rule can approve automatically. Search can incur charges. Opening a result requires a separate fetch.</p>
+        <p>The agent sees bounded, untrusted results. The model and configured post-tool hooks may receive snippets. Queries, answers and citations can remain in history. PacketCode omits raw search results from saved sessions.</p>
 
         <h3 id="local-review">Inspect and review changes</h3>
         <p><code>/diff</code> opens the local Git worktree. Use <kbd>Enter</kbd> to view a patch, <kbd>/</kbd> to search, <kbd>Esc</kbd> to return and <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh. Previews are capped at 256 KiB per file.</p>
@@ -1201,6 +1216,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td>Repeat work</td><td><code>/loop Continue until complete</code>, <code>/loop 10m /workflows run review</code>, <code>/loop list</code>, <code>/loop stop all</code></td></tr>
               <tr><td>Pending prompts</td><td><code>/queue</code>, <code>/queue pause</code>, <code>/queue edit 1</code>, <code>/queue move 2 1</code>, <code>/queue take 2</code>, <code>/queue resume</code></td></tr>
               <tr><td>Questions and plans</td><td><code>/answer</code>, <code>/plan review</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code>, <code>/plan verify &lt;command&gt;</code></td></tr>
+              <tr><td>Project context</td><td><code>/map 2048</code>, <code>/image shot.png</code>, <code>/image send &lt;prompt&gt;</code>, <code>/image clear</code></td></tr>
               <tr><td>Sessions/context</td><td><code>/sessions</code>, <code>/sessions resume &lt;id&gt;</code>, <code>/sessions rename &lt;name&gt;</code>, <code>/compact --keep 10</code></td></tr>
               <tr><td>Usage/recovery</td><td><code>/cost</code>, <code>/cost reset --yes</code>, <code>/undo</code>, <code>/transcript</code></td></tr>
               <tr><td>Ollama</td><td><code>/ollama status</code>, <code>/ollama models</code>, <code>/ollama ps</code>, <code>/ollama pull &lt;model&gt;</code></td></tr>
@@ -1237,6 +1253,9 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/computers [status &lt;name&gt;|ssh ...|remove ...]</code></td><td>Manage Packet Computers; use <code>packetcode --computer &lt;name&gt;</code> for a foreground SSH workspace.</td></tr>
               <tr><td><code>/workflows [run [--computer name] &lt;name&gt;|validate &lt;name&gt;|list|stop [id|all]|&lt;id&gt;]</code></td><td>Validate, run, or inspect local or remote workflows.</td></tr>
               <tr><td><code>/loop [interval] &lt;prompt|/command&gt;</code></td><td>Repeat work; use <code>list</code> or <code>stop</code>.</td></tr>
+              <tr><td><code>/image [path]</code>, <code>/image drop &lt;n&gt;</code>, <code>/image clear</code></td><td>Stage, review or discard local images.</td></tr>
+              <tr><td><code>/image send &lt;prompt&gt;</code></td><td>Send images for one turn only.</td></tr>
+              <tr><td><code>/map [token-budget]</code></td><td>Show a bounded local repository overview.</td></tr>
               <tr><td><code>/queue [list [page]|pause|resume|clear]</code></td><td>Inspect or control queued prompts.</td></tr>
               <tr><td><code>/queue edit &lt;n&gt; [text]</code>, <code>/queue move &lt;from&gt; &lt;to&gt;</code>, <code>/queue take &lt;n&gt;</code>, <code>/queue drop &lt;n&gt;</code></td><td>Edit, reorder, reclaim or drop a draft.</td></tr>
               <tr><td><code>/answer [id &lt;text&gt;|id --choice N|id --skip]</code></td><td>List, answer or skip questions.</td></tr>

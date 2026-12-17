@@ -23,7 +23,7 @@ decision or an external dependency. This is the local engineering backlog.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–9 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Next are image attachments, native web search and a bounded repository map. |
+| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–12 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Next are approval navigation, provider metadata and headless progress. |
 | Remote workspaces | P1 · implemented for supervised groups | [OpenSSH and worktree checks](testing.md#openssh-and-git-worktrees) cover remote child termination and transport reuse. Detached descendants remain outside the guarantee. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
@@ -36,7 +36,7 @@ decision or an external dependency. This is the local engineering backlog.
 
 The December 16 review compared Codex CLI, Claude Code, Gemini CLI, GitHub
 Copilot CLI, OpenCode, Crush and Aider against PacketCode. This ordering takes
-precedence across the topic sections below. Items 1–9 and the parallel SSH
+precedence across the topic sections below. Items 1–12 and the parallel SSH
 P1 are implemented in [Unreleased](../CHANGELOG.md#unreleased). See
 [test coverage](testing.md#workspace-and-context-regressions) and the limits
 under [Packet Computers](#packet-computers). The release gate still applies.
@@ -52,21 +52,21 @@ under [Packet Computers](#packet-computers). The release gate still applies.
 | 7 | P2 | **Editable queue.** `/queue` edits, reorders and reclaims drafts. Cancellation pauses unsent drafts until explicit resume. Generated loop, goal and plan entries remain protected. |
 | 8 | P2 | **Interactive questions.** `ask_user` and `/answer` support choices, free text, skipping, cancellation and five-minute timeouts for foreground and background agents, including read-only jobs. Answers grant no tool permissions. |
 | 9 | P2 | **Plan review and verification.** Review, revise and approve a revision before explicit implementation. Confirm each local shell command separately. Inspect exit status and evidence for passed, failed and unverified checks. |
+| 10 | P2 | **Image attachments.** Stage local screenshots with `/image` and explicitly send a single turn to a verified vision model. Keep pixels out of saved history. |
+| 11 | P2 | **Native web search.** Opt into `web_search` with a Brave key. Preview queries under the default policy and use bounded, untrusted results with source links. |
+| 12 | P2 | **Repository map.** `/map` and the read-only `repo_map` tool rank paths and symbols within a conservative token budget and apply workspace exclusions. |
 
-### Following the first nine
+### Following the first twelve
 
-1. P2 — Opt-in screenshot and image attachments for verified vision models.
-2. P2 — Native web search alongside URL fetch, with source links and untrusted results.
-3. P2 — A repository map bounded by a token budget, respecting workspace exclusions.
-4. P2 — Keyboard scrolling for tall approvals and command-aware `/permissions explain`.
+1. P2 — Keyboard scrolling for tall approvals and command-aware `/permissions explain`.
    Test compound commands, narrow windows and resize before a terminal library migration.
-5. P2 — Reliable provider metadata, tiered per-request pricing and usage receipts
+2. P2 — Reliable provider metadata, tiered per-request pricing and usage receipts
    backed by sanitized replay fixtures. Prioritize existing providers.
-6. P2 — Versioned JSONL progress for headless automation with redacted errors.
-7. P2 — Per-session MCP tool selection and schema token budgets.
-8. P2 — Opt-in LM Studio discovery with verified capabilities and bounded probes.
-9. P3 — Optional OS sandbox profiles with clear containment limits.
-10. P3 — Streamable HTTP MCP under the [approved contract](mcp-http-trust-contract.md).
+3. P2 — Versioned JSONL progress for headless automation with redacted errors.
+4. P2 — Per-session MCP tool selection and schema token budgets.
+5. P2 — Opt-in LM Studio discovery with verified capabilities and bounded probes.
+6. P3 — Optional OS sandbox profiles with clear containment limits.
+7. P3 — Streamable HTTP MCP under the [approved contract](mcp-http-trust-contract.md).
     OAuth requires a separate amendment.
 
 Defer persistent daemons, major terminal rewrites, speculative providers,

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -58,6 +59,7 @@ var staticFallbackCatalog = []cachedModel{
 type cachedModel struct {
 	Slug             string
 	Display          string
+	Vision           bool
 	Context          int
 	DefaultEffort    string
 	SupportedEfforts []provider.ReasoningEffort
@@ -87,12 +89,13 @@ type modelUpgrade struct {
 // packetcode needs).
 type rawModelsCache struct {
 	Models []struct {
-		Slug                     string `json:"slug"`
-		DisplayName              string `json:"display_name"`
-		ContextWindow            int    `json:"context_window"`
-		Visibility               string `json:"visibility"`
-		Priority                 int    `json:"priority"`
-		DefaultEffort            string `json:"default_reasoning_level"`
+		Slug                     string   `json:"slug"`
+		InputModalities          []string `json:"input_modalities"`
+		DisplayName              string   `json:"display_name"`
+		ContextWindow            int      `json:"context_window"`
+		Visibility               string   `json:"visibility"`
+		Priority                 int      `json:"priority"`
+		DefaultEffort            string   `json:"default_reasoning_level"`
 		SupportedReasoningLevels []struct {
 			Effort      string `json:"effort"`
 			Description string `json:"description"`
@@ -144,6 +147,7 @@ func readModelsCache(authPath string) []cachedModel {
 		out = append(out, cachedModel{
 			Slug:             m.Slug,
 			Display:          firstNonEmpty(m.DisplayName, m.Slug),
+			Vision:           slices.Contains(m.InputModalities, "image"),
 			Context:          m.ContextWindow,
 			DefaultEffort:    m.DefaultEffort,
 			SupportedEfforts: reasoningEffortsFromCache(m.SupportedReasoningLevels),
@@ -201,6 +205,7 @@ func toProviderModels(cat []cachedModel) []provider.Model {
 			DisplayName:   m.Display,
 			ContextWindow: cw,
 			SupportsTools: true,
+			Catalog:       provider.CatalogInfo{Vision: m.Vision},
 		})
 	}
 	return out

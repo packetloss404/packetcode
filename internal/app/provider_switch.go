@@ -86,6 +86,10 @@ func (a *App) activateSelection(prov provider.Provider, id string, changingProvi
 	if err := a.deps.Registry.SetActive(slug, id); err != nil {
 		return err
 	}
+	if staged := a.images.input; len(staged.Images) > 0 && (staged.Provider != prov || staged.Model != id) {
+		a.images = imageDraft{}
+		a.conversation.AppendSystem("Cleared staged images because the destination changed.")
+	}
 	if sm := a.deps.Sessions; sm != nil {
 		if err := sm.SetProviderModel(slug, id); err != nil {
 			a.conversation.AppendSystem("warning: could not save the session model: " + err.Error())

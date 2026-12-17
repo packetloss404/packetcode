@@ -241,6 +241,10 @@ func artifactFromTool(filter *redact.Filter, seq int, call provider.ToolCall, re
 		if pattern != "" {
 			a.Summary += " for " + pattern
 		}
+	case "repo_map":
+		a.Kind = "code_intel"
+		a.Title = "map repository"
+		a.Summary = "reviewed repository structure"
 	case "list_symbols":
 		a.Kind = "code_intel"
 		a.Title = "list symbols"

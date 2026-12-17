@@ -131,8 +131,8 @@ func (*FetchTool) Schema() json.RawMessage { return json.RawMessage(fetchSchema)
 // RequiresApproval is true, and it is the conservative call on purpose.
 //
 // The read-only tools return false because their blast radius is the project
-// directory, which the user already handed over. fetch's is not: it is the
-// only tool that moves bytes *outward*. A model that has read a private key
+// directory, which the user already handed over. Like web_search, fetch
+// moves bytes *outward*. A model that has read a private key
 // can spell it into a URL path and a refusal to fetch is then the last thing
 // standing between that key and a remote log line — the address guard below
 // does nothing about it, since the exfiltration target is a perfectly ordinary

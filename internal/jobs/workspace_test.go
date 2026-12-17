@@ -195,7 +195,7 @@ func TestRemoteToolRegistryUsesBackendAndOmitsLocalCodeIntel(t *testing.T) {
 		_, ok := reg.Get(name)
 		assert.True(t, ok, "%s should be remote-aware", name)
 	}
-	for _, name := range []string{"list_symbols", "find_definition", "find_references", "get_diagnostics"} {
+	for _, name := range []string{"list_symbols", "repo_map", "web_search", "find_definition", "find_references", "get_diagnostics"} {
 		_, ok := reg.Get(name)
 		assert.False(t, ok, "%s is still local-only", name)
 	}

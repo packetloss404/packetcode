@@ -47,6 +47,9 @@ func (a *App) startPreflight(opt turnOptions, text string, attached []string) te
 	if !ok {
 		return nil
 	}
+	if opt.images != nil {
+		req.Messages[len(req.Messages)-1].Images = opt.images.Images
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	turn := &pendingPreflight{
@@ -108,7 +111,7 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 	}
 
 	window := prov.ContextWindow(model)
-	local := a.localInputTokens(turn.text, cur.TokenUsage.ContextTokens, cur.Messages, prov, model)
+	local := a.localInputTokens(turn.text, cur.TokenUsage.ContextTokens, cur.Messages, prov, model, turn.opt.imageParts()...)
 	threshold := int64(a.contextMgr.Threshold()) * int64(window)
 	compact := window > 0 && int64(local)*100 >= threshold
 	if msg.tokens <= 0 {

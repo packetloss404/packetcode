@@ -14,6 +14,8 @@ not instructions to reapply old patches.
 | Foreground turns and queue | `internal/app/app_turns.go`, `slashcmd_queue.go`, `slashcmd_compact.go`, `slashcmd_loop.go` | `turn_recovery_test.go`, `app_cancel_test.go`, `slashcmd_loop_test.go` |
 | Agent questions | `internal/tools/ask_user.go`, `internal/app/slashcmd_answer.go`, `internal/jobs/worker.go` | `ask_user_test.go`, `slashcmd_answer_test.go`, `question_test.go` |
 | Plan review and verification | `internal/app/slashcmd_plan.go`, `plan_check.go` | `plan_review_test.go`, `interactive_commands_test.go` |
+| Images and turn-only search results | `internal/app/slashcmd_image.go`, `internal/provider/vision.go`, `internal/agent/turn_content.go`, `internal/tools/web_search.go` | `vision_test.go`, `turn_content_test.go`, `web_search_test.go` |
+| Repository maps | `internal/tools/repo_map.go`, `repo_map_files.go`, `internal/app/slashcmd_local.go` | `repo_map_test.go`, `slashcmd_local_test.go` |
 | Steering, goals and side questions | `internal/app/app_turns.go`, `slashcmd_goal.go`, `slashcmd_btw.go`, `internal/agent/continuation.go` | `goal_test.go`, `side_fork_test.go`, `continuation_test.go` |
 | Diff, review and session forks | `internal/app/slashcmd_diff.go`, `slashcmd_review.go`, `slashcmd_fork.go`, `internal/git` | `coding_features_test.go`, `side_fork_test.go` |
 | Local budgets, daily stats and provider headers | `internal/app/slashcmd_stats.go`, `internal/cost/history.go`, `internal/provider/rate_limit.go` | `stats_test.go`, `history_test.go`, `limits_test.go` |

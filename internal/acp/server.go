@@ -1423,7 +1423,7 @@ func toolTextContent(text string) []map[string]any {
 
 func toolKind(name string) string {
 	switch name {
-	case "read_file", "list_directory", "list_symbols", "find_definition", "find_references", "get_diagnostics":
+	case "read_file", "list_directory", "list_symbols", "repo_map", "find_definition", "find_references", "get_diagnostics":
 		return "read"
 	case "search_codebase":
 		return "search"

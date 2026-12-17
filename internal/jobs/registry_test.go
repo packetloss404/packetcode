@@ -22,6 +22,8 @@ func makeMainRegistry(t *testing.T, root string) *tools.Registry {
 	reg.Register(tools.NewSearchCodebaseTool(root))
 	reg.Register(tools.NewListDirectoryTool(root))
 	reg.Register(tools.NewListSymbolsTool(root))
+	reg.Register(tools.NewRepoMapTool(root))
+	reg.Register(tools.NewWebSearchTool("synthetic-test-key", nil))
 	reg.Register(tools.NewFindDefinitionTool(root))
 	reg.Register(tools.NewFindReferencesTool(root))
 	reg.Register(tools.NewGetDiagnosticsTool(root))
@@ -40,11 +42,11 @@ func TestRegistry_ReadOnlyByDefault(t *testing.T) {
 	bm := session.NewBackupManager(t.TempDir(), "test-session")
 	reg := mgr.buildJobToolRegistry(0, false /* allowWrite */, "abc12345", bm, nil)
 
-	for _, name := range []string{"read_file", "search_codebase", "list_directory", "list_symbols", "find_definition", "find_references", "get_diagnostics"} {
+	for _, name := range []string{"read_file", "search_codebase", "list_directory", "list_symbols", "repo_map", "find_definition", "find_references", "get_diagnostics"} {
 		_, ok := reg.Get(name)
 		assert.True(t, ok, "read-only tool %s should be present", name)
 	}
-	for _, name := range []string{"write_file", "patch_file", "execute_command"} {
+	for _, name := range []string{"write_file", "patch_file", "execute_command", "web_search"} {
 		_, ok := reg.Get(name)
 		assert.False(t, ok, "destructive tool %s should be absent in read-only mode", name)
 	}
@@ -60,7 +62,9 @@ func TestRegistry_AllowWriteIncludesDestructive(t *testing.T) {
 	bm := session.NewBackupManager(t.TempDir(), "s")
 	reg := mgr.buildJobToolRegistry(0, true, "abc12345", bm, nil)
 
-	for _, name := range []string{"read_file", "search_codebase", "list_directory", "list_symbols", "find_definition", "find_references", "get_diagnostics", "write_file", "patch_file", "execute_command"} {
+	_, enabled := reg.Get("web_search")
+	require.False(t, enabled)
+	for _, name := range []string{"read_file", "search_codebase", "list_directory", "list_symbols", "repo_map", "find_definition", "find_references", "get_diagnostics", "write_file", "patch_file", "execute_command"} {
 		_, ok := reg.Get(name)
 		assert.True(t, ok, "tool %s should be present in allowWrite mode", name)
 	}

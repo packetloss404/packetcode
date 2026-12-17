@@ -54,7 +54,10 @@ func (s *StreamSink) Send(ev StreamEvent) bool {
 	if s == nil {
 		return false
 	}
-	if ev.Error != nil {
+	if ev.Error != nil && s.ctx.Value(imageRequestKey{}) == true {
+		// Keep cancellation, stall and refusal identities for error handling.
+		ev.Error = streamError{"image request interrupted (provider details withheld)", ev.Error}
+	} else if ev.Error != nil {
 		raw := ev.Error.Error()
 		clean := redact.Common(SanitizeDiagnostic(raw, s.credentials...))
 		if clean != raw {

@@ -515,9 +515,9 @@ For documentation changes, check:
 ## Recommended Next Work
 
 Follow [the agreed backlog order](backlog.md#agreed-implementation-order).
-The first nine items and the parallel SSH cancellation work are implemented
-in source. The next three are image attachments, native web search and a
-repository map with a token budget. Keep the following checks and dependencies
+The first twelve items and the parallel SSH cancellation work are implemented
+in source. Next are approval navigation and explanations, provider metadata
+and pricing, then JSONL progress. Keep the following checks and dependencies
 in view as that work progresses.
 
 1. Run the [OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees)

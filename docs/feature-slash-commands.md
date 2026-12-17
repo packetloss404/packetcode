@@ -37,6 +37,10 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/sessions resume <id>` | Resume by full ID or unique prefix. |
 | `/sessions rename <name>` | Rename current session. |
 | `/sessions delete <id> --yes` | Delete a session. |
+| `/map [token-budget]` | Show a local map of ranked paths and symbols. Defaults to 2048, with a range of 128–8192. |
+| `/image [path]` | List staged images or stage a local PNG or JPEG. |
+| `/image drop <n>`, `/image clear` | Remove one image or discard the draft. |
+| `/image send <prompt>` | Send the images to the selected vision model for one turn. |
 | `/queue`, `/queue list [page]` | List 20 prompts per page with one-based positions. |
 | `/queue pause` | Hold pending prompts after the current turn. |
 | `/queue edit <n> [new text]` | Replace the text directly or pause and prefill the edit command. |
@@ -58,8 +62,10 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 Failure or cancellation pauses unsent prompts. New prompts join the paused
 queue. `/queue clear` or dropping the last entry clears the pause. Drafts
 stay in memory until exit and belong to their chat. Automatic loop, goal and
-plan entries cannot be edited, moved or reclaimed. Use `/queue`, `/answer`
-and `/plan` directly. Loops cannot run those commands.
+plan entries cannot be edited, moved or reclaimed. Deferred image sends
+have the same protection and expire on cancellation or a chat switch. Use
+`/queue`, `/answer`, `/plan`, `/map` and `/image` directly. Loops cannot run
+those commands.
 
 ## Agents and Orchestration
 

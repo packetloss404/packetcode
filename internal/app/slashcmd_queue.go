@@ -63,7 +63,7 @@ func (a *App) handleQueueCommand(args []string, original ...string) (tea.Model, 
 			return a, nil
 		}
 		if slices.ContainsFunc(a.queuedInputs[min(index, to)-1:max(index, to)], queuedInput.generated) {
-			a.conversation.AppendSystem("queue: cannot move a prompt across a loop, goal or plan entry")
+			a.conversation.AppendSystem("queue: cannot move a prompt across an automatic or image entry")
 			return a, nil
 		}
 		q := a.queuedInputs[index-1]
@@ -73,7 +73,7 @@ func (a *App) handleQueueCommand(args []string, original ...string) (tea.Model, 
 	case "edit", "take":
 		q := a.queuedInputs[index-1]
 		if q.generated() {
-			a.conversation.AppendSystem("queue: cannot edit or take a loop, goal or plan entry. Use /queue drop to discard it.")
+			a.conversation.AppendSystem("queue: cannot edit or take an automatic or image entry. Use /queue drop to discard it.")
 			return a, nil
 		}
 		if sub == "take" || len(args) == 2 {
@@ -86,7 +86,7 @@ func (a *App) handleQueueCommand(args []string, original ...string) (tea.Model, 
 }
 
 func (q queuedInput) generated() bool {
-	return q.goal != nil || q.plan != nil || q.LoopID != "" || q.SourceLoopID != ""
+	return q.images != nil || q.goal != nil || q.plan != nil || q.LoopID != "" || q.SourceLoopID != ""
 }
 
 func (q queuedInput) queueLabel() string {
@@ -265,7 +265,9 @@ func (a *App) renderQueuePage(page int) string {
 	for i := start; i < limit; i++ {
 		q := a.queuedInputs[i]
 		label := truncOneLine(q.queueLabel(), 100)
-		if q.generated() {
+		if q.images != nil {
+			label = fmt.Sprintf("[%d images for %s/%s] %s", len(q.images.Images), q.images.Provider.Slug(), q.images.Model, label)
+		} else if q.generated() {
 			label = "[automatic] " + label
 		}
 		fmt.Fprintf(&b, "%2d  %s  %s\n", i+1, padRight(roundedAge(q.At, now), 6), label)

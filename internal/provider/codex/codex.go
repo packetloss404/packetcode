@@ -79,6 +79,7 @@ func New(authPath string) *Provider {
 	}
 	p.client.EffortFor = p.effortFor
 	p.client.SummaryFor = p.summaryFor
+	p.client.VisionFor = p.SupportsVision
 	return p
 }
 
@@ -88,6 +89,7 @@ func NewWithBaseURL(authPath, baseURL string) *Provider {
 	p.client = responses.NewClient(baseURL, authAdapter{store: p.store})
 	p.client.EffortFor = p.effortFor
 	p.client.SummaryFor = p.summaryFor
+	p.client.VisionFor = p.SupportsVision
 	return p
 }
 
@@ -330,6 +332,15 @@ func (p *Provider) ContextWindow(modelID string) int {
 }
 
 func (p *Provider) SupportsTools(string) bool { return true }
+
+// Subscription capabilities come from the active account's model cache.
+// A missing modalities list or a static fallback cannot authorize upload.
+func (p *Provider) SupportsVision(modelID string) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	m, ok := p.lookup(modelID)
+	return ok && m.Vision
+}
 
 // authAdapter bridges codexauth.Store to the responses.Auth interface,
 // projecting the token struct down to the two strings the wire client needs.

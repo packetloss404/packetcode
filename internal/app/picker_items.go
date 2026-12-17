@@ -105,6 +105,9 @@ func modelItems(ms []provider.Model, activeID string, prov provider.Provider) []
 		if m.SupportsTools {
 			tools = "tools"
 		}
+		if provider.SupportsVision(prov, m.ID) {
+			tools += " · /image"
+		}
 		// A missing rate on a remote model is not a promise of free use.
 		pricing := "price unknown"
 		switch prov.Slug() {

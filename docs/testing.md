@@ -270,6 +270,21 @@ concurrent IDs, read-only jobs, skipped answers, timeouts and shutdown.
 temporary directories to verify one-use consent, denied checks, exit status,
 redaction and stale revisions. No provider credentials are needed.
 
+## Image, web and repository context
+
+```text
+go test -race -run 'Vision|Image|Search|RepoMap|LocalMap' ./internal/... ./cmd/packetcode
+```
+
+Use generated local PNG and JPEG fixtures and mock transports. Check the
+destination, token count and generation payload, tool follow-ups, cancellation,
+unsupported models and omission of image bytes from transcripts and
+diagnostics. Verify the search preview and outbound JSON agree. Exercise
+redirect refusal, timeouts, error redaction, hostile source links, expired
+snippets and absent credentials. Repository map tests use temporary trees
+with tracked and nested ignores, symlinks, small budgets and missing Git.
+These checks verify local contracts. They make no paid requests.
+
 ## Local editing, recovery and shell jobs
 
 Use a disposable local Git repository. These focused checks use temporary

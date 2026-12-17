@@ -65,6 +65,10 @@ type ReasoningEffort struct {
 type Message struct {
 	Role    Role   `json:"role"`
 	Content string `json:"content,omitempty"`
+	// Images are supplied to the selected wire adapter for this turn only.
+	// TransientID binds turn-only images or search results to a message.
+	Images      []Image `json:"-"`
+	TransientID uint64  `json:"-"`
 	// ModelContent is an immutable, bounded projection used only when this
 	// message is sent back to a model. Content remains the authoritative full
 	// result for local persistence and UI rendering. Older session files omit

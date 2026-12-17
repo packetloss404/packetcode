@@ -115,9 +115,36 @@ intelligence tools, `execute_command`, a bounded HTTP(S) `fetch`, per-session
 `todo_write`, and skill retrieval. Fetch validates the post-DNS destination on every
 connection and redirect, blocks private/loopback targets by default, disables
 ambient proxies, caps headers/body/time, and frames returned content as
-untrusted evidence. It is not a download or general web-search surface, and is
-intentionally unavailable to background agents whose URL choices are not being
-watched directly.
+untrusted evidence. Background agents cannot use `fetch` or `web_search`.
+
+### Optional research tools
+
+Set `PACKETCODE_BRAVE_SEARCH_API_KEY` in a private environment or dotenv file
+before startup. The [Brave Web Search API](https://api-dashboard.search.brave.com/api-reference/web/search/post)
+receives an approved public query over HTTPS. Use one to ten results (default
+five), with a 30-second timeout and no redirects. Review queries under the
+default policy. The read-only profile blocks search. Full bypass or an
+explicit allow rule can permit requests without another prompt. Brave may
+charge per request. Review [Brave's terms](https://api-dashboard.search.brave.com/documentation/resources/terms-of-service)
+before enabling the tool.
+
+The model can use snippets and URLs from the eight most recent searches
+in a turn. Raw search results stay out of PacketCode session files and tool
+output archives. Provider requests and post-tool hooks can contain snippets,
+terminal output can contain URLs, and saved chats can include queries and
+citations. Opening a page is a separate `fetch` call.
+
+For local projects, `/map` inspects the repository without a model request.
+The `repo_map` tool uses the same budgeted builder inside the calling agent's
+checkout. It examines at most 1,024 candidate sources, 256 KiB per file and
+8 MiB overall. Enumeration stops above 20,000 paths or a 2 MiB Git listing.
+The map ranks entry points and commonly referenced symbols. Use the source
+to confirm every proposed edit. See the [manual](manual.md#map-a-repository).
+
+`/image` stages local pixels for a separate `/image send`. The destination
+is bound to the chat, provider instance and model. A timed loop cannot
+submit an image. Check the [supported adapters](providers.md#image-input)
+and remove sensitive pixels before sharing.
 
 ## 4. Provider Strategy
 

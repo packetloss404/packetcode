@@ -50,7 +50,7 @@ func (e *exploration) add(msg Message) bool {
 		e.searches++
 	case "list_directory":
 		e.listings++
-	case "list_symbols", "find_references", "find_definition":
+	case "list_symbols", "repo_map", "find_references", "find_definition":
 		e.lookups++
 	default:
 		return false
@@ -102,7 +102,7 @@ func (m *Model) AppendRecordedTool(name, args, content string) {
 	msg := Message{Kind: KindToolCall, ToolName: name, ToolArgs: args, ToolResult: terminaltext.Clean(content)}
 	if !m.verbose && !strings.Contains(content, "[PostToolUse hook ") {
 		switch name {
-		case "read_file", "search_codebase", "list_directory", "list_symbols", "find_references", "find_definition", "execute_command":
+		case "read_file", "search_codebase", "list_directory", "list_symbols", "repo_map", "find_references", "find_definition", "execute_command":
 			msg.ToolResult = outputPreview(msg.ToolResult, m.contentWidth()-6, false)
 		}
 	}

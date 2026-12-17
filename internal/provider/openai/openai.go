@@ -48,10 +48,13 @@ func New(apiKey string) *Provider {
 
 // NewWithBaseURL is exposed for testing against an httptest server.
 func NewWithBaseURL(baseURL, apiKey string) *Provider {
-	return &Provider{
+	p := &Provider{
 		client:    openaicompat.NewClient(baseURL, apiKey),
 		responses: responses.NewAPIKeyClient(baseURL, apiKey),
 	}
+	p.client.VisionFor = p.SupportsVision
+	p.responses.VisionFor = p.SupportsVision
+	return p
 }
 
 func (p *Provider) Name() string               { return displayName }
@@ -93,6 +96,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 			DisplayName:   m.ID,
 			ContextWindow: entry.ContextWindow,
 			SupportsTools: entry.SupportsTools,
+			Catalog:       provider.CatalogInfo{Vision: p.SupportsVision(m.ID)},
 			InputPer1M:    entry.Input,
 			OutputPer1M:   entry.Output,
 		})
@@ -108,6 +112,19 @@ func (p *Provider) UsesResponsesAPI(modelID string) bool {
 
 func (p *Provider) SupportsInputTokenCount(modelID string) bool {
 	return p.UsesResponsesAPI(modelID)
+}
+
+// The public model list does not report input modalities. Require an exact
+// model ID verified on developers.openai.com/api/docs/models/<id>.
+func (p *Provider) SupportsVision(modelID string) bool {
+	switch modelID {
+	case "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol",
+		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+		"gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano",
+		"gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-4o-mini", "o3", "o4-mini":
+		return true
+	}
+	return false
 }
 
 func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {

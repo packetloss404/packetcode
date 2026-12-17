@@ -57,7 +57,7 @@ func TestApp_Autocomplete_NarrowsAsUserTypes(t *testing.T) {
 }
 
 func TestProjectCommandsAreDiscoverable(t *testing.T) {
-	for _, verb := range []string{"new", "resume", "instructions", "context", "compact", "queue", "answer", "plan"} {
+	for _, verb := range []string{"new", "resume", "instructions", "context", "compact", "queue", "answer", "plan", "image", "map"} {
 		t.Run(verb, func(t *testing.T) {
 			r := newTestApp(t)
 			typeRunes(t, r.app, "/"+verb)

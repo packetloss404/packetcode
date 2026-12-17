@@ -526,6 +526,9 @@ func toOllamaTools(tools []provider.ToolDefinition) []chatTool {
 }
 
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	if req.HasImages() {
+		return nil, provider.ErrUnsupportedImages
+	}
 	msgs := toOllamaMessages(req.Messages)
 	tools := toOllamaTools(req.Tools)
 	// Cap num_ctx to the model's real context length when we know it. The cache

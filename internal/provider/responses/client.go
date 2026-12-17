@@ -64,6 +64,10 @@ type Client struct {
 	// that reject the parameter (a 400). Defaults to "auto" when unset.
 	SummaryFor func(model string) string
 
+	// VisionFor is supplied by the API-key or subscription adapter.
+	// A bare client is text-only.
+	VisionFor func(model string) bool
+
 	// Backend selects which dialect of the Responses API this client speaks.
 	//
 	// The protocol is the same either way; the headers are not. The ChatGPT
@@ -176,8 +180,9 @@ type inputItem struct {
 }
 
 type contentPart struct {
-	Type string `json:"type"` // input_text | output_text
-	Text string `json:"text"`
+	Type     string  `json:"type"` // input_text | output_text | input_image
+	Text     *string `json:"text,omitempty"`
+	ImageURL string  `json:"image_url,omitempty"`
 }
 
 type functionTool struct {
@@ -201,14 +206,14 @@ func (c *Client) buildRequest(req provider.ChatRequest) requestBody {
 				instructions = append(instructions, m.Content)
 			}
 		case provider.RoleUser:
-			input = append(input, inputItem{
-				Type: "message",
-				Role: "user",
-				Content: []contentPart{{
-					Type: "input_text",
-					Text: m.Content,
-				}},
-			})
+			parts := make([]contentPart, 0, 1+len(m.Images))
+			if m.Content != "" || len(m.Images) == 0 {
+				parts = append(parts, contentPart{Type: "input_text", Text: &m.Content})
+			}
+			for _, img := range m.Images {
+				parts = append(parts, contentPart{Type: "input_image", ImageURL: img.DataURL()})
+			}
+			input = append(input, inputItem{Type: "message", Role: "user", Content: parts})
 		case provider.RoleAssistant:
 			// Assistant turns may carry visible text and/or tool calls. Emit
 			// the text (if any) as a message item, then one function_call item
@@ -219,7 +224,7 @@ func (c *Client) buildRequest(req provider.ChatRequest) requestBody {
 					Role: "assistant",
 					Content: []contentPart{{
 						Type: "output_text",
-						Text: m.Content,
+						Text: &m.Content,
 					}},
 				})
 			}
@@ -301,7 +306,7 @@ func toFunctionTools(tools []provider.ToolDefinition) []functionTool {
 // CountInputTokens is for the public API only. The subscription backend
 // shares the generation protocol but has no such contract.
 func (c *Client) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
-	if c.Backend != BackendOpenAIAPI {
+	if c.Backend != BackendOpenAIAPI || provider.ValidateImages(req, c.VisionFor) != nil {
 		return 0, provider.ErrTokenCountUnavailable
 	}
 	access, _, err := c.Auth.Token(ctx)
@@ -327,6 +332,10 @@ func (c *Client) CountInputTokens(ctx context.Context, req provider.ChatRequest)
 // stream into provider.StreamEvent values. Errors before the first byte are
 // returned synchronously; mid-stream errors surface as EventError.
 func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	if err := provider.ValidateImages(req, c.VisionFor); err != nil {
+		return nil, err
+	}
+	ctx = provider.WithImagePrivacy(ctx, req)
 	buf, err := json.Marshal(c.buildRequest(req))
 	if err != nil {
 		return nil, fmt.Errorf("marshal responses request: %w", err)

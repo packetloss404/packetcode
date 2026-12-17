@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -38,7 +39,10 @@ type Provider struct {
 	discovered map[string]modelLimits
 }
 
-type modelLimits struct{ input, output int }
+type modelLimits struct {
+	input, output int
+	vision        bool
+}
 
 // NewWithMaxTokens applies an optional per-generation ceiling.
 func NewWithMaxTokens(apiKey string, ceiling int) *Provider {
@@ -94,7 +98,10 @@ type modelsResponse struct {
 		MaxInputTokens int    `json:"max_input_tokens"`
 		MaxTokens      int    `json:"max_tokens"`
 		Capabilities   struct {
-			Tools bool `json:"tools"`
+			Tools      bool `json:"tools"`
+			ImageInput *struct {
+				Supported bool `json:"supported"`
+			} `json:"image_input"`
 		} `json:"capabilities"`
 	} `json:"data"`
 }
@@ -123,7 +130,11 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	out := make([]provider.Model, 0, len(parsed.Data))
 	discovered := make(map[string]modelLimits, len(parsed.Data))
 	for _, m := range parsed.Data {
-		discovered[m.ID] = modelLimits{input: m.MaxInputTokens, output: m.MaxTokens}
+		vision := catalogVision(m.ID)
+		if m.Capabilities.ImageInput != nil {
+			vision = m.Capabilities.ImageInput.Supported
+		}
+		discovered[m.ID] = modelLimits{input: m.MaxInputTokens, output: m.MaxTokens, vision: vision}
 		in, outRate := p.Pricing(m.ID)
 		ctxWindow := m.MaxInputTokens
 		if ctxWindow <= 0 {
@@ -142,6 +153,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 			DisplayName:   display,
 			ContextWindow: ctxWindow,
 			SupportsTools: supportsTools,
+			Catalog:       provider.CatalogInfo{Vision: vision},
 			InputPer1M:    in,
 			OutputPer1M:   outRate,
 		})
@@ -156,7 +168,32 @@ func (p *Provider) SupportsInputTokenCount(modelID string) bool {
 	return modelID != ""
 }
 
+// Use the account catalog when available. The fallback covers only
+// documented Claude vision models that can be selected before discovery.
+func (p *Provider) SupportsVision(modelID string) bool {
+	p.mu.RLock()
+	entry, ok := p.discovered[modelID]
+	p.mu.RUnlock()
+	if ok {
+		return entry.vision
+	}
+	return catalogVision(modelID)
+}
+
+func catalogVision(modelID string) bool {
+	switch modelID {
+	case "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+		"claude-fable-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5",
+		"claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5", "claude-haiku-4-5-20251001":
+		return true
+	}
+	return false
+}
+
 func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
+	if provider.ValidateImages(req, p.SupportsVision) != nil {
+		return 0, provider.ErrTokenCountUnavailable
+	}
 	wire, err := wireInput(req)
 	if err != nil {
 		return 0, provider.ErrTokenCountUnavailable
@@ -173,6 +210,7 @@ func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatReques
 }
 
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	ctx = provider.WithImagePrivacy(ctx, req)
 	wire, err := p.toWireRequest(req)
 	if err != nil {
 		return nil, err
@@ -320,12 +358,19 @@ type wireMessage struct {
 
 type wireContentBlock struct {
 	Type      string          `json:"type"`
+	Source    *imageSource    `json:"source,omitempty"`
 	Text      string          `json:"text,omitempty"`
 	ID        string          `json:"id,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   string          `json:"content,omitempty"`
+}
+
+type imageSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      []byte `json:"data"`
 }
 
 type wireTool struct {
@@ -336,6 +381,9 @@ type wireTool struct {
 }
 
 func (p *Provider) toWireRequest(req provider.ChatRequest) (wireRequest, error) {
+	if err := provider.ValidateImages(req, p.SupportsVision); err != nil {
+		return wireRequest{}, err
+	}
 	wr, err := wireInput(req)
 	if err != nil {
 		return wr, err
@@ -357,7 +405,16 @@ func (p *Provider) toWireRequest(req provider.ChatRequest) (wireRequest, error) 
 		if err != nil {
 			return wr, err
 		}
-		remaining := limits.input - (len(input)+2)/3
+		// Base64 is transport overhead. Reserve Claude's high-resolution
+		// visual-token ceiling per image rather than tokenizing its bytes.
+		textBytes, visual := len(input), 0
+		for _, msg := range req.Messages {
+			for _, img := range msg.Images {
+				textBytes -= base64.StdEncoding.EncodedLen(len(img.Data))
+				visual += 4784
+			}
+		}
+		remaining := limits.input - (textBytes+2)/3 - visual
 		if remaining <= 0 {
 			return wr, fmt.Errorf("estimated input leaves no room for output in the %d token context window", limits.input)
 		}
@@ -381,7 +438,14 @@ func wireInput(req provider.ChatRequest) (wireRequest, error) {
 				system = append(system, m.Content)
 			}
 		case provider.RoleUser:
-			content, err := marshalBlocks([]wireContentBlock{{Type: "text", Text: nonEmpty(m.Content, " ")}})
+			blocks := make([]wireContentBlock, 0, 1+len(m.Images))
+			for _, img := range m.Images {
+				blocks = append(blocks, wireContentBlock{Type: "image", Source: &imageSource{
+					Type: "base64", MediaType: img.MIMEType, Data: img.Data,
+				}})
+			}
+			blocks = append(blocks, wireContentBlock{Type: "text", Text: nonEmpty(m.Content, " ")})
+			content, err := marshalBlocks(blocks)
 			if err != nil {
 				return wr, err
 			}

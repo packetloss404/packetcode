@@ -559,6 +559,10 @@ func toolDisplay(name, args string) string {
 		display, detail = "List", field("path")
 	case "list_symbols":
 		display, detail = "Symbols", field("path")
+	case "repo_map":
+		display = "Map repository"
+	case "web_search":
+		display = "Search the web"
 	case "find_definition":
 		display, detail = "Definition", field("symbol", "name")
 	case "find_references":

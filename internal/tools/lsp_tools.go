@@ -200,13 +200,16 @@ func languageSource(root, path string) (string, error) {
 	return string(data), nil
 }
 
+func (s languageServer) command(ctx context.Context, root string) *exec.Cmd {
+	return localToolCommand(ctx, root, s.name, s.args...)
+}
+
 // Search only absolute, non-workspace PATH entries. Check the executable
 // separately because a symlink in a trusted directory can point into the
 // workspace. Keep relative and project entries out of child PATH as well.
-func (s languageServer) command(ctx context.Context, root string) *exec.Cmd {
+func localToolCommand(ctx context.Context, root, name string, args ...string) *exec.Cmd {
 	var search []string
 	var binary string
-	name := s.name
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -238,7 +241,7 @@ func (s languageServer) command(ctx context.Context, root string) *exec.Cmd {
 	if binary == "" {
 		return nil
 	}
-	cmd := exec.CommandContext(ctx, binary, s.args...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = root
 	cmd.Env = []string{"PATH=" + strings.Join(search, string(os.PathListSeparator)), "GOPROXY=off", "GOTOOLCHAIN=local", "GOTELEMETRY=off", "GIT_TERMINAL_PROMPT=0", "CARGO_NET_OFFLINE=true", "NoDefaultCurrentDirectoryInExePath=1"}
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "LANG", "LC_ALL", "TMP", "TEMP", "TMPDIR", "XDG_CACHE_HOME", "GOROOT", "GOPATH", "GOMODCACHE", "GOCACHE", "CARGO_HOME", "RUSTUP_HOME"} {

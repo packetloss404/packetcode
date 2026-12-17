@@ -48,7 +48,8 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 		return nil
 	}
 	cm := a.contextMgr
-	used := a.continuationTokens(prov, model, cur, cur.TokenUsage.ContextTokens)
+	data := contentFor(ctx)
+	used := a.continuationTokens(prov, model, cur, cur.TokenUsage.ContextTokens, data)
 	if int64(used)*100 < int64(window)*int64(cm.Threshold()) {
 		return nil
 	}
@@ -100,7 +101,7 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 		return err
 	}
 	active.Messages = after
-	next := a.continuationTokens(prov, model, active, 0)
+	next := a.continuationTokens(prov, model, active, 0, data)
 	if next >= window {
 		return fmt.Errorf("tool follow-up still needs approximately %d tokens after compaction (window %d), try a larger context", next, window)
 	}
@@ -109,7 +110,7 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 		return fmt.Errorf("save automatic compaction: %w", err)
 	}
 	if len(saved.Messages) != len(after) {
-		next = a.continuationTokens(prov, model, saved, 0)
+		next = a.continuationTokens(prov, model, saved, 0, data)
 		if next >= window {
 			return errors.New("additional messages filled the context window during automatic compaction")
 		}
@@ -117,7 +118,7 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 	return a.session.SetContextTokens(next)
 }
 
-func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *session.Session, previous int) int {
+func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *session.Session, previous int, data *turnContent) int {
 	// The latest receipt includes the assistant response but predates its
 	// tool results. Savant omits reasoning on replay, so re-project it.
 	native, savant := prov.(*subq.Provider)
@@ -126,9 +127,12 @@ func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *se
 		for start > 0 && (cur.Messages[start-1].Role == provider.RoleTool || cur.Messages[start-1].Role == provider.RoleUser) {
 			start--
 		}
-		return previous + a.contextMgr.EstimateTokens(cur.Messages[start:])
+		tail := session.ModelMessages(cur.Messages[start:])
+		data.project(tail)
+		return previous + a.contextMgr.EstimateTokens(tail)
 	}
 	req := a.chatRequest(prov, model, a.messagesFor(cur))
+	data.project(req.Messages)
 	req.SessionID = cur.ID
 	if savant {
 		if n, err := native.EstimateInput(req); err == nil {

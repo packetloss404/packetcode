@@ -732,6 +732,17 @@ func (c *Config) GetProviderKey(slug string) string {
 	return key
 }
 
+// BraveSearchAPIKey opts the foreground agent into web search. The search
+// credential is independent of any custom provider named brave-search.
+func (c *Config) BraveSearchAPIKey() string {
+	const name = "PACKETCODE_BRAVE_SEARCH_API_KEY"
+	key := os.Getenv(name)
+	if strings.TrimSpace(key) == "" && c != nil {
+		key, _, _ = c.dotEnv.Lookup(name)
+	}
+	return strings.TrimSpace(key)
+}
+
 // ProviderKeyWithOrigin is GetProviderKey plus where the value came from.
 func (c *Config) ProviderKeyWithOrigin(slug string) (string, KeyOrigin) {
 	envKey := c.ProviderAPIKeyEnvName(slug)

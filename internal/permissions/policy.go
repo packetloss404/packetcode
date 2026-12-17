@@ -495,9 +495,9 @@ func readOnlyTool(name string) bool {
 	// "skill" belongs here because loading a body is retrieval, not action.
 	// The steps a body suggests stay individually gated, which is the right
 	// boundary: gating the read would train the user to approve reflexively
-	// for something that cannot touch anything. "fetch" is deliberately NOT
-	// here — it reaches the network.
-	case "read_file", "search_codebase", "list_directory", "list_symbols", "find_definition", "find_references", "get_diagnostics", "collect_agent_results", "skill", "read_tool_output", "job_status", "job_output", "ask_user":
+	// for something that cannot touch anything. Both fetch and web_search
+	// reach the network, keeping them outside this list.
+	case "read_file", "search_codebase", "list_directory", "list_symbols", "repo_map", "find_definition", "find_references", "get_diagnostics", "collect_agent_results", "skill", "read_tool_output", "job_status", "job_output", "ask_user":
 		return true
 	default:
 		return false

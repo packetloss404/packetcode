@@ -200,6 +200,7 @@ func (a *App) activateFreshSession(previous, next *session.Session) {
 func (a *App) resetChatState(previous *session.Session, nextID string) {
 	a.clearInstructions()
 	a.plan = planState{}
+	a.images = imageDraft{}
 	if len(a.loops) > 0 {
 		a.stopLoop(nil)
 	}

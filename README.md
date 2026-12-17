@@ -61,13 +61,16 @@ sessions and job records. There is no database service to provision.
 | Integrate an editor or custom tools | [ACP and MCP](#mcp-hooks-themes-and-statusline) |
 | Maintain a build | [Development](#development) and [release procedure](docs/releases.md) |
 
-The native foreground/ACP tool set also includes a bounded HTTP(S) `fetch` for untrusted web
-evidence, a per-session `todo_write` plan, and a no-progress loop detector. A
-fetch is not a download or web-search API: it blocks private/loopback targets by
-default, caps redirects/headers/body/time, disables ambient proxies, and labels
-the returned content as untrusted before it reaches the model.
-Background agents intentionally do not receive `fetch`; their plans and loop
-guard remain independent per job.
+Use `/map` to find entry points and declarations in a local project. The
+agent can request the same bounded overview through `repo_map`. Each job
+uses its own checkout, plan and loop guard.
+
+For web research, `fetch` reads a specific HTTP(S) page. Set
+`PACKETCODE_BRAVE_SEARCH_API_KEY` in your environment or private `.env`
+and restart to enable [web search](docs/manual.md#search-the-web). Search
+queries go to Brave and may incur charges. Both network tools require
+approval under the default policy and treat results as untrusted evidence.
+Background agents have neither tool.
 
 ## Interface
 
@@ -449,6 +452,22 @@ separately. Review the outcome with `/plan review`.
 
 Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Type `/` for command completion, or `//model` to send `/model` as prompt text.
 
+### Share a screenshot
+
+Choose a [supported vision model](docs/providers.md#image-input), save a
+PNG or JPEG inside the local project, then stage and send it explicitly.
+
+```text
+/image screenshots/login.png
+/image send Why is the error message clipped on the right?
+```
+
+Review the destination and check the screenshot for secrets first.
+`/image` lists staged files and `/image clear` discards them. Only the
+explicit send shares images with the selected provider, including token
+counting and tool follow-ups for that turn. Image bytes stay out of saved
+chats. The [manual](docs/manual.md#share-a-screenshot) covers limits.
+
 ### Inspect and review local changes
 
 - `/diff` browses Git changes locally. Select a file to search its patch.
@@ -639,6 +658,9 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop`. |
 | `/plan [on\|off]`, `/plan review`, `/plan revise <feedback>` | Draft and review a plan read-only. |
 | `/plan approve <revision>`, `/plan implement`, `/plan verify <command>` | Approve, implement and check a plan in separate steps. |
+| `/image [path]`, `/image drop <n>`, `/image clear` | Stage or review local PNG and JPEG files. |
+| `/image send <prompt>` | Send the staged images with one prompt. |
+| `/map [token-budget]` | Show a ranked repository overview locally. |
 | `/queue [list [page]\|pause\|resume\|clear]` | Inspect or control queued prompts. |
 | `/queue edit <n> [text]`, `/queue move <from> <to>`, `/queue take <n>`, `/queue drop <n>` | Edit, reorder, reclaim or remove a draft. |
 | `/answer [id <text>\|id --choice N\|id --skip]` | List or answer questions from foreground and background agents. |

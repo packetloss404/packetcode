@@ -131,6 +131,7 @@ func TestRuntimeResumedProviderWithoutModelUsesItsOwnDefault(t *testing.T) {
 }
 
 func TestBuildPacketRuntimeCreatesCompleteLocalSession(t *testing.T) {
+	t.Setenv("PACKETCODE_BRAVE_SEARCH_API_KEY", "")
 	_, opts := testRuntimeConfig(t)
 	rt, err := buildPacketRuntime(t.Context(), opts)
 	if err != nil {
@@ -144,7 +145,9 @@ func TestBuildPacketRuntimeCreatesCompleteLocalSession(t *testing.T) {
 	if rt.SessionID == "" || rt.CurrentSession() == nil {
 		t.Fatal("runtime did not expose its persisted session")
 	}
-	for _, name := range []string{"read_file", "write_file", "patch_file", "execute_command", "todo_write", "skill", "fetch"} {
+	_, web := rt.Tools.Get("web_search")
+	require.False(t, web)
+	for _, name := range []string{"read_file", "write_file", "patch_file", "execute_command", "todo_write", "skill", "fetch", "repo_map"} {
 		if _, ok := rt.Tools.Get(name); !ok {
 			t.Errorf("native tool %q is missing", name)
 		}
@@ -152,6 +155,18 @@ func TestBuildPacketRuntimeCreatesCompleteLocalSession(t *testing.T) {
 	if rt.NewAgent(nil) == nil {
 		t.Fatal("NewAgent returned nil")
 	}
+}
+
+func TestRuntimeSearchRequiresConfigurationAndApproval(t *testing.T) {
+	t.Setenv("PACKETCODE_BRAVE_SEARCH_API_KEY", "test-search-credential")
+	_, opts := testRuntimeConfig(t)
+	rt, err := buildPacketRuntime(t.Context(), opts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rt.Close() })
+	search, ok := rt.Tools.Get("web_search")
+	require.True(t, ok)
+	require.True(t, search.RequiresApproval())
+	require.NotContains(t, search.Description()+string(search.Schema()), "test-search-credential")
 }
 
 func TestBuildPacketRuntimeResumeAndExplicitOverrides(t *testing.T) {

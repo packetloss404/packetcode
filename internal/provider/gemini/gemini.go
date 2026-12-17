@@ -179,6 +179,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 			DisplayName:   m.DisplayName,
 			ContextWindow: ctxWindow,
 			SupportsTools: p.SupportsTools(id),
+			Catalog:       provider.CatalogInfo{Vision: p.SupportsVision(id)},
 			InputPer1M:    in,
 			OutputPer1M:   outRate,
 		})
@@ -218,14 +219,31 @@ func (p *Provider) SupportsTools(modelID string) bool {
 	return strings.HasPrefix(modelID, "gemini-2.")
 }
 
+// Exact model IDs with documented image inputs. Support for a generation
+// method alone is insufficient to authorize image data.
+func (p *Provider) SupportsVision(modelID string) bool {
+	switch modelID {
+	case "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite",
+		"gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite", "gemini-3.5-flash":
+		return true
+	}
+	return false
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Wire types and message translation
 // ────────────────────────────────────────────────────────────────────────────
 
 type wirePart struct {
 	Text             string                `json:"text,omitempty"`
+	InlineData       *wireBlob             `json:"inlineData,omitempty"`
 	FunctionCall     *wireFunctionCall     `json:"functionCall,omitempty"`
 	FunctionResponse *wireFunctionResponse `json:"functionResponse,omitempty"`
+}
+
+type wireBlob struct {
+	MIMEType string `json:"mimeType"`
+	Data     []byte `json:"data"`
 }
 
 type wireFunctionCall struct {
@@ -277,10 +295,14 @@ func toWireRequest(req provider.ChatRequest) (wireRequest, error) {
 				wr.SystemInstruction.Parts[0].Text += "\n\n" + text
 			}
 		case provider.RoleUser:
-			wr.Contents = append(wr.Contents, wireContent{
-				Role:  "user",
-				Parts: []wirePart{{Text: m.Content}},
-			})
+			parts := make([]wirePart, 0, 1+len(m.Images))
+			for _, img := range m.Images {
+				parts = append(parts, wirePart{InlineData: &wireBlob{MIMEType: img.MIMEType, Data: img.Data}})
+			}
+			if m.Content != "" || len(m.Images) == 0 {
+				parts = append(parts, wirePart{Text: m.Content})
+			}
+			wr.Contents = append(wr.Contents, wireContent{Role: "user", Parts: parts})
 		case provider.RoleAssistant:
 			parts := []wirePart{}
 			if m.Content != "" {
@@ -395,6 +417,9 @@ func (p *Provider) SupportsInputTokenCount(modelID string) bool {
 }
 
 func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatRequest) (int, error) {
+	if provider.ValidateImages(req, p.SupportsVision) != nil {
+		return 0, provider.ErrTokenCountUnavailable
+	}
 	wire, err := toWireRequest(req)
 	if err != nil {
 		return 0, provider.ErrTokenCountUnavailable
@@ -414,6 +439,10 @@ func (p *Provider) CountInputTokens(ctx context.Context, req provider.ChatReques
 }
 
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	if err := provider.ValidateImages(req, p.SupportsVision); err != nil {
+		return nil, err
+	}
+	ctx = provider.WithImagePrivacy(ctx, req)
 	body, err := toWireRequest(req)
 	if err != nil {
 		return nil, err

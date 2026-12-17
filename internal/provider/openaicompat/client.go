@@ -38,6 +38,8 @@ type Client struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+	// Only adapters with verified image support can opt in.
+	VisionFor func(model string) bool
 	// ExtraHeaders is invoked just before each request is sent. Wrappers
 	// use it to add provider-specific headers without mutating Client state.
 	ExtraHeaders HeaderFunc
@@ -179,15 +181,30 @@ type wireStreamOpts struct {
 }
 
 type wireMessage struct {
-	Role       string         `json:"role"`
-	Content    string         `json:"content,omitempty"`
-	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string         `json:"tool_call_id,omitempty"`
-	Name       string         `json:"name,omitempty"`
+	Role       string           `json:"role"`
+	Content    string           `json:"content,omitempty"`
+	Images     []provider.Image `json:"-"`
+	ToolCalls  []wireToolCall   `json:"tool_calls,omitempty"`
+	ToolCallID string           `json:"tool_call_id,omitempty"`
+	Name       string           `json:"name,omitempty"`
 }
 
 func (m wireMessage) MarshalJSON() ([]byte, error) {
 	type wireMessageAlias wireMessage
+	if len(m.Images) > 0 {
+		parts := make([]any, 0, 1+len(m.Images))
+		if m.Content != "" {
+			parts = append(parts, map[string]string{"type": "text", "text": m.Content})
+		}
+		for _, img := range m.Images {
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": img.DataURL()}})
+		}
+		return json.Marshal(struct {
+			Role    string `json:"role"`
+			Content []any  `json:"content"`
+			Name    string `json:"name,omitempty"`
+		}{m.Role, parts, m.Name})
+	}
 	if m.Role == string(provider.RoleTool) {
 		return json.Marshal(struct {
 			Role       string         `json:"role"`
@@ -243,6 +260,9 @@ func chatBody(req provider.ChatRequest) chatRequestBody {
 // disabled-by-default Sugar shadow client uses this to mirror the exact
 // model/messages/tools request shape only when a caller explicitly opts in.
 func MarshalChatRequest(req provider.ChatRequest) ([]byte, error) {
+	if req.HasImages() {
+		return nil, provider.ErrUnsupportedImages
+	}
 	return marshalChatRequest(chatBody(req), nil)
 }
 
@@ -275,6 +295,7 @@ func toWireMessages(msgs []provider.Message, sendReasoning bool) []wireMessage {
 		wm := wireMessage{
 			Role:       string(m.Role),
 			Content:    content,
+			Images:     m.Images,
 			ToolCallID: m.ToolCallID,
 			Name:       m.Name,
 		}
@@ -342,6 +363,9 @@ func checkSavantFit(input, reserved int) error {
 }
 
 func (c *Client) prepareChat(req provider.ChatRequest) ([]byte, chatRequestBody, map[string]any, error) {
+	if err := provider.ValidateImages(req, c.VisionFor); err != nil {
+		return nil, chatRequestBody{}, nil, err
+	}
 	body := chatBody(req)
 	if c.SendReasoning {
 		body.Messages = toWireMessages(req.Messages, true)
@@ -366,6 +390,7 @@ func (c *Client) prepareChat(req provider.ChatRequest) ([]byte, chatRequestBody,
 // closed when the stream terminates. Errors before the first byte arrives
 // are returned synchronously; errors mid-stream surface as EventError.
 func (c *Client) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	ctx = provider.WithImagePrivacy(ctx, req)
 	buf, body, extraFields, err := c.prepareChat(req)
 	if err != nil {
 		return nil, err

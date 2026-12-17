@@ -92,7 +92,7 @@ func (a *App) handleLoopCommand(args []string) (tea.Model, tea.Cmd) {
 
 	if cmd, tail, command := a.slashRegistry().Parse(body); command {
 		// Refuse before echoing a reply or a shell command as a loop body.
-		if cmd == "queue" || cmd == "plan" || literalCommandInput(cmd, tail) {
+		if cmd == "queue" || cmd == "plan" || cmd == "map" || literalCommandInput(cmd, tail) {
 			a.conversation.AppendSystem("loop: use /" + cmd + " directly")
 			return a, nil
 		}
@@ -153,7 +153,7 @@ func (a *App) runLoopBody(ls *loopState) tea.Cmd {
 
 	// Command bodies have no turn completion callback. The interval drives them.
 	if cmd, cargs, ok := a.slashRegistry().Parse(body); ok {
-		if cmd == "queue" || cmd == "plan" || cmd == "answer" {
+		if cmd == "queue" || cmd == "plan" || cmd == "answer" || cmd == "image" || cmd == "map" {
 			a.finishLoop(ls, "use /"+cmd+" directly")
 			return nil
 		}

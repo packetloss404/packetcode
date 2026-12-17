@@ -7,6 +7,12 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Stage local PNG or JPEG screenshots with `/image`. Explicitly send them
+  for one turn on supported Codex, OpenAI, Claude and Gemini models.
+- Enable the foreground `web_search` tool with `PACKETCODE_BRAVE_SEARCH_API_KEY`.
+  Inspect the query before approval and follow the returned source links.
+- Use `/map` to inspect a local repository without calling a model. The
+  read-only `repo_map` tool provides ranked paths and symbols within a budget.
 - Pause, edit, reorder and reclaim queued prompts with `/queue`. Cancelling
   keeps unsent user drafts paused in memory, including during token counting.
 - Answer a foreground or background agent's `ask_user` question with

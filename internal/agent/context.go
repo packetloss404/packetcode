@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"strings"
 
 	"github.com/packetcode/packetcode/internal/provider"
@@ -109,6 +111,13 @@ func messageChars(messages []provider.Message) int {
 			body = m.ModelContent
 		}
 		chars += len(body) + len(m.Name) + len(m.ToolCallID)
+		// Local fallback only. Reserve one unit per 32x32 patch plus
+		// framing. Native provider counts and usage receipts take priority.
+		for _, img := range m.Images {
+			if size, _, err := image.DecodeConfig(bytes.NewReader(img.Data)); err == nil {
+				chars += int(charsPerToken) * (256 + ((size.Width+31)/32)*((size.Height+31)/32))
+			}
+		}
 		for _, tc := range m.ToolCalls {
 			chars += len(tc.ID) + len(tc.Name) + len(tc.Arguments)
 		}

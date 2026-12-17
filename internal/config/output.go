@@ -11,7 +11,9 @@ import (
 // shadowed keys as well: a child process can still echo an inherited value.
 // Never retain the entire environment or read an external auth store here.
 func (c *Config) OutputFilter() *redact.Filter {
-	var keys []string
+	// Include the normalized credential as well as any original value with
+	// whitespace inherited from the process or a quoted dotenv entry.
+	keys := []string{c.BraveSearchAPIKey()}
 	for _, pair := range os.Environ() {
 		name, value, _ := strings.Cut(pair, "=")
 		if redact.SensitiveField(name) {

@@ -30,6 +30,33 @@ headers show as unreported. The command makes no provider request and
 cannot determine an account balance. [Local budgets and usage history](manual.md#cost)
 depend on recorded usage and available prices.
 
+## Image input
+
+The interactive [screenshot commands](manual.md#share-a-screenshot) require
+both verified model support and an adapter that can transmit images. A
+compatible base URL or a model name containing “vision” is insufficient.
+
+| Provider | How PacketCode checks support |
+| --- | --- |
+| Codex | The account's `models_cache.json` must list `image` in `input_modalities`. The offline fallback alone cannot authorize images. |
+| OpenAI | Selected exact model IDs with documented [image inputs](https://developers.openai.com/api/docs/guides/images-vision) on the Chat Completions or Responses transport. |
+| Anthropic | The model catalog's image capability, with known [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision) IDs when the capability is absent. |
+| Gemini | Selected exact IDs that accept [inline images](https://ai.google.dev/gemini-api/docs/image-understanding). |
+
+Unsupported models refuse staging. The app checks the destination again
+before generation and follow-ups. Token counting uses the same image
+blocks when supported. The local estimate uses pixel dimensions and
+framing. Provider usage receipts determine billed tokens. Staging strips
+file metadata and re-encodes JPEGs, which can change quality or orientation.
+Images are excluded from session JSON, forks and Conduit shadow requests.
+
+### Optional search credential
+
+`PACKETCODE_BRAVE_SEARCH_API_KEY` enables the foreground `web_search` tool.
+It follows the existing environment and [dotenv lookup](#env-files) order.
+The key is independent of model providers. Install it only where queries
+are allowed to leave the machine. See [how to search](manual.md#search-the-web).
+
 ## Generation reliability
 
 PacketCode checks the complete tool batch before proposing any call. A

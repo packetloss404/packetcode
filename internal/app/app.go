@@ -90,8 +90,9 @@ type statusLineMsg struct {
 }
 
 type queuedInput struct {
-	goal *goalState
-	plan *planPrompt
+	goal   *goalState
+	plan   *planPrompt
+	images *agent.ImageTurn
 	// Invocation retains only the command line the user typed. Restore this
 	// when editing a skill or Markdown command, never the expanded body.
 	Invocation string
@@ -183,6 +184,8 @@ type Deps struct {
 }
 
 type App struct {
+	images         imageDraft
+	reading        *localRead
 	instructions   instructionState
 	worktreeBusy   bool
 	worktreeCancel context.CancelFunc
@@ -783,6 +786,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, loopTick(ls.id, ls.interval)
 		}
 		return a, tea.Batch(a.runLoopBody(ls), loopTick(ls.id, ls.interval))
+
+	case localReadDone:
+		return a.finishLocalRead(msg)
 
 	case planCheckDone:
 		return a.finishPlanCheck(msg)

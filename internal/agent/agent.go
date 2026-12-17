@@ -239,8 +239,13 @@ func (a *Agent) Run(ctx context.Context, userMessage string) <-chan AgentEvent {
 // RunWithSteering accepts additional user instructions only at completed
 // response boundaries, after every matching tool result is on the transcript.
 func (a *Agent) RunWithSteering(ctx context.Context, userMessage string, steering *Steering) <-chan AgentEvent {
+	return a.RunWithAttachments(ctx, userMessage, steering, nil)
+}
+
+// RunWithAttachments limits the supplied images to this foreground turn.
+func (a *Agent) RunWithAttachments(ctx context.Context, userMessage string, steering *Steering, images *ImageTurn) <-chan AgentEvent {
 	events := make(chan AgentEvent, 16)
-	go a.run(ctx, userMessage, events, steering)
+	go a.run(ctx, userMessage, events, steering, images)
 	return events
 }
 
@@ -264,18 +269,30 @@ func (a *Agent) submitPrompt(ctx context.Context, userMessage string) error {
 		}
 	}
 
-	if err := a.session.AddMessage(provider.Message{
-		Role:    provider.RoleUser,
-		Content: submittedMessage,
-	}); err != nil {
+	msg := provider.Message{Role: provider.RoleUser, Content: submittedMessage}
+	if data := contentFor(ctx); data != nil && data.images != nil && data.imageID == 0 {
+		data.imageID = nextPayloadID.Add(1)
+		msg.TransientID = data.imageID
+	}
+	if err := a.session.AddMessage(msg); err != nil {
 		return fmt.Errorf("save user message: %w", err)
 	}
 	return nil
 }
 
-func (a *Agent) run(ctx context.Context, userMessage string, events chan<- AgentEvent, steering *Steering) {
+func (a *Agent) run(ctx context.Context, userMessage string, events chan<- AgentEvent, steering *Steering, images *ImageTurn) {
 	defer close(events)
 	defer steering.close()
+	data := &turnContent{images: images}
+	defer func() { *data = turnContent{} }()
+	ctx = context.WithValue(ctx, turnContentKey{}, data)
+	if images != nil {
+		p, model := a.registry.Active()
+		if !images.Matches(p, model, a.currentSessionID()) {
+			events <- AgentEvent{Type: EventError, Error: provider.ErrUnsupportedImages}
+			return
+		}
+	}
 	finishFiles := a.session.BeginFileCheckpoint(ctx)
 	defer func() { finishFiles() }()
 	if err := a.submitPrompt(ctx, userMessage); err != nil {
@@ -283,7 +300,7 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 		return
 	}
 	var shadow *conduitShadowState
-	if a.conduitShadow.Enabled {
+	if a.conduitShadow.Enabled && images == nil {
 		shadow = newConduitShadowState(a.conduitShadow, a.session, userMessage)
 	}
 
@@ -333,6 +350,9 @@ func (a *Agent) PreflightRequest(prov provider.Provider, modelID, text string) (
 		return provider.ChatRequest{}, false
 	}
 	messages := append(a.buildMessages(), provider.Message{Role: provider.RoleUser, Content: text})
+	for i := range messages {
+		messages[i].TransientID = 0
+	}
 	return a.chatRequest(prov, modelID, messages), true
 }
 
@@ -400,6 +420,9 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		return false, err
 	}
 	shadow.start(ctx, prov, req)
+	if err := contentFor(ctx).prepareRequest(prov, &req); err != nil {
+		return false, err
+	}
 
 	stream, err := prov.ChatCompletion(ctx, req)
 	if err != nil {
@@ -733,6 +756,17 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 		if hookOut != "" || hookErr != nil {
 			res.Content = appendHookOutput(res.Content, hookOut, hookErr)
 		}
+	}
+	if call.Name == "web_search" && !res.IsError {
+		data := contentFor(ctx)
+		if data == nil {
+			return toolObservation{}, errors.New("web search requires an active turn")
+		}
+		id := data.rememberSearch(res.Content)
+		events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: executedCall, ToolResult: searchPreview(res)}
+		return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content},
+			a.session.AddMessage(provider.Message{Role: provider.RoleTool, ToolCallID: call.ID, Name: call.Name,
+				Content: "[Web search results were available only during the original turn. Search again for current evidence.]", TransientID: id})
 	}
 	events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: executedCall, ToolResult: res}
 	shadow.toolResult(ctx, executedCall, res)

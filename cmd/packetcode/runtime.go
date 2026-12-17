@@ -278,8 +278,12 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 	registerNativeTools(rt.Tools, opts.Root, opts.Backend, rt.Backups, rt.Skills,
 		opts.Config.Behavior.PostEditDiagnosticsDisabled, rt.ToolOutput)
+	if key := opts.Config.BraveSearchAPIKey(); key != "" {
+		rt.Tools.Register(tools.NewWebSearchTool(key, opts.Config.OutputFilter()))
+	}
 	tools.SetShellOutputFilter(rt.Tools, opts.Config.OutputFilter())
 	if opts.Backend == nil {
+		rt.Tools.Register(tools.NewRepoMapTool(opts.Root, opts.Config.OutputFilter()))
 		tools.RegisterLanguageTools(rt.Tools, opts.Root, opts.Config.Behavior.AutoLSP && !opts.Config.Behavior.PostEditDiagnosticsDisabled, opts.Config.OutputFilter())
 	}
 	if !opts.DisableHooks && opts.Backend == nil {

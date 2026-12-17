@@ -246,6 +246,69 @@ Compare @internal/app/app.go with @internal/jobs/manager.go and explain the hand
 
 The selected file is expanded into bounded context when the prompt is sent. Paths are resolved inside the project root. Completion skips secret files and paths the `@` syntax cannot represent, such as names with spaces. Ask the agent to use `read_file` for a path with spaces. Avoid attaching the same large file repeatedly; it consumes context each time.
 
+### Share a screenshot
+
+Save a screenshot or other PNG or JPEG inside the local project. Select
+a [supported model](providers.md#image-input) marked `/image` in the model
+picker. Wait for foreground work to
+finish, stop loops and resolve queued prompts first.
+
+```text
+/image screenshots/before.png
+/image screenshots/after fix.png
+/image
+/image send Compare the spacing and identify any regressions.
+```
+
+Each path is relative to the current project. Spaces are allowed. PacketCode
+reads and re-encodes the pixels when staging. Later disk edits leave that
+snapshot unchanged. Use `/image drop 2` to remove the second entry or
+`/image clear` to discard the draft. Up to four files are allowed, each
+at most 4096 pixels per side and 4 MiB on disk. Their re-encoded total must
+fit within 4 MiB. Hidden paths, links and remote workspaces are excluded.
+
+Check the listed provider and model before sending. Visible secrets in the
+pixels remain visible to the provider. A plain prompt sends no images.
+`/image send` shares the staged images for one turn, including any enabled
+native token count and tool follow-ups. Provider charges can apply on each
+request. Changing the destination requires restaging. Switching chats clears
+the draft. The prompt and model replies are saved, including any text the
+model reads aloud from the image. Image bytes stay out of saved sessions.
+Reattach after cancellation or when the model needs the image again.
+
+### Map a repository
+
+Run `/map` for a local overview or `/map 4096` for a larger one. The
+command shows ranked paths and declarations with line numbers without
+sending them to a model. Press `Ctrl+C` to cancel. The agent can also call
+`repo_map`, in which case its output goes into the model context.
+
+The budget accepts 128–8192 units and defaults to 2048. PacketCode reserves
+one token per UTF-8 byte, including the heading, as a conservative estimate.
+The map samples source files and omits hidden, ignored, dependency and build
+paths and symlinks. Git is required to apply ignore rules in a Git checkout
+or a project containing `.gitignore`. Use `read_file` or `list_symbols` for
+details. Remote targets have no repository map.
+
+### Search the web
+
+Set `PACKETCODE_BRAVE_SEARCH_API_KEY` in the environment or a private
+PacketCode `.env` and restart. This optional key enables `web_search`
+alongside `fetch`. Ask a normal question such as “Find the official Go
+release notes for this version and cite the relevant section.”
+
+The default permission profile asks before the query leaves your machine.
+Check the destination and wording for private information. The read-only
+profile denies search. Bypass and explicit allow rules can permit it
+automatically. Brave receives the query and search settings and may charge
+for the request. No result page is fetched automatically. Treat source
+links and snippets as untrusted evidence.
+
+The selected model and configured post-tool hooks can see the result.
+PacketCode shows source URLs and keeps raw results only for current-turn
+follow-ups. The search query and final answer, including citations, may
+remain in the transcript. Background agents cannot search or fetch pages.
+
 ### Slash-command completion
 
 Type `/` to open command completion. Use arrows, `Ctrl+N`/`Ctrl+P`, or `Ctrl+J`/`Ctrl+K` to move, `Tab` to accept, and `Esc` to dismiss the popup without losing what you typed.
@@ -1365,6 +1428,9 @@ Before destructive or broad work, a safe rhythm is:
 | `/computers ssh <name> <user@host> <root> --fingerprint <SHA256:...>` | Register a pinned SSH computer. |
 | `/workflows [run [--computer name] <name>\|validate <name>\|list\|stop [id\|all]\|<id>]` | Validate, run, or inspect local or remote workflows. |
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop [id\|all]`. |
+| `/image [path]`, `/image drop <n>`, `/image clear` | Stage, review or discard local images. |
+| `/image send <prompt>` | Send staged images with a single prompt. |
+| `/map [token-budget]` | Inspect local files and declarations within a budget. |
 | `/queue [list [page]\|pause\|resume\|clear]` | Inspect or control queued prompts. |
 | `/queue edit <n> [text]`, `/queue move <from> <to>`, `/queue take <n>`, `/queue drop <n>` | Edit, reorder, reclaim or drop a draft. |
 | `/answer [id <text>\|id --choice N\|id --skip]` | List, answer or skip agent questions. |

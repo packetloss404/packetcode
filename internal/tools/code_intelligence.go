@@ -492,17 +492,25 @@ func symbolsForFile(rootAbs, path string) ([]codeSymbol, error) {
 }
 
 func goSymbols(rootAbs, path string) ([]codeSymbol, error) {
+	return parseGoSymbols(relativeSlash(rootAbs, path), path, nil)
+}
+
+// A repository map supplies bytes from an already confined, bounded read.
+// Passing nil preserves the normal single-file parser path for list_symbols.
+func parseGoSymbols(rel, path string, src any) ([]codeSymbol, error) {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 	if file == nil {
 		return nil, err
 	}
-	rel := relativeSlash(rootAbs, path)
+	// The map always identifies a physical source file. Ignore any //line
+	// remapping there so the positions can be used with read_file.
+	adjusted := src == nil
 	var out []codeSymbol
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
-			pos := fset.Position(d.Name.Pos())
+			pos := fset.PositionFor(d.Name.Pos(), adjusted)
 			kind := "function"
 			detail := d.Name.Name
 			if d.Recv != nil && len(d.Recv.List) > 0 {
@@ -518,11 +526,11 @@ func goSymbols(rootAbs, path string) ([]codeSymbol, error) {
 			for _, spec := range d.Specs {
 				switch s := spec.(type) {
 				case *ast.TypeSpec:
-					pos := fset.Position(s.Name.Pos())
+					pos := fset.PositionFor(s.Name.Pos(), adjusted)
 					out = append(out, codeSymbol{Name: s.Name.Name, Kind: "type", Path: rel, Line: pos.Line, Column: pos.Column, Detail: s.Name.Name})
 				case *ast.ValueSpec:
 					for _, name := range s.Names {
-						pos := fset.Position(name.Pos())
+						pos := fset.PositionFor(name.Pos(), adjusted)
 						out = append(out, codeSymbol{Name: name.Name, Kind: kind, Path: rel, Line: pos.Line, Column: pos.Column, Detail: name.Name})
 					}
 				}

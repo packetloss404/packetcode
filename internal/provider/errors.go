@@ -37,6 +37,9 @@ func ReadErrorBody(r io.Reader) []byte {
 // from the one stored in the provider configuration. Never return a partial
 // diagnostic when the size limit could have split a credential.
 func HTTPErrorMessage(resp *http.Response) string {
+	if resp.Request != nil && resp.Request.Context().Value(imageRequestKey{}) == true {
+		return "image request rejected (provider details withheld)"
+	}
 	body := ReadErrorBody(resp.Body)
 	if int64(len(body)) > MaxErrorBodyBytes {
 		return strings.TrimSpace(ErrorBodyTruncatedMarker)

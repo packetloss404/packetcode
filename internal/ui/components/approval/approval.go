@@ -179,6 +179,9 @@ func (m Model) View() string {
 	if m.tool.Name() == "execute_command" {
 		rememberLabel = "Allow exact command this session"
 		scope = "Option 2 matches the exact command text, in any working directory."
+	} else if m.tool.Name() == "web_search" {
+		rememberLabel = "Allow all web searches this session"
+		scope = "Option 2 lets the agent send later queries to Brave without asking."
 	}
 	if source != "" {
 		scope += " Running jobs keep their existing permission policy."
@@ -209,6 +212,8 @@ func approvalActionLabel(action string) string {
 		return "Write file"
 	case "patch_file":
 		return "Edit file"
+	case "web_search":
+		return "Web search"
 	default:
 		return action
 	}

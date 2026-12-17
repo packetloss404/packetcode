@@ -21,7 +21,7 @@ func literalCommandInput(cmd string, args []string) bool {
 		}
 		cmd, args = strings.TrimPrefix(args[0], "/"), args[1:]
 	}
-	return cmd == "answer" || (cmd == "plan" && len(args) > 0 && args[0] == "verify")
+	return cmd == "answer" || cmd == "image" || (cmd == "plan" && len(args) > 0 && args[0] == "verify")
 }
 
 // handleSlashCommand dispatches a parsed slash command from the input
@@ -44,6 +44,10 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	}
 
 	switch cmd {
+	case "image":
+		return a.handleImage(slashCommandArguments(original, cmd))
+	case "map":
+		return a.handleRepoMap(args)
 	case "goal":
 		return a.handleGoal(args)
 	case "btw":

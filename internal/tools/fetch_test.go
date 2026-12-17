@@ -42,7 +42,7 @@ func runFetch(t *testing.T, tool *FetchTool, params map[string]any) ToolResult {
 }
 
 func TestFetch_RequiresApproval(t *testing.T) {
-	// fetch is the only tool that moves bytes outward; it must stay gated.
+	// Fetch moves bytes outward and must stay gated.
 	assert.True(t, NewFetchTool().RequiresApproval())
 	assert.Equal(t, "fetch", NewFetchTool().Name())
 }

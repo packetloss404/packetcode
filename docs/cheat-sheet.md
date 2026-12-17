@@ -46,6 +46,9 @@ runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 | Worktrees | `/worktree list`, `/worktree apply <id>`, `/worktree merge <id>`, `/worktree cleanup <id>`. Repeat with `--yes` after preview. |
 | Pending prompts | `/queue`, `/queue pause`, `/queue edit 1`, `/queue move 2 1`, `/queue take 2`, `/queue drop 1`, `/queue resume`, `/queue clear` |
 | Questions | `/answer`, `/answer q1 <text>`, `/answer q1 --choice 2`, `/answer q1 --skip` |
+| Images | `/image screenshots/login.png`, `/image`, `/image drop 1`, `/image send <prompt>`, `/image clear` |
+| Repository map | `/map`, `/map 4096` |
+| Web research | Enable `web_search` with `PACKETCODE_BRAVE_SEARCH_API_KEY`, then ask for source links. |
 | Plan review | `/plan review`, `/plan revise <feedback>`, `/plan approve <revision>`, `/plan off`, `/plan implement` |
 | Local checks | `/plan verify <command>`, `/plan verify --run <code>`, `/plan review` |
 | Sessions | `/new`, `/resume`, `/resume --legacy`, `/sessions`, `/sessions resume <id>`, `/sessions rename <name>` |

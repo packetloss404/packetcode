@@ -22,7 +22,7 @@ var readOnlyToolNames = map[string]bool{
 	// independent of the worktree root, so cloneReadOnlyTool's fallthrough to
 	// the source instance is correct.
 	//
-	// fetch is deliberately absent, and not merely unclassified. It requires
+	// fetch and web_search are deliberately absent. Each requires
 	// approval, so policy routes it to jobApprover, which auto-denies every
 	// call in a read-only job -- the exact shape of job that would want to
 	// read a doc page. A write-enabled job would instead ask the user to
@@ -35,6 +35,7 @@ var readOnlyToolNames = map[string]bool{
 	"search_codebase": true,
 	"list_directory":  true,
 	"list_symbols":    true,
+	"repo_map":        true,
 	"find_definition": true,
 	"find_references": true,
 	"get_diagnostics": true,
@@ -177,6 +178,11 @@ func cloneReadOnlyTool(name, root string, backend computers.RuntimeBackend, src 
 		return tools.NewListDirectoryTool(root)
 	case "list_symbols":
 		return tools.NewListSymbolsTool(root)
+	case "repo_map":
+		if source, ok := src.(*tools.RepoMapTool); ok {
+			return tools.NewRepoMapTool(root, source.Filter)
+		}
+		return nil
 	case "find_definition":
 		return tools.NewFindDefinitionTool(root)
 	case "find_references":

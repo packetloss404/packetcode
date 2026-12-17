@@ -31,6 +31,23 @@ var renderers = map[string]BodyRenderer{
 	"write_file":      renderWriteFile,
 	"patch_file":      renderPatchFile,
 	"execute_command": renderExecuteCommand,
+	"web_search":      renderWebSearch,
+}
+
+func renderWebSearch(ctx RenderContext) string {
+	search, ok := ctx.Tool.(*tools.WebSearchTool)
+	if !ok {
+		return theme.StyleError.Render("Unknown search tool. Reject this request.")
+	}
+	query, count, valid := search.PreviewSearch(json.RawMessage(ctx.Arguments))
+	if !valid {
+		return theme.StyleError.Render("Invalid or sensitive search query. Reject this request.")
+	}
+	return strings.Join([]string{
+		theme.StyleDim.Render("POST " + tools.BraveWebSearchEndpoint),
+		theme.StylePrimary.Render(strconv.Quote(query)),
+		theme.StyleDim.Render(fmt.Sprintf("Up to %d results. This sends the query to Brave and may incur charges.", count)),
+	}, "\n")
 }
 
 // Register is the extension point for future tool-specific renderers.
