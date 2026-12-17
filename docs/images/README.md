@@ -1,8 +1,8 @@
 # Product screenshots
 
 Automatically captured on 2026-12-17 from the unmodified
-linux-amd64 executable in [release v0.9.0](https://github.com/packetloss404/packetcode/releases/tag/v0.9.0).
-The executable reports commit `ad209183452a9468dd93095a69dca242aa951e9f`.
+linux-amd64 executable in [release v0.9.1](https://github.com/packetloss404/packetcode/releases/tag/v0.9.1).
+The executable reports commit `262f9b775a398a11b39abad298a48951f896e9b8`.
 
 These are actual PacketCode screens, driven through a real PTY in an isolated
 Beacon example project. **Responses and model choices come from a scripted local
@@ -17,7 +17,7 @@ No `--tui-fixture` mode, injected application state, or image retouching is used
 | `packetcode-agents.jpg` | Two actual read-only jobs, including real file-read artifacts, completed in Agent View. |
 | `packetcode-models.jpg` | The normal model picker with the local demo catalog and current selection. |
 
-The archive SHA-256 is `be2f978b6bb13c6c764c2b92be33be3d6cf913dc915c4eb5ce52c3a8b4483a9f`.
+The archive SHA-256 is `1e4346615ce74a523c8637750c93f8085fca48ba5bf4493b1bfc838bd45ec898`.
 `captures.json` records release, executable, image, and raw ANSI hashes,
 dimensions, preview bounds, and the generation recipe hash. Raw recordings and
 isolated session data stay in ignored `dist/`; only the images and provenance

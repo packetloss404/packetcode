@@ -11,17 +11,24 @@ branch uses GitHub's managed Pages deployment. The [publication gate](testing.md
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
 
-### PacketCode v0.9.0
+### PacketCode v0.9.1
 
-[v0.9.0](https://github.com/packetloss404/packetcode/releases/tag/v0.9.0)
+[v0.9.1](https://github.com/packetloss404/packetcode/releases/tag/v0.9.1)
 passed the native checks on macOS Apple silicon, Windows x64 and Linux x64
-at `ad20918`. All nine public downloads matched the local release. The
+at `262f9b7`. All nine public downloads matched the local release. The
 Ed25519 signature covers the checksums of all six archives and `build.json`.
 The public installers verified the signature on all three native hosts.
 Each installed executable matched the corresponding signed archive and
 passed `--version` and `run --help`. The [gallery captures](images/README.md)
 use the published Linux executable. Repeat all three checks on the exact
 commit for the next release.
+
+The [v0.9.1 changes](../CHANGELOG.md#091---2026-12-17) include the local
+Auto default, mode footer, picker and Agent View fixes. The gallery uses
+an explicit Manual profile so the approval prompt remains visible. The
+native Mac checks passed with the temporary checkout under `/private/tmp`.
+
+### PacketCode v0.9.0
 
 During v0.9.0 verification, `TestLSPCommandTrustAndEnvironment` mistook
 `/private/tmp` for the dummy credential `private`. The release check passed

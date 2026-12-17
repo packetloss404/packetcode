@@ -37,7 +37,7 @@ or implement a separate installer.
 
 The gallery and README use the same real executable captures in `docs/images/`.
 They show a local demo conversation, a pending file-edit approval, completed
-background reviews, and the refreshed model picker in PacketCode v0.9.0. All
+background reviews, and the refreshed model picker in PacketCode v0.9.1. All
 captures use the released executable in an isolated example project. The
 [capture notes](images/README.md) record the app version, release checksum,
 capture method, and regeneration tools. Click a gallery image to open the
