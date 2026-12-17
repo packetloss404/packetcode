@@ -77,7 +77,7 @@ Background agents have neither tool.
 ## Interface
 
 <p align="center">
-  <a href="docs/images/packetcode-chat.jpg"><img src="docs/images/packetcode-chat.jpg" alt="Actual PacketCode v0.8.0 conversation with a local demo response, prompt composer, and native status line" width="100%"></a>
+  <a href="docs/images/packetcode-chat.jpg"><img src="docs/images/packetcode-chat.jpg" alt="Actual PacketCode v0.9.0 conversation with a local demo response, prompt composer, and native status line" width="100%"></a>
 </p>
 
 Permission-aware tool execution and the full background Agent workspace:
@@ -87,9 +87,9 @@ Permission-aware tool execution and the full background Agent workspace:
   <a href="docs/images/packetcode-agents.jpg"><img src="docs/images/packetcode-agents.jpg" alt="Actual PacketCode Agent View with two completed background reviews" width="49%"></a>
 </p>
 
-These screenshots were captured from the released v0.8.0 executable using a
-local demo provider in an isolated example project. The website gallery also shows
-the refreshed [v0.8.0 model picker](docs/images/packetcode-models.jpg). See the
+These screenshots were captured from the released v0.9.0 executable using a
+local demo provider in an isolated example project. You can also view
+the refreshed [v0.9.0 model picker](docs/images/packetcode-models.jpg). See the
 [capture notes](docs/images/README.md) for provenance and regeneration tools.
 Reviewed text-and-style regression snapshots live in
 `testdata/tui/golden/packetcode/` and are checked locally before release.

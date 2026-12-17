@@ -11,15 +11,22 @@ branch uses GitHub's managed Pages deployment. The [publication gate](testing.md
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
 
-[v0.8.0](https://github.com/packetloss404/packetcode/releases/tag/v0.8.0)
-adds optional [SubQ Savant support](providers.md#subq-savant). The native
-checks on macOS, Windows and Linux all passed on `dabb9cc`. All nine public
-files matched the local release, including the six archives covered by the
-signed checksums. The [gallery captures](images/README.md) use the published
-Linux x86-64 executable. Run all three native checks again on the next
-release commit.
-
 ### PacketCode v0.9.0
+
+[v0.9.0](https://github.com/packetloss404/packetcode/releases/tag/v0.9.0)
+passed the native checks on macOS Apple silicon, Windows x64 and Linux x64
+at `ad20918`. All nine public downloads matched the local release. The
+Ed25519 signature covers the checksums of all six archives and `build.json`.
+The public installers verified the signature on all three native hosts.
+Each installed executable matched the corresponding signed archive and
+passed `--version` and `run --help`. The [gallery captures](images/README.md)
+use the published Linux executable. Repeat all three checks on the exact
+commit for the next release.
+
+On macOS, `TestLSPCommandTrustAndEnvironment` searches the entire child
+environment for the test value `private`. The standard path `/private/tmp`
+can trigger a false positive. The complete check passed using the equivalent
+`/tmp` path for the same temporary directory.
 
 The [release changelog](../CHANGELOG.md#090---2026-12-17) covers all
 19 items in the [agreed backlog sequence](backlog.md#agreed-implementation-order).
@@ -43,7 +50,9 @@ large output paging, [language servers](code-intelligence.md) and confirmed
 before exercising a real workspace. Test transfer conflicts and cancellation
 on the target OS. Native release checks still apply to the exact commit.
 
-**SubQ fixes in v0.9.0.** The [December 15 checks](testing.md#subq-savant-remediation)
+**SubQ fixes in v0.9.0.** [SubQ Savant](providers.md#subq-savant) first
+shipped in [v0.8.0](https://github.com/packetloss404/packetcode/releases/tag/v0.8.0).
+The [December 15 checks](testing.md#subq-savant-remediation)
 cover whole-batch validation, ambiguous delivery, per-request receipts,
 effort isolation, compatibility negotiation and shared-window admission.
 Use the [offline contract](research/subq-provider.md) when changing the
