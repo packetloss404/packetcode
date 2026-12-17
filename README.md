@@ -14,17 +14,23 @@ Codex subscription, another hosted provider, or a local model through Ollama or 
 [User manual](docs/manual.md)
 
 **[Download the latest release](https://github.com/packetloss404/packetcode/releases/latest)**
-for macOS, Windows, or Linux. **PacketCode 0.9.0** keeps productive tasks
-running past 25 tool rounds and groups routine activity into a quieter view.
-Use `/steer` to guide a running task, `/diff` to inspect its changes and
-`/rewind` to recover eligible edits, including changes made by local commands.
+for macOS, Windows, or Linux. **PacketCode 0.9.1** keeps the current
+permission mode visible during work and retries. Agent View keeps the
+selected job on screen, and the footer shows how many drafts are paused.
+Use `/queue resume` to send them when the current turn ends.
+
+**Local chats now start in Auto when you have no permission settings.**
+PacketCode can edit files and run shell commands without asking. Use
+`packetcode --permission-mode ask` to review those actions or
+`--permission-mode read-only` to block them. A saved `balanced` profile
+keeps Manual mode. The defaults for `run`, ACP and SSH remain Ask.
 
 Resume the last chat in this project with `packetcode --continue`. Manage
 background commands with `/shell` and bring a write agent's changes back
 with `/worktree`. You can also opt into [LM Studio discovery](docs/configuration.md#local-discovery),
 [Streamable HTTP MCP](docs/mcp.md#streamable-http) and a
 [Linux shell sandbox](docs/security.md#local-shell-sandbox).
-See the [full changelog](CHANGELOG.md#090---2026-12-17).
+See the [full changelog](CHANGELOG.md#091---2026-12-17).
 
 ## Quick start
 
@@ -35,10 +41,9 @@ See the [full changelog](CHANGELOG.md#090---2026-12-17).
 3. Try `/spawn Review the tests for missing edge cases`. Open `/agents`,
    select the job, press Enter and search its transcript with `/`.
 
-**Building from source?** A local chat with no permission settings now starts
-in **Auto**. PacketCode can edit files and run shell commands without asking.
-Use `packetcode --permission-mode ask` for a project you haven't reviewed.
-The published v0.9.0 build still defaults to Manual.
+Press `Shift+Tab` to change [permission modes](#permission-modes) during
+a turn. Use `/steer` to guide a running task, `/diff` to inspect its changes
+and `/rewind` to recover eligible edits.
 
 For a single read-only review in a script, run
 
@@ -146,16 +151,16 @@ PacketADE also checks that documented location.
 
 To pin a version, check that its tag appears on the
 [releases page](https://github.com/packetloss404/packetcode/releases) first.
-For example, to install v0.9.0 on macOS or Linux, run
+For example, to install v0.9.1 on macOS or Linux, run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.9.0 bash
+curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.9.1 bash
 ```
 
 On Windows, run
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.9.0
+& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.9.1
 ```
 
 Set a version for scripts that need a fixed release. Omit it to install the

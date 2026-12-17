@@ -5,6 +5,8 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-17
+
 ### Changed
 
 - Local interactive sessions without permission settings start in Auto.
@@ -16,6 +18,8 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- An explicit interactive permission mode overrides saved trust mode and
+  custom profile grants. Configured denies and global rules still apply.
 - Pickers keep loading behind approval prompts and stay visible over long
   drafts. Agent View keeps the selected job in view and distinguishes
   unsuccessful jobs from completed work.
