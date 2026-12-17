@@ -123,7 +123,7 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 		}
 		slug := strings.TrimSpace(slug)
 		pc := pc
-		if slug == subq.Slug && validateProviderBaseURL(pc.BaseURL) != nil {
+		if slug == subq.Slug && config.ValidateProviderBaseURL(pc.BaseURL) != nil {
 			// A broken gateway must never fall back to the hosted endpoint.
 			delete(factories, slug)
 			continue
@@ -278,6 +278,19 @@ func configuredSugarBaseURL(cfg *config.Config) string {
 // such as a reasoning effort no model in its catalog offers.
 // config.ValidationProblems cannot check these without importing providers.
 func providerConfigProblems(cfg *config.Config) []string {
+	problems := offlineProviderProblems(cfg)
+	if cfg != nil {
+		effort := strings.TrimSpace(cfg.Providers["codex"].ReasoningEffort)
+		if effort != "" && !codex.New(codexAuthPath(cfg)).OffersReasoningEffort(effort) {
+			problems = append(problems, fmt.Sprintf("[providers.codex] reasoning_effort %q is not offered by any Codex model; each model uses its own default", effort))
+		}
+	}
+	return problems
+}
+
+// offlineProviderProblems checks only the loaded settings and embedded
+// metadata. The Codex account catalog belongs to the CLI check above.
+func offlineProviderProblems(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
 	}
@@ -290,10 +303,6 @@ func providerConfigProblems(cfg *config.Config) []string {
 	}
 	if pc := cfg.Providers["anthropic"]; !pc.IsOpenAICompatible() && pc.MaxTokens < 0 {
 		problems = append(problems, "[providers.anthropic] max_tokens must be non-negative, using the model default")
-	}
-	effort := strings.TrimSpace(cfg.Providers["codex"].ReasoningEffort)
-	if effort != "" && !codex.New(codexAuthPath(cfg)).OffersReasoningEffort(effort) {
-		problems = append(problems, fmt.Sprintf("[providers.codex] reasoning_effort %q is not offered by any Codex model; each model uses its own default", effort))
 	}
 	if pc := cfg.Providers[subq.Slug]; !pc.IsOpenAICompatible() {
 		if pc.Type != "" || pc.BaseURL != "" {

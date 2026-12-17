@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/computers"
 )
 
 func setupListTree(t *testing.T) string {
@@ -76,4 +78,41 @@ func TestListDirectory_MaxEntriesTruncates(t *testing.T) {
 	assert.Contains(t, res.Content, "output truncated")
 	assert.Equal(t, true, res.Metadata["truncated"])
 	assert.Equal(t, 2, res.Metadata["entries_shown"])
+}
+
+type listingFixture struct {
+	computers.RuntimeBackend
+	count int
+}
+
+func (f listingFixture) ReadDir(context.Context, string) ([]computers.FileEntry, error) {
+	entries := []computers.FileEntry{{Name: ".git", IsDir: true}}
+	for i := range f.count {
+		entries = append(entries, computers.FileEntry{Name: fmt.Sprintf("entry%d", i)})
+	}
+	return entries, nil
+}
+
+func TestListLimitsAndIgnoredEntries(t *testing.T) {
+	backend, err := computers.NewLocalBackend(t.TempDir())
+	require.NoError(t, err)
+	for _, tc := range []struct{ request, count, limit int }{
+		{0, defaultListMax, defaultListMax},
+		{-1, defaultListMax + 1, defaultListMax},
+		{hardListMax + 1, hardListMax + 1, hardListMax},
+	} {
+		tool := NewListDirectoryToolWithBackend(listingFixture{backend, tc.count})
+		body := fmt.Sprintf(`{"recursive":true,"max_depth":100,"max_entries":%d}`, tc.request)
+		res, err := tool.Execute(t.Context(), json.RawMessage(body))
+		require.NoError(t, err)
+		require.False(t, res.IsError, res.Content)
+		require.Equal(t, tc.limit, res.Metadata["limit"])
+		require.Equal(t, tc.limit, res.Metadata["entries_shown"])
+		require.Equal(t, tc.count > tc.limit, res.Metadata["truncated"])
+		require.Contains(t, res.Content, "maximum depth 10")
+		if tc.limit == hardListMax {
+			require.Contains(t, res.Content, "hard cap")
+			require.NotContains(t, res.Content, "raise max_entries")
+		}
+	}
 }

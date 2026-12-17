@@ -27,8 +27,14 @@ func (a *App) handleEffortCommand(args []string) (tea.Model, tea.Cmd) {
 		for _, option := range options {
 			ids = append(ids, option.ID)
 		}
+		value := controller.ReasoningEffort(modelID)
+		if s := a.deps.Sessions.Current(); s != nil && a.agent != nil {
+			if effort := a.agent.Generation(s.ID, prov, modelID).Effort; effort != "" {
+				value = effort + " (this chat)"
+			}
+		}
 		a.conversation.AppendSystem(fmt.Sprintf("effort: %s · available: %s · reset with /effort default",
-			controller.ReasoningEffort(modelID), strings.Join(ids, ", ")))
+			value, strings.Join(ids, ", ")))
 		return a, nil
 	}
 	if len(args) != 1 {
@@ -44,6 +50,11 @@ func (a *App) handleEffortCommand(args []string) (tea.Model, tea.Cmd) {
 	if err := controller.SetReasoningEffort(modelID, effort); err != nil {
 		a.conversation.AppendSystem("effort: " + err.Error())
 		return a, nil
+	}
+	if s := a.deps.Sessions.Current(); s != nil && a.agent != nil {
+		current := a.agent.Generation(s.ID, prov, modelID)
+		current.Effort = ""
+		a.agent.SetGeneration(s.ID, prov, modelID, current)
 	}
 	if effort == "default" || effort == "auto" {
 		effort = ""

@@ -192,6 +192,11 @@ func (a *App) shouldAutoCompact(text string, images ...provider.Image) bool {
 		return false
 	}
 	maxTokens := prov.ContextWindow(modelID)
+	if _, savant := prov.(*subq.Provider); savant && a.agent != nil {
+		// Savant rejects a prompt which cannot fit its explicit output
+		// reservation. Keep that reserve out of measured input usage.
+		maxTokens -= a.agent.Generation(cur.ID, prov, modelID).MaxTokens
+	}
 	if maxTokens <= 0 {
 		return false
 	}

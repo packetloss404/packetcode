@@ -119,7 +119,14 @@ func (a *App) setModelPickerScope(sessionOnly bool) {
 		title = "This session only"
 	}
 	a.picker.SetTitle(title)
-	a.picker.SetHelp("Ctrl+T scope · Ctrl+R refresh")
+	help := "Ctrl+T scope · Ctrl+R refresh"
+	prov, _ := a.deps.Registry.Active()
+	_, output := prov.(provider.OutputLimiter)
+	_, effort := prov.(provider.ReasoningEffortController)
+	if output || effort {
+		help = "Ctrl+O options · " + help
+	}
+	a.picker.SetHelp(help)
 }
 
 func (a *App) openScopedModelPicker(sessionOnly bool) tea.Cmd {

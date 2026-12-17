@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"strings"
 	"time"
 
@@ -72,33 +71,4 @@ func httpMCPServerConfig(name string, entry config.MCPServerConfig) mcp.ServerCo
 			MaxHeaderBytes: h.MaxHeaderBytes, MaxOutputBytes: h.MaxOutputBytes},
 	}
 	return sc
-}
-
-func checkHTTPMCP(r *doctorReport, sc mcp.ServerConfig) {
-	const doc = "docs/mcp.md#streamable-http"
-	name := mcp.SafeServerName(sc)
-	id := "mcp." + name
-	if !sc.Enabled {
-		r.add(id, "mcp", doctorSkip, "Streamable HTTP disabled", "", "", doc)
-		return
-	}
-	validated, err := mcp.ValidateRemoteConfig(sc)
-	if err != nil {
-		// Parse errors can contain URL userinfo, query parameters or a
-		// malformed header. Never print the raw contract or the error.
-		r.add(id, "mcp", doctorFail, "invalid Streamable HTTP trust contract", "server blocked before network access",
-			"Check [mcp."+name+".http] against the complete example and remove stdio fields", doc)
-		return
-	}
-	if _, err := mcp.BindRemoteConfig(sc); err != nil {
-		r.add(id, "mcp", doctorFail, "remote MCP credential unavailable or invalid", "server blocked before network access",
-			"Export the named credential_env variable with a valid bearer value", doc)
-		return
-	}
-	h := sc.RemoteHTTP
-	detail := fmt.Sprintf("%s · classes %v · TLS %s · proxy %s · %s · redirects %s (%d) · auth %s · approval %s · reconnect %s · timeout %s · bytes response/event/header/output %d/%d/%d/%d",
-		validated.TargetOrigin(), validated.AllowedAddressClasses(), h.TLSMode, h.ProxyMode, h.CompressionMode,
-		h.RedirectMode, h.MaxRedirectHops, h.CredentialMode, h.ApprovalScope, h.ReconnectMode, h.Timeout,
-		h.Limits.MaxResponseBytes, h.Limits.MaxEventBytes, h.Limits.MaxHeaderBytes, h.Limits.MaxOutputBytes)
-	r.add(id, "mcp", doctorOK, "Streamable HTTP contract valid offline", detail, "", doc)
 }

@@ -193,6 +193,10 @@ PacketCode. Use `/provider lmstudio` and `/model` to choose a loaded instance.
 See [Providers and Models](providers.md) for every built-in slug and
 [configuration examples](providers.md#config-example) for local Ollama tuning.
 
+In `/model` highlight a model and press `Ctrl+O` for [per-chat options](providers.md#per-chat-model-options).
+Choose **inherit** to restore the provider setting. See [Ollama management](providers.md#managing-ollama-models)
+for cancelling pulls and reviewing a removal before confirmation.
+
 ## 5. Codex Subscription and Reasoning Effort
 
 The `codex` provider is the direct ChatGPT-subscription path; it is not the OpenAI API-key provider.
@@ -773,7 +777,9 @@ Do not enable `--trust` for unfamiliar repositories. Review `.packetcode/`, hook
 
 ## 15. Diagnostics and Troubleshooting
 
-Start with a focused doctor report:
+The foreground agent can use the [read-only doctor tool](security.md#read-only-diagnostics)
+to inspect a sanitized snapshot of startup settings. Use the CLI for
+current host checks.
 
 ```bash
 packetcode doctor

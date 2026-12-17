@@ -310,10 +310,18 @@ func (m *Model) CompleteToolCall(toolName string, res tools.ToolResult) {
 	// Never hide failures, denials, diagnostics or hook messages.
 	concise := !m.verbose && !res.IsError && !strings.Contains(res.Content, "[PostToolUse hook ")
 	if concise && m.explored.add(*m.pending) {
+		if truncated, _ := res.Metadata["truncated"].(bool); truncated {
+			m.explored.truncated++
+		}
 		m.pending = nil
 		return
 	}
 	m.pending.ToolResult = terminaltext.Clean(res.Content)
+	if concise && toolName == "doctor" {
+		if summary, ok := res.Metadata["summary"].(string); ok && summary != "" {
+			m.pending.ToolResult = terminaltext.Clean(summary)
+		}
+	}
 	if concise && toolName == "execute_command" {
 		m.pending.ToolResult = outputPreview(m.pending.ToolResult, m.contentWidth()-6, false)
 	}
@@ -569,6 +577,8 @@ func toolDisplay(name, args string) string {
 		display, detail = "References", field("symbol", "name")
 	case "get_diagnostics":
 		display, detail = "Diagnostics", field("path")
+	case "doctor":
+		display = "Check PacketCode"
 	case "todo_write":
 		display = "Plan"
 	case "spawn_agent":

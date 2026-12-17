@@ -304,25 +304,26 @@ func TestProvider_ChatCompletion_SuppressesTextOnToolCallChunk(t *testing.T) {
 
 func TestNumCtxFor_BucketsAndFloor(t *testing.T) {
 	// Tiny prompt → the 16384 floor (8192 reply headroom rules out anything smaller).
-	if got := numCtxFor([]chatMessage{{Role: "user", Content: "hi"}}, nil, 0); got != 16384 {
+	require.Greater(t, numCtxFor([]chatMessage{{Role: "user", Content: "hi"}}, nil, 0, 32768), 32768)
+	if got := numCtxFor([]chatMessage{{Role: "user", Content: "hi"}}, nil, 0, 0); got != 16384 {
 		t.Fatalf("tiny prompt num_ctx = %d, want 16384", got)
 	}
 	// A prompt whose estimate+headroom crosses 8192 lands in the next bucket.
 	big := chatMessage{Role: "user", Content: strings.Repeat("x", 4*10000)} // ~10000 tok
-	if got := numCtxFor([]chatMessage{big}, nil, 0); got != 32768 {
+	if got := numCtxFor([]chatMessage{big}, nil, 0, 0); got != 32768 {
 		t.Fatalf("10k-token prompt num_ctx = %d, want 32768", got)
 	}
 	// Enormous prompt caps at the max bucket.
 	huge := chatMessage{Role: "user", Content: strings.Repeat("x", 4*200000)}
-	if got := numCtxFor([]chatMessage{huge}, nil, 0); got != ollamaMaxNumCtx {
+	if got := numCtxFor([]chatMessage{huge}, nil, 0, 0); got != ollamaMaxNumCtx {
 		t.Fatalf("huge prompt num_ctx = %d, want %d", got, ollamaMaxNumCtx)
 	}
 	// A small model context caps below the floor.
-	if got := numCtxFor([]chatMessage{huge}, nil, 8192); got != 8192 {
+	if got := numCtxFor([]chatMessage{huge}, nil, 8192, 0); got != 8192 {
 		t.Fatalf("small-model cap num_ctx = %d, want 8192", got)
 	}
 	// A model max between buckets caps exactly at the model max.
-	if got := numCtxFor([]chatMessage{huge}, nil, 40000); got != 40000 {
+	if got := numCtxFor([]chatMessage{huge}, nil, 40000, 0); got != 40000 {
 		t.Fatalf("model-max cap num_ctx = %d, want 40000", got)
 	}
 }
@@ -490,8 +491,9 @@ func TestChatCompletion_ConfigOptionsOverride(t *testing.T) {
 	temp := 0.15
 	p := NewWithOptions(srv.URL, Options{NumCtx: 65536, KeepAlive: "-1", Temperature: &temp})
 	ch, err := p.ChatCompletion(context.Background(), provider.ChatRequest{
-		Model:    "qwen3-coder",
-		Messages: []provider.Message{{Role: provider.RoleUser, Content: "hi"}},
+		MaxTokens: 4096,
+		Model:     "qwen3-coder",
+		Messages:  []provider.Message{{Role: provider.RoleUser, Content: "hi"}},
 	})
 	if err != nil {
 		t.Fatalf("ChatCompletion: %v", err)
@@ -501,6 +503,7 @@ func TestChatCompletion_ConfigOptionsOverride(t *testing.T) {
 	if got.Options == nil || got.Options.NumCtx != 65536 {
 		t.Fatalf("configured num_ctx not used: %+v", got.Options)
 	}
+	require.Equal(t, 4096, got.Options.NumPredict)
 	if got.KeepAlive != "-1" {
 		t.Fatalf("configured keep_alive not used: %q", got.KeepAlive)
 	}

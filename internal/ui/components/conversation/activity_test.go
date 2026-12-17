@@ -53,6 +53,18 @@ func TestExplorationWaitsForBoundaryAndKeepsReview(t *testing.T) {
 	require.Empty(t, m.PendingView())
 }
 
+func TestExplorationShowsTruncationWithoutRawOutput(t *testing.T) {
+	m := New()
+	m.Resize(88, 24)
+	for _, name := range []string{"search_codebase", "list_directory"} {
+		m.AppendToolCall(name, "{}")
+		m.CompleteToolCall(name, tools.ToolResult{Content: "private output", Metadata: map[string]any{"truncated": true}})
+	}
+	text := stripANSI(m.PendingView())
+	require.Contains(t, text, "1 search · 1 directory listing · 2 truncated")
+	require.NotContains(t, text, "private output")
+}
+
 func TestExplorationPreservesProblemsAndHooks(t *testing.T) {
 	m := New()
 	m.Resize(90, 24)
@@ -74,6 +86,25 @@ func TestExplorationPreservesProblemsAndHooks(t *testing.T) {
 	}
 	require.NotContains(t, text, "source")
 	require.Less(t, strings.Index(text, "Read(last.go)"), strings.Index(text, "provider stopped"))
+}
+
+func TestDoctorSummaryAndVerboseMode(t *testing.T) {
+	m := New()
+	m.Resize(90, 24)
+	result := tools.ToolResult{
+		Content:  `{"schema_version":1,"status":"fail"}`,
+		Metadata: map[string]any{"summary": "Startup settings · fail mcp.config"},
+	}
+	m.AppendToolCall("doctor", "{}")
+	m.CompleteToolCall("doctor", result)
+	text := stripANSI(strings.Join(m.DrainEmits(), "\n"))
+	require.Contains(t, text, "Check PacketCode")
+	require.Contains(t, text, "fail mcp.config")
+	require.NotContains(t, text, "schema_version")
+	m.SetVerbose(true)
+	m.AppendToolCall("doctor", "{}")
+	m.CompleteToolCall("doctor", result)
+	require.Contains(t, strings.Join(m.DrainEmits(), ""), "schema_version")
 }
 
 func TestCommandPreviewAndVerboseMode(t *testing.T) {

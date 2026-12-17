@@ -471,10 +471,45 @@ to highlight it, use `Ctrl+P` or `Ctrl+N` to move, and press `Enter` to
 switch. `Ctrl+R` refreshes the list. A direct switch that needs discovery
 can be cancelled with `Esc`. Check `/queue` before resuming paused prompts.
 
+### Per-chat model options
+
+Highlight a model in `/model` and press `Ctrl+O`. Select a setting with
+`Enter` or return with `Esc`. The setting is scoped to this chat, provider
+and model for the running process. It applies to foreground generations
+and tool follow-ups without changing the provider default or queued jobs.
+Choose **inherit** to clear an override.
+
+| Adapter | Available settings |
+| --- | --- |
+| Codex | Reasoning levels advertised for that model. |
+| SubQ | Reasoning level and `max_tokens` presets starting at 16,384. Reasoning and visible output share the reservation. |
+| Anthropic | `max_tokens` within the model limit and configured ceiling. |
+| Ollama | `num_predict` when a context limit is known. Automatic context sizing makes room for the requested reply up to the model limit. |
+
+`/effort` shows the effective level. Setting it explicitly replaces the
+current chat's reasoning override for that model and saves the provider
+preference. A catalog capability flag alone does not authorize sending
+extra parameters. For example, Sugar's account output cap remains informational.
+
 At startup, Codex can use the first visible entry in its local catalog.
 Interactive Ollama sessions can discover installed models when no model
 is configured. For headless Ollama runs, pass `--model` or set
 `[providers.ollama].default_model`.
+
+### Managing Ollama models
+
+`/ollama pull <model>` follows the [streamed pull](https://docs.ollama.com/api/pull)
+one layer at a time. PacketCode allows one pull at a time, with a 30-minute
+timeout. Use `/ollama cancel` to close the request. Other clients can
+share a download. A broken stream leaves the installation unconfirmed.
+Check `/ollama models` on the configured host.
+
+`/ollama remove <model>` previews an installed tag. Check the host, name,
+size and digest before repeating it with `--yes` in the same chat within
+five minutes. PacketCode rechecks the tag, active model and running jobs
+before [deleting the model](https://docs.ollama.com/api/delete). The
+daemon deletes by name, so avoid concurrent changes from other clients.
+Removing a tag affects the whole host and leaves saved defaults untouched.
 
 ## Config Example
 

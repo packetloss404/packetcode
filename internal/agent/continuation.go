@@ -44,6 +44,9 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 		return errors.New("no active provider")
 	}
 	window := prov.ContextWindow(model)
+	if _, savant := prov.(*subq.Provider); savant {
+		window -= a.Generation(cur.ID, prov, model).MaxTokens
+	}
 	if window <= 0 {
 		return nil
 	}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
 
+	"github.com/packetcode/packetcode/internal/computers"
 	"github.com/packetcode/packetcode/internal/redact"
 )
 
@@ -132,22 +132,25 @@ func (t *LanguageTool) Execute(ctx context.Context, raw json.RawMessage) (ToolRe
 	if err := ctx.Err(); err != nil {
 		return ToolResult{}, err
 	}
-	root, err := filepath.Abs(t.root)
-	if err == nil {
-		root, err = filepath.EvalSymlinks(root)
-	}
+	backend, err := computers.NewLocalBackend(t.root)
 	if err != nil || !filepath.IsLocal(p.Path) || IsSecretFilePath(p.Path) {
 		return ToolResult{IsError: true, Content: "LSP requires a project-relative source file"}, nil
 	}
-	path, err := resolveExistingInRoot(root, p.Path)
-	if err != nil || IsSecretFilePath(path) {
+	path, err := resolveCodeIntelPath(ctx, backend, p.Path)
+	if err != nil {
 		return ToolResult{IsError: true, Content: "LSP requires an existing project source file"}, nil
 	}
 	spec, ok := languageServers[strings.ToLower(filepath.Ext(path))]
 	if !ok {
 		return unavailableLanguageResult(), nil
 	}
-	source, err := languageSource(root, path)
+	dir, err := backend.OpenRoot()
+	if err != nil {
+		return unavailableLanguageResult(), nil
+	}
+	defer dir.Close()
+	root := dir.Name()
+	source, err := languageSource(dir, path)
 	if err != nil {
 		return ToolResult{IsError: true, Content: "LSP requires a regular UTF-8 source file up to 1 MiB"}, nil
 	}
@@ -174,27 +177,13 @@ func unavailableLanguageResult() ToolResult {
 	return ToolResult{Content: "Language server unavailable or no usable report received. Try local code-intelligence tools.", Metadata: map[string]any{"engine": "lsp", "available": false}}
 }
 
-func languageSource(root, path string) (string, error) {
-	rel, err := filepath.Rel(root, path)
+func languageSource(dir *os.Root, path string) (string, error) {
+	rel, err := filepath.Rel(dir.Name(), path)
 	if err != nil {
 		return "", err
 	}
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return "", err
-	}
-	defer dir.Close()
-	info, err := dir.Stat(rel)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxCodeIntelFileBytes {
-		return "", os.ErrInvalid
-	}
-	f, err := dir.Open(rel)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxCodeIntelFileBytes+1))
-	if err != nil || len(data) > maxCodeIntelFileBytes || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+	data, err := computers.ReadLocalFile(dir, rel, maxCodeIntelFileBytes)
+	if err != nil || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "", os.ErrInvalid
 	}
 	return string(data), nil
@@ -214,11 +203,11 @@ func localToolCommand(ctx context.Context, root, name string, args ...string) *e
 		name += ".exe"
 	}
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if !filepath.IsAbs(dir) || pathWithinRoot(root, dir) {
+		if !filepath.IsAbs(dir) || computers.LocalPathWithin(root, dir) {
 			continue
 		}
 		real, err := filepath.EvalSymlinks(dir)
-		if err != nil || pathWithinRoot(root, real) {
+		if err != nil || computers.LocalPathWithin(root, real) {
 			continue
 		}
 		search = append(search, dir)
@@ -230,7 +219,7 @@ func localToolCommand(ctx context.Context, root, name string, args ...string) *e
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(candidate)
-		if err != nil || pathWithinRoot(root, resolved) {
+		if err != nil || computers.LocalPathWithin(root, resolved) {
 			continue
 		}
 		info, err := os.Stat(resolved)

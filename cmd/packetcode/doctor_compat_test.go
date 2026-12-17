@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/doctor"
 )
 
 // doctor is where someone lands when "the option I set does nothing", by which
@@ -39,7 +40,7 @@ func TestDoctorReportsIgnoredConfigSettings(t *testing.T) {
 		t.Fatalf("a config from a newer build must still load: %v", err)
 	}
 	r := doctorReport{}
-	addConfigCompatCheck(&r, loaded)
+	doctor.AddConfigCompatCheck(&r, loaded)
 	check := assertDoctorCheck(t, r, "config.compatibility", doctorWarn)
 	for _, want := range []string{"not_a_setting", "99"} {
 		if !strings.Contains(check.Detail, want) {
@@ -53,6 +54,6 @@ func TestDoctorReportsIgnoredConfigSettings(t *testing.T) {
 
 func TestDoctorConfigCompatibilityIsOKForAnOrdinaryConfig(t *testing.T) {
 	r := doctorReport{}
-	addConfigCompatCheck(&r, config.Default())
+	doctor.AddConfigCompatCheck(&r, config.Default())
 	assertDoctorCheck(t, r, "config.compatibility", doctorOK)
 }

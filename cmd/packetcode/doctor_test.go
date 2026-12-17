@@ -10,6 +10,18 @@ import (
 	"testing"
 
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/doctor"
+)
+
+type doctorReport = doctor.Report
+type doctorProviderSummary = doctor.ProviderSummary
+type doctorCheck = doctor.Check
+
+const (
+	doctorOK   = doctor.OK
+	doctorWarn = doctor.Warn
+	doctorFail = doctor.Fail
+	doctorSkip = doctor.Skip
 )
 
 func TestDoctorJSONOutputNoConfig(t *testing.T) {
@@ -154,7 +166,7 @@ func TestDoctorReportsConduitShadowIndependentlyOfSugar(t *testing.T) {
 func TestDoctorReportsCompatibilityDefaultsAndConduitOptIn(t *testing.T) {
 	r := doctorReport{}
 	cfg := config.Default()
-	addIntegrationChecks(&r, cfg)
+	doctor.AddIntegrationChecks(&r, cfg)
 	assertDoctorCheck(t, r, "integrations.packet_computers", doctorOK)
 	assertDoctorCheck(t, r, "integrations.sugar", doctorSkip)
 	assertDoctorCheck(t, r, "integrations.acp", doctorOK)
@@ -164,7 +176,7 @@ func TestDoctorReportsCompatibilityDefaultsAndConduitOptIn(t *testing.T) {
 	enabled := true
 	cfg.Sugar.Enabled = &enabled
 	cfg.Conduit.ShadowEnabled = true
-	addIntegrationChecks(&r, cfg)
+	doctor.AddIntegrationChecks(&r, cfg)
 	assertDoctorCheck(t, r, "integrations.conduit_shadow", doctorOK)
 }
 
@@ -177,7 +189,7 @@ func TestDoctorRejectsDisabledBuiltInSugarDefault(t *testing.T) {
 	cfg.Providers["sugar"] = config.ProviderConfig{APIKey: "stale", DefaultModel: "sugar/conduit"}
 
 	report := doctorReport{}
-	addDefaultProviderChecks(&report, cfg)
+	doctorBuilder().AddDefaultProviderChecks(&report, cfg)
 	check := assertDoctorCheck(t, report, "config.default_provider", doctorFail)
 	if !strings.Contains(check.Message, "disabled") {
 		t.Fatalf("disabled default diagnostic = %#v", check)
@@ -193,7 +205,7 @@ func TestDoctorAcceptsBuiltInSugarLoginBaseURLAndSkipsPreservedDisabledRecord(t 
 	base.Default.Model = "sugar/conduit"
 
 	report := doctorReport{}
-	addProviderChecks(&report, base)
+	doctorBuilder().AddProviderChecks(&report, base)
 	for _, check := range report.Checks {
 		if check.ID == "providers.sugar.custom_fields" {
 			t.Fatalf("normal built-in Sugar base_url was rejected: %#v", check)
@@ -203,7 +215,7 @@ func TestDoctorAcceptsBuiltInSugarLoginBaseURLAndSkipsPreservedDisabledRecord(t 
 	disabled := false
 	base.Sugar.Enabled = &disabled
 	report = doctorReport{}
-	addProviderChecks(&report, base)
+	doctorBuilder().AddProviderChecks(&report, base)
 	for _, check := range report.Checks {
 		if strings.HasPrefix(check.ID, "providers.sugar") {
 			t.Fatalf("preserved disabled built-in Sugar record should be inactive, got %#v", check)
@@ -215,7 +227,7 @@ func TestDoctorReportsExistingSugarAutoStateAsActive(t *testing.T) {
 	r := doctorReport{}
 	cfg := config.Default()
 	cfg.Providers["sugar"] = config.ProviderConfig{APIKey: "existing", DefaultModel: "sugar/conduit"}
-	addIntegrationChecks(&r, cfg)
+	doctor.AddIntegrationChecks(&r, cfg)
 	check := assertDoctorCheck(t, r, "integrations.sugar", doctorOK)
 	if check.Message != "Sugar active" || !strings.Contains(check.Detail, "existing Sugar configuration") {
 		t.Fatalf("Sugar automatic state = %+v", check)
@@ -255,6 +267,37 @@ func TestDoctorPlainOutputDoesNotLeakSecrets(t *testing.T) {
 	for _, want := range []string{"--token [REDACTED]", "--api-key=[REDACTED]", "user:%5BREDACTED%5D@localhost", "token=%5BREDACTED%5D"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("doctor output missing redaction marker %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestDoctorProtectsMalformedURLsAndInlineCredentials(t *testing.T) {
+	defer isolateDoctorEnv(t)()
+	cfg := config.Default()
+	cfg.Default.Provider, cfg.Default.Model = "example", "fake-model"
+	cfg.Providers["example"] = config.ProviderConfig{
+		Type: "openai_compatible", APIKeyRequired: new(false),
+		BaseURL: "https://user:private-password@example.invalid:bad/v1?token=private-query",
+	}
+	cfg.Providers["ollama"] = config.ProviderConfig{Host: "http://user:private-host@localhost:bad"}
+	cfg.MCP["fixture"] = config.MCPServerConfig{
+		Command: doctorTempExecutable(t),
+		Args: []string{"--header", "Authorization: Bearer private-header",
+			"--url=https://private-user:private-url@example.invalid/api?token=private-token", "--verbose"},
+	}
+	requireSaveConfig(t, cfg)
+	for _, args := range [][]string{nil, {"--json"}} {
+		var out, stderr bytes.Buffer
+		if code := runDoctorCommand(args, &out, &stderr); code != 1 {
+			t.Fatalf("invalid URL exit = %d, want 1", code)
+		}
+		if strings.Contains(out.String()+stderr.String(), "private-") {
+			t.Fatal("doctor exposed credential material")
+		}
+		for _, want := range []string{"base_url is invalid", "--header [REDACTED] [REDACTED] --verbose"} {
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("missing diagnostic %q", want)
+			}
 		}
 	}
 }
@@ -360,7 +403,7 @@ func TestDoctorOllamaWithoutDefaultExplainsInteractiveLookup(t *testing.T) {
 	cfg := config.Default()
 	cfg.Default.Provider = "ollama"
 	report := doctorReport{}
-	addDefaultProviderChecks(&report, cfg)
+	doctorBuilder().AddDefaultProviderChecks(&report, cfg)
 	check := assertDoctorCheck(t, report, "config.default_model", doctorWarn)
 	if !strings.Contains(check.Fix, "--model") {
 		t.Fatal("headless model advice missing")
@@ -372,11 +415,11 @@ func TestDoctorOptionalCustomCredentialReportsActualSource(t *testing.T) {
 	const name = "PACKETCODE_OPTIONAL_DEMO_KEY"
 	cfg.Providers["demo"] = config.ProviderConfig{Type: "openai_compatible", APIKeyEnv: name, APIKeyRequired: new(false)}
 	t.Setenv(name, "synthetic")
-	if source, ok := providerCredentialSource(cfg, "demo"); !ok || source != "env:"+name {
+	if source, ok := doctorBuilder().ProviderCredentialSource(cfg, "demo"); !ok || source != "env:"+name {
 		t.Fatal("optional key source was not reported")
 	}
 	t.Setenv(name, "")
-	if source, ok := providerCredentialSource(cfg, "demo"); !ok || source != "keyless" {
+	if source, ok := doctorBuilder().ProviderCredentialSource(cfg, "demo"); !ok || source != "keyless" {
 		t.Fatal("provider should now be keyless")
 	}
 }
@@ -573,7 +616,7 @@ func TestDoctorMCPEnvFromMissingWarnsWithoutLeaking(t *testing.T) {
 
 func TestDoctorDistinguishesInteractiveDefault(t *testing.T) {
 	var report doctorReport
-	addPermissionChecks(&report, config.Default())
+	doctor.AddPermissionChecks(&report, config.Default())
 	detail := assertDoctorCheck(t, report, "permissions.profile", doctorOK).Detail
 	if !strings.Contains(detail, "local TUI profile: auto") || !strings.Contains(detail, "run, ACP and SSH profile: ask") {
 		t.Fatalf("unexpected permission defaults: %s", detail)
@@ -636,19 +679,6 @@ func TestDoctorPermissionPolicyInvalidConfigFails(t *testing.T) {
 	check := assertDoctorCheck(t, report, "permissions.config", doctorFail)
 	if !strings.Contains(check.Detail, "unknown permission") {
 		t.Fatalf("permission failure not actionable: %+v", check)
-	}
-}
-
-func TestResolveCommandRejectsNonExecutablePathOnUnix(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows executability is extension/PATHEXT based")
-	}
-	path := filepath.Join(t.TempDir(), "mcp-server")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resolveCommand(path, t.TempDir()); err == nil {
-		t.Fatal("expected non-executable path command to fail")
 	}
 }
 

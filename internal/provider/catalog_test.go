@@ -53,6 +53,47 @@ func TestCatalogSnapshot(t *testing.T) {
 	require.InDelta(t, (250*5+150*6.25+600*0.5+12*25)/1e6, q.USD, 1e-12)
 }
 
+// Review the whole embedded projection offline, not only a few flagship
+// models. A refresh must update the documented counts and tier fixtures.
+func TestEmbeddedCatalogBoundaries(t *testing.T) {
+	require.NotNil(t, snapshot)
+	require.Equal(t, 116, snapshot.count)
+	tiers := 0
+	for slug, models := range snapshot.models {
+		p := &catalogStub{fakeProvider: fakeProvider{slug: slug}}
+		for id, row := range models {
+			require.Equal(t, row.Limit.Context, p.CatalogWindow(slug, id, 0, 0))
+			require.Equal(t, *row.ToolCall, p.CatalogTools(slug, id, true))
+			require.False(t, p.CatalogTools(slug, id, false))
+			check := func(tokens, above int, want rateSet) {
+				t.Helper()
+				q := QuoteUsage(p, id, Usage{InputTokens: tokens, OutputTokens: 1})
+				require.True(t, q.Known, "%s/%s", slug, id)
+				require.Equal(t, "models.dev/snapshot", q.Source)
+				require.Equal(t, above, q.AboveTokens)
+				require.Equal(t, want.Input, q.InputPer1M)
+				require.Equal(t, want.Output, q.OutputPer1M)
+				if want.Read != nil {
+					require.Equal(t, *want.Read, q.CacheReadPer1M)
+				}
+				if want.Write != nil {
+					require.Equal(t, *want.Write, q.CacheWritePer1M)
+				}
+			}
+			above, rates := 0, row.Cost.rateSet
+			check(1, above, rates)
+			for _, tier := range row.Cost.Tiers {
+				tiers++
+				require.Less(t, tier.Tier.Size, row.Limit.Context)
+				check(tier.Tier.Size, above, rates)
+				above, rates = tier.Tier.Size, tier.rateSet
+				check(above+1, above, rates)
+			}
+		}
+	}
+	require.Equal(t, 36, tiers)
+}
+
 func TestCatalogOverridesAndIsolation(t *testing.T) {
 	const model = "MiniMax-M3"
 	p := &catalogStub{fakeProvider: fakeProvider{slug: "minimax"}}

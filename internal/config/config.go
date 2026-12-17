@@ -420,6 +420,9 @@ type BehaviorConfig struct {
 	// here; BackupPruneDisabled is the switch for keeping everything.
 	BackupRetentionDays int  `toml:"backup_retention_days"`
 	BackupPruneDisabled bool `toml:"backup_prune_disabled"`
+	// BackupMaxBytes caps native undo snapshots per session. Non-positive
+	// values use the default. Disabling age pruning does not disable the cap.
+	BackupMaxBytes int64 `toml:"backup_max_bytes"`
 }
 
 // PermissionConfig controls the approval policy applied to tool calls.

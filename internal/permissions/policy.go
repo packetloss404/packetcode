@@ -529,7 +529,7 @@ func readOnlyTool(name string) bool {
 	// boundary: gating the read would train the user to approve reflexively
 	// for something that cannot touch anything. Both fetch and web_search
 	// reach the network, keeping them outside this list.
-	case "read_file", "search_codebase", "list_directory", "list_symbols", "repo_map", "find_definition", "find_references", "get_diagnostics", "collect_agent_results", "skill", "read_tool_output", "job_status", "job_output", "ask_user":
+	case "read_file", "search_codebase", "list_directory", "list_symbols", "repo_map", "find_definition", "find_references", "get_diagnostics", "doctor", "collect_agent_results", "skill", "read_tool_output", "job_status", "job_output", "ask_user":
 		return true
 	default:
 		return false

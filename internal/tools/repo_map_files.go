@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/packetcode/packetcode/internal/computers"
 	"github.com/packetcode/packetcode/internal/config"
 )
 
@@ -107,10 +108,10 @@ func mapSourceNames(ctx context.Context, root *os.Root, dir string) ([]string, e
 	if real, err := filepath.EvalSymlinks(home); err == nil {
 		home = real
 	}
-	if pathWithinRoot(dir, home) {
+	if computers.LocalPathWithin(dir, home) {
 		filtered := names[:0]
 		for _, name := range names {
-			if !pathWithinRoot(home, filepath.Join(dir, name)) {
+			if !computers.LocalPathWithin(home, filepath.Join(dir, name)) {
 				filtered = append(filtered, name)
 			}
 		}

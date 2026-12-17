@@ -91,6 +91,7 @@ provider_max_retries = 3
 provider_stall_timeout = 60
 backup_retention_days = 14
 backup_prune_disabled = false
+backup_max_bytes = 134217728
 
 [packet_computers]
 enabled = true # set false to disable registry loading, SSH, and remote placement
@@ -238,10 +239,21 @@ Undo backup retention:
   remain available. See [language servers](code-intelligence.md).
 - `native_token_count` enables a separate preflight count on supported routes when history can be compacted. The default uses local estimates.
 - `monthly_budget_usd` sets the local monthly budget. Zero disables alerts. `budget_warning_percent` sets the first threshold (default 80), and the app also warns at 100%. See [cost tracking](manual.md#cost).
-- `backup_retention_days` — how long a previous session's undo backups stay under `~/.packetcode/backups/` (default 14). Stale trees are removed once at startup. The session that is starting is never pruned, however old it is, so resuming an old session keeps its tree.
-- `backup_prune_disabled` — set true to keep every backup tree forever. A negative `backup_retention_days` is treated as unset and reported by `packetcode doctor`; this switch is the supported way to turn pruning off.
-
-Undo only reaches backups made during the current run: the undo stack is held in memory and reset on start. Trees left by earlier runs cannot be restored from and are only occupying disk, which is what pruning reclaims.
+- `backup_retention_days` controls how long inactive sessions' backups stay
+  under `~/.packetcode/backups/`. The default is 14 days. Startup removes
+  stale trees and always skips the starting session, even on resume.
+  Negative values use the default and produce a doctor warning.
+- `backup_prune_disabled` turns off startup age pruning. Deleting a
+  session still removes that session's backups.
+- `backup_max_bytes` sets the native undo budget per local session, including
+  each background agent's own session. The default is 128 MiB. Zero uses
+  that default. A negative value also produces a doctor warning. Existing
+  `.bak` files from earlier runs still count even though the live undo
+  stack resets on restart. If a write or patch would exceed the budget,
+  PacketCode leaves the target and existing history intact. Undo recent
+  edits if appropriate, start a new session or increase the cap. Creating
+  a new file takes no snapshot bytes. This limit remains in force when age
+  pruning is disabled. Git shell checkpoints have separate limits.
 
 Write-capable background agents create git worktrees under `~/.packetcode/worktrees/<repo-key>/<job-id>` using branch `packetcode-job-<job-id>` and the current `HEAD` commit as the base. This state directory is internal; there is no config key for it yet. Read-only jobs do not create worktrees.
 

@@ -615,6 +615,7 @@ packetcode sugar login</code></pre>
         <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Inside a picker, <kbd>Ctrl</kbd>+<kbd>P</kbd> and <kbd>Ctrl</kbd>+<kbd>N</kbd> move up and down. Switching saves the provider and model for both the current session and the next launch.</p>
         <p>In the model picker, type an exact ID to highlight it or press <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh the catalog. During a direct model lookup, <kbd>Esc</kbd> cancels and pauses queued prompts. Review them with <code>/queue</code>.</p>
         <p><code>/model --session</code> opens the picker for the current chat. Add an ID to switch directly. Press <kbd>Ctrl</kbd>+<kbd>T</kbd> in the picker to toggle scope. Session-only selections survive resume and leave the launch default alone.</p>
+        <p>For temporary options, highlight a model and press <kbd>Ctrl</kbd>+<kbd>O</kbd>. Codex and SubQ offer reasoning levels. Anthropic, SubQ and Ollama offer output ceilings when supported. Select <strong>inherit</strong> to reset. These overrides apply to the current chat and model until exit. They leave saved defaults and background jobs alone. Setting <code>/effort</code> replaces the chat override for that model.</p>
         <p>Environment variables and <code>.env</code> take precedence over keys saved in <code>config.toml</code>. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
 
         <h3 id="subq-savant">SubQ Savant</h3>
@@ -645,6 +646,8 @@ packetcode --provider ollama</code></pre>
 /ollama pull qwen2.5-coder:14b
 /provider ollama
 /model qwen2.5-coder:14b</code></pre>
+        <p>Watch each layer’s progress during a pull. Use <code>/ollama cancel</code> to stop the request. Other clients can share the download. Check <code>/ollama models</code> after an interruption.</p>
+        <p>Use <code>/ollama remove &lt;model&gt;</code> to inspect the host, tag, size and digest. This affects everyone using the host. Switch away from the model and finish its jobs. Repeat with <code>--yes</code> in the same chat within five minutes to confirm. A changed tag requires another preview.</p>
         <p>Packetcode defaults to <code>http://localhost:11434</code>, auto-sizes context against model metadata, detects tool support, and keeps the model warm for 30 minutes. Override the host with <code>PACKETCODE_OLLAMA_HOST</code>, <code>OLLAMA_HOST</code>, or <code>[providers.ollama].host</code>. If <code>/ollama ps</code> shows CPU spill, reduce <code>num_ctx</code> or choose a smaller model.</p>
 
         <h3 id="lm-studio">LM Studio</h3>
@@ -820,6 +823,8 @@ action = "ask"</code></pre>
         <p>At the repository root, use <code>/worktree list</code> for a finished job or fork ID. Preview <code>/worktree apply &lt;id&gt;</code> for unstaged changes or <code>/worktree merge &lt;id&gt;</code> for a committed fast-forward. Both need a clean destination. Preview <code>/worktree cleanup &lt;id&gt;</code> to remove a clean checkout and retain the branch. Close other sessions first. A fork needs that directory to resume.</p>
         <p>Inspect the files, then repeat the same command with <code>--yes</code> within five minutes. Changed previews need fresh confirmation. Use Git directly for conflicts, protected paths, symlinks, submodules or transfers above 100 paths or 16 MiB.</p>
         <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup. Use Git for durable rollback. Cache counts are subsets of input. Ollama assumes zero local API cost. Subscription and service receipts are unpriced. Provider plan limits still apply.</p>
+        <p>Native undo backups have a 128 MiB budget per session. If an edit would exceed it, PacketCode refuses the edit and keeps existing snapshots. Start another session or increase <code>[behavior].backup_max_bytes</code>. Shell checkpoints have a separate limit.</p>
+        <p>Local native file reads and code intelligence share workspace and regular-file checks. Writes reject symlink destinations. Search defaults to 50 matches with a maximum of 500 and a 4 MiB match-text budget. Directory listings default to 500 entries with a maximum of 2,000. Narrow the request if you see a truncation notice.</p>
       </section>
 
       <section id="agents" aria-labelledby="agents-title">
@@ -1129,6 +1134,7 @@ Bubble Tea app ---- provider registry ---- active model stream
 
       <section id="diagnostics" aria-labelledby="diagnostics-title">
         <h2 id="diagnostics-title"><span class="section-no">11</span><a class="anchor-link" href="#diagnostics">Diagnostics and troubleshooting</a></h2>
+        <p>Ask the foreground agent to use <code>doctor</code> for a read-only report of startup settings. The report omits credentials, local paths and endpoints. Restart after saving settings to refresh the snapshot. For current machine checks, use the CLI.</p>
         <pre><code>packetcode doctor
 packetcode doctor --json
 packetcode doctor --check config
@@ -1269,7 +1275,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td>Project context</td><td><code>/map 2048</code>, <code>/image shot.png</code>, <code>/image send &lt;prompt&gt;</code>, <code>/image clear</code></td></tr>
               <tr><td>Sessions/context</td><td><code>/sessions</code>, <code>/sessions resume &lt;id&gt;</code>, <code>/sessions rename &lt;name&gt;</code>, <code>/compact --keep 10</code></td></tr>
               <tr><td>Usage/recovery</td><td><code>/cost</code>, <code>/cost receipts</code>, <code>/cost reset --yes</code>, <code>/undo</code>, <code>/transcript</code></td></tr>
-              <tr><td>Ollama</td><td><code>/ollama status</code>, <code>/ollama models</code>, <code>/ollama ps</code>, <code>/ollama pull &lt;model&gt;</code></td></tr>
+              <tr><td>Ollama</td><td><code>/ollama status</code>, <code>/ollama models</code>, <code>/ollama ps</code>, <code>/ollama pull &lt;model&gt;</code>, <code>/ollama cancel</code>, <code>/ollama remove &lt;model&gt;</code></td></tr>
               <tr><td>MCP</td><td><code>/mcp</code>, <code>/mcp status &lt;name&gt;</code>, <code>/mcp tools &lt;name&gt;</code>, <code>/mcp logs &lt;name&gt;</code>, <code>/mcp restart &lt;name&gt;</code></td></tr>
               <tr><td>Literal slash</td><td><code>//not-a-command</code> sends <code>/not-a-command</code> as the prompt.</td></tr>
             </tbody>
@@ -1318,7 +1324,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/plan [on|off]</code>, <code>/permissions ...</code>, <code>/trust [on|off]</code></td><td>Control session policy.</td></tr>
               <tr><td><code>/plan review</code>, <code>/plan revise &lt;feedback&gt;</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code></td><td>Review a plan and start it separately.</td></tr>
               <tr><td><code>/plan verify &lt;command&gt;</code>, <code>/plan verify --run &lt;code&gt;</code></td><td>Preview and confirm a local check.</td></tr>
-              <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;]</code></td><td>Inspect or manage Ollama.</td></tr>
+              <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;|cancel|remove &lt;model&gt; [--yes]]</code></td><td>Inspect or manage Ollama.</td></tr>
               <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect or restart MCP servers. Logs apply to stdio only.</td></tr>
               <tr><td><code>/mcp select [all|none|&lt;alias&gt; ...]</code>, <code>/mcp budget [N|off]</code></td><td>Choose MCP tools for the chat and limit estimated schema tokens.</td></tr>
               <tr><td><code>/statusline [refresh]</code>, <code>/transcript</code>, <code>/clear</code>, <code>/help</code></td><td>Inspect or control the interface.</td></tr>

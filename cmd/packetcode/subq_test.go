@@ -57,7 +57,7 @@ func TestSubQConfigurationAndDoctor(t *testing.T) {
 	t.Setenv("PACKETCODE_SUBQ_API_KEY", "fake-env-key")
 	assert.Empty(t, configProblems(cfg))
 	report := doctorReport{}
-	addProviderChecks(&report, cfg)
+	doctorBuilder().AddProviderChecks(&report, cfg)
 	var seenKey, seenModel bool
 	for _, c := range report.Checks {
 		if c.ID == "providers.subq" {
@@ -81,7 +81,7 @@ func TestSubQConfigurationAndDoctor(t *testing.T) {
 	assert.Contains(t, warnings, "reasoning_effort")
 	assert.Contains(t, warnings, "default_model")
 	report = doctorReport{}
-	addProviderChecks(&report, cfg)
+	doctorBuilder().AddProviderChecks(&report, cfg)
 	require.NotEmpty(t, report.Checks)
 	assert.Equal(t, "config.default_model", report.Checks[0].ID)
 	assert.Equal(t, doctorFail, report.Checks[0].Status)
@@ -117,7 +117,7 @@ func TestSubQCustomProviderPrecedence(t *testing.T) {
 	assert.Equal(t, "custom-coder", ms[0].ID)
 	assert.Equal(t, 65000, ms[0].ContextWindow)
 	report := doctorReport{}
-	addProviderChecks(&report, cfg)
+	doctorBuilder().AddProviderChecks(&report, cfg)
 	seen := 0
 	for _, c := range report.Checks {
 		if c.ID == "providers.subq" {
@@ -137,7 +137,7 @@ func TestSubQLegacyEndpointIsolation(t *testing.T) {
 			cfg.Providers[subq.Slug] = config.ProviderConfig{Type: kind, BaseURL: url, APIKey: "fake-custom-key"}
 			require.NotContains(t, providerFactoriesFromConfig(cfg), subq.Slug)
 			report := doctorReport{}
-			addProviderChecks(&report, cfg)
+			doctorBuilder().AddProviderChecks(&report, cfg)
 			require.Contains(t, fmt.Sprint(report), "base_url invalid")
 			require.NotContains(t, fmt.Sprint(report), "fake-custom-key")
 		}

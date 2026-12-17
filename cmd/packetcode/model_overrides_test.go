@@ -24,18 +24,24 @@ func TestCatalogOverrideIsScopedToNativeProvider(t *testing.T) {
 	q := provider.QuoteUsage(p, override.ID, provider.Usage{InputTokens: 600_000, OutputTokens: 1_000})
 	require.Equal(t, "config", q.Source)
 	require.Equal(t, 1.204, q.USD)
-	require.Empty(t, builtInProviderCustomFields("minimax", pc))
-	require.Contains(t, builtInProviderCustomFields("codex", pc), "models")
 	require.True(t, minimax.New("test").SupportsTools(override.ID))
 	require.Empty(t, providerConfigProblems(cfg))
 	var report doctorReport
-	addProviderChecks(&report, cfg)
+	doctorBuilder().AddProviderChecks(&report, cfg)
 	assertDoctorCheck(t, report, "providers.catalog.metadata", doctorOK)
+	for _, check := range report.Checks {
+		require.NotEqual(t, "providers.minimax.custom_fields", check.ID)
+	}
+	cfg.Providers["codex"] = pc
+	report = doctorReport{}
+	doctorBuilder().AddProviderChecks(&report, cfg)
+	require.Contains(t, assertDoctorCheck(t, report, "providers.codex.custom_fields", doctorFail).Detail, "models")
+	delete(cfg.Providers, "codex")
 	for _, bad := range []float64{0, -1, math.Inf(1), math.NaN()} {
 		pc.Models[0].InputPer1M = bad
 		require.NotEmpty(t, providerConfigProblems(cfg))
 		report = doctorReport{}
-		addProviderChecks(&report, cfg)
+		doctorBuilder().AddProviderChecks(&report, cfg)
 		assertDoctorCheck(t, report, "providers.minimax.models", doctorWarn)
 		p = providerFactoriesFromConfig(cfg)["minimax"]("test")
 		in, _ := p.Pricing(override.ID)

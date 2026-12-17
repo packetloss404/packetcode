@@ -257,7 +257,11 @@ func (c *Client) buildRequest(req provider.ChatRequest) requestBody {
 	if len(body.Tools) > 0 {
 		body.ToolChoice = "auto"
 	}
-	if effort := c.effortForModel(req.Model); effort != "" {
+	effort := c.effortForModel(req.Model)
+	if c.EffortFor != nil && req.ReasoningEffort != "" {
+		effort = req.ReasoningEffort
+	}
+	if effort != "" {
 		// Request a reasoning summary the UI can show as live "thinking".
 		// summaryForModel returns "" for models that reject the parameter, so
 		// we don't 400 them; models that support it stream summary deltas.

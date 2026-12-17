@@ -107,12 +107,14 @@ type ToolCall struct {
 // true for the MVP; the field exists for future non-streaming use cases
 // (validation pings, summarization).
 type ChatRequest struct {
-	// MaxTokens is an explicit output reservation for Savant or Anthropic. Zero uses the provider default.
-	MaxTokens int `json:"-"`
-	Model     string
-	Messages  []Message
-	Tools     []ToolDefinition
-	Stream    bool
+	// The foreground model picker can override supported generation controls
+	// for one chat. Zero values preserve provider settings.
+	MaxTokens       int    `json:"-"`
+	ReasoningEffort string `json:"-"`
+	Model           string
+	Messages        []Message
+	Tools           []ToolDefinition
+	Stream          bool
 	// SessionID is local affinity information. Only a provider that supports
 	// prompt caching should derive a provider-specific key from it.
 	SessionID string `json:"-"`

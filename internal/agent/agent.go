@@ -88,6 +88,7 @@ type Agent struct {
 	policy        *permissions.Policy
 	systemPrompt  string
 	projectPrompt atomic.Pointer[string]
+	generation    sync.Map // generationKey -> Generation, local to this agent
 	hooks         *hooks.Runner
 	tokenBudget   int
 	contextMgr    *ContextManager
@@ -365,7 +366,9 @@ func (a *Agent) PreflightRequest(prov provider.Provider, modelID, text string) (
 
 // Build the transcript and tool offer from the same session snapshot.
 func (a *Agent) chatRequest(prov provider.Provider, modelID string, cur *session.Session) (provider.ChatRequest, tools.MCPExposure) {
-	req := provider.ChatRequest{Model: modelID, Messages: a.messagesFor(cur), Stream: true}
+	opts := a.Generation(cur.ID, prov, modelID)
+	req := provider.ChatRequest{Model: modelID, Messages: a.messagesFor(cur), Stream: true,
+		MaxTokens: opts.MaxTokens, ReasoningEffort: opts.Effort}
 	if a.toolRegistry == nil {
 		return req, tools.MCPExposure{}
 	}

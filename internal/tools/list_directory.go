@@ -17,7 +17,7 @@ const listDirectorySchema = `{
     "path":      { "type": "string", "description": "Directory relative to project root. Defaults to '.'." },
     "recursive": { "type": "boolean", "description": "Recurse into subdirectories. Default false." },
     "max_depth": { "type": "integer", "description": "Maximum recursion depth (default 3, max 10)." },
-    "max_entries": { "type": "integer", "description": "Maximum entries to render (default 500, hard cap 2000)." }
+    "max_entries": { "type": "integer", "description": "Maximum entries across the whole tree (default 500, hard cap 2000). Truncation is reported." }
   }
 }`
 
@@ -94,26 +94,34 @@ func (t *ListDirectoryTool) Execute(ctx context.Context, raw json.RawMessage) (T
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s/\n", p.Path)
+	if p.Recursive && p.MaxDepth > maxListDepth {
+		fmt.Fprintf(&b, "Using maximum depth %d.\n", maxListDepth)
+	}
 	totalEntries := 0
 	truncated := false
 	if err := walkBackendTree(ctx, t.Backend, p.Path, "", depth, maxEntries, &b, &totalEntries, &truncated); err != nil {
 		return ToolResult{Content: fmt.Sprintf("list_directory: %s", err), IsError: true}, nil
 	}
 	if truncated {
-		fmt.Fprintf(&b, "... output truncated at %d entries; narrow path/depth or raise max_entries\n", maxEntries)
+		if maxEntries == hardListMax {
+			fmt.Fprintf(&b, "... output truncated at the hard cap of %d entries. Narrow path or depth.\n", maxEntries)
+		} else {
+			fmt.Fprintf(&b, "... output truncated at %d entries. Narrow path or depth, or raise max_entries up to %d.\n", maxEntries, hardListMax)
+		}
 	}
 	return ToolResult{
 		Content: b.String(),
 		Metadata: map[string]any{
 			"path":          p.Path,
 			"entries_shown": totalEntries,
+			"limit":         maxEntries,
 			"depth":         depth,
 			"truncated":     truncated,
 		},
 	}, nil
 }
 
-// walkTree renders one directory level into b using box-drawing chars and
+// walkBackendTree renders one directory level into b using box-drawing chars and
 // recurses up to depth-1 more levels.
 func walkBackendTree(ctx context.Context, backend computers.RuntimeBackend, dir, prefix string, depth, maxEntries int, b *strings.Builder, total *int, truncated *bool) error {
 	if depth <= 0 || *truncated {
@@ -140,6 +148,9 @@ func walkBackendTree(ctx context.Context, backend computers.RuntimeBackend, dir,
 	})
 
 	for i, e := range visible {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if *total >= maxEntries {
 			*truncated = true
 			return nil

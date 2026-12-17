@@ -12,6 +12,9 @@ Provider and model selection use the shared `picker` component.
 - Enter selects; Esc closes; Ctrl+U clears the filter.
 - In the provider picker, Ctrl+A opens API-key entry for the focused provider.
 - In the model picker, Ctrl+R refreshes the catalog immediately.
+- Ctrl+O opens [model options](providers.md#per-chat-model-options) for
+  the highlighted model. Set reasoning or an output ceiling when offered.
+  Options last for this chat until exit. Esc returns to the same row.
 - Ctrl+T toggles between saving the model default and changing only this
   session. `/model --session` opens directly in session scope. Resuming
   the conversation restores its selected model.

@@ -144,6 +144,13 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	return out, nil
 }
 
+func (*Provider) OutputTokenLimit(id string) int {
+	if IsChatModel(id) {
+		return contextWindow
+	}
+	return 0
+}
+
 func (*Provider) ReasoningEfforts(id string) []provider.ReasoningEffort {
 	if !IsChatModel(id) {
 		return nil
@@ -183,7 +190,16 @@ func (p *Provider) SetReasoningEffort(id, effort string) error {
 }
 
 func (p *Provider) chatFields(req provider.ChatRequest) (map[string]any, error) {
-	fields := map[string]any{"reasoning_effort": p.ReasoningEffort(req.Model)}
+	effort := p.ReasoningEffort(req.Model)
+	if req.ReasoningEffort != "" {
+		switch req.ReasoningEffort {
+		case "low", "high", "max":
+			effort = req.ReasoningEffort
+		default:
+			return nil, fmt.Errorf("unsupported SubQ reasoning effort")
+		}
+	}
+	fields := map[string]any{"reasoning_effort": effort}
 	if req.MaxTokens > 0 {
 		fields["max_tokens"] = req.MaxTokens
 	}

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/packetcode/packetcode/internal/filelock"
 )
 
 var errLeaseBusy = errors.New("job is owned by another instance")
@@ -50,8 +52,11 @@ func acquireJobLease(dir, id, token string, create bool) (*jobLease, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := lockJobFile(f); err != nil {
+	if err := filelock.TryExclusive(f); err != nil {
 		_ = f.Close()
+		if errors.Is(err, filelock.ErrBusy) {
+			err = errLeaseBusy
+		}
 		return nil, err
 	}
 	if err := checkLeaseFile(f, token, create); err != nil {

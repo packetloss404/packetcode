@@ -3,12 +3,16 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/computers"
 )
 
 func setupSearchTree(t *testing.T) string {
@@ -78,4 +82,68 @@ func TestSearchCodebase_NilBackendIsAnErrorNotACWDSearch(t *testing.T) {
 	assert.True(t, res.IsError)
 	assert.Contains(t, res.Content, "runtime backend is nil")
 	assert.NotContains(t, res.Content, "Found ")
+}
+
+func TestSearchLimitsAllEngines(t *testing.T) {
+	root := t.TempDir()
+	backend, err := computers.NewLocalBackend(root)
+	require.NoError(t, err)
+	for _, engine := range []string{"go-fallback", "remote-filesystem", "ripgrep"} {
+		t.Run(engine, func(t *testing.T) {
+			tool := NewSearchCodebaseTool(root)
+			switch engine {
+			case "go-fallback":
+				tool.rgOnce.Do(func() {})
+			case "remote-filesystem":
+				tool = NewSearchCodebaseToolWithBackend(backend)
+			case "ripgrep":
+				if tool.ripgrepPath() == "" {
+					t.Skip("ripgrep unavailable")
+				}
+			}
+			for _, tc := range []struct {
+				request, count, limit int
+			}{
+				{0, 0, defaultSearchMax},
+				{2, 2, 2},
+				{2, 3, 2},
+				{-1, defaultSearchMax + 1, defaultSearchMax},
+				{maxSearchMax + 1, maxSearchMax + 1, maxSearchMax},
+			} {
+				data := strings.Repeat("needle\n", tc.count)
+				require.NoError(t, os.WriteFile(filepath.Join(root, "a.txt"), []byte(data), 0600))
+				body := fmt.Sprintf(`{"pattern":"needle","max_results":%d}`, tc.request)
+				res, err := tool.Execute(t.Context(), json.RawMessage(body))
+				require.NoError(t, err)
+				require.False(t, res.IsError, res.Content)
+				require.Equal(t, engine, res.Metadata["engine"])
+				require.Equal(t, tc.limit, res.Metadata["limit"])
+				require.Equal(t, tc.count > tc.limit, res.Metadata["truncated"])
+				require.Equal(t, tc.count > tc.limit, strings.Contains(res.Content, "output truncated"))
+				require.Equal(t, min(tc.limit, tc.count), res.Metadata["match_count"])
+				require.Equal(t, min(tc.limit, tc.count), strings.Count(res.Content, ":needle\n"))
+				if tc.limit == maxSearchMax {
+					require.Contains(t, res.Content, "hard cap")
+					require.NotContains(t, res.Content, "raise max_results")
+				}
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(root, "a.txt"), []byte("text\n"), 0600))
+			res, err := tool.Execute(t.Context(), json.RawMessage(`{"pattern":"^","max_results":1}`))
+			require.NoError(t, err)
+			require.Equal(t, 1, res.Metadata["match_count"])
+			require.Equal(t, false, res.Metadata["truncated"])
+		})
+	}
+}
+
+func TestSearchByteLimitKeepsWholeMatches(t *testing.T) {
+	results := searchResults{limit: 5}
+	require.True(t, results.add(strings.Repeat("x", maxSearchBytes-1)))
+	require.False(t, results.truncated)
+	require.False(t, results.add("omitted"))
+	res := results.result("x", "go-fallback")
+	require.Equal(t, true, res.Metadata["truncated"])
+	require.Equal(t, 1, res.Metadata["match_count"])
+	require.Contains(t, res.Content, "4 MiB")
+	require.NotContains(t, res.Content, "omitted")
 }

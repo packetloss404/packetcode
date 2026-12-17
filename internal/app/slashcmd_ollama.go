@@ -33,6 +33,12 @@ func (a *App) ollamaProvider() (*ollama.Provider, bool) {
 }
 
 func (a *App) handleOllamaCommand(args []string) (tea.Model, tea.Cmd) {
+	if len(args) == 1 && strings.EqualFold(args[0], "cancel") {
+		if !a.cancelOllamaPull() {
+			a.conversation.AppendSystem("ollama: no active download")
+		}
+		return a, nil
+	}
 	op, ok := a.ollamaProvider()
 	if !ok {
 		a.conversation.AppendSystem("ollama: provider not available")
@@ -42,22 +48,19 @@ func (a *App) handleOllamaCommand(args []string) (tea.Model, tea.Cmd) {
 	if len(args) > 0 {
 		sub = strings.ToLower(args[0])
 	}
-	switch sub {
-	case "status", "":
+	switch {
+	case (sub == "status" || sub == "") && len(args) <= 1:
 		return a, ollamaStatusCmd(op)
-	case "models":
+	case sub == "models" && len(args) == 1:
 		return a, ollamaModelsCmd(op)
-	case "ps":
+	case sub == "ps" && len(args) == 1:
 		return a, ollamaPSCmd(op)
-	case "pull":
-		if len(args) < 2 {
-			a.conversation.AppendSystem("usage: /ollama pull <model>")
-			return a, nil
-		}
-		a.conversation.AppendSystem("ollama: pulling " + args[1] + " … (this can take a while)")
-		return a, ollamaPullCmd(op, args[1])
+	case sub == "pull" && len(args) == 2 && validOllamaName(args[1]):
+		return a, a.startOllamaPull(op, args[1])
+	case sub == "remove" && (len(args) == 2 || len(args) == 3 && args[2] == "--yes") && validOllamaName(args[1]):
+		return a, a.removeOllama(op, args[1], len(args) == 3)
 	default:
-		a.conversation.AppendSystem("usage: /ollama [status|models|ps|pull <model>]")
+		a.conversation.AppendSystem("usage: " + ollamaUsage)
 		return a, nil
 	}
 }
@@ -97,27 +100,6 @@ func ollamaPSCmd(op *ollama.Provider) tea.Cmd {
 			return ollamaInfoMsg{err: err}
 		}
 		return ollamaInfoMsg{text: formatOllamaPS(loaded, op.LastGenStats())}
-	}
-}
-
-func ollamaPullCmd(op *ollama.Provider, model string) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		defer cancel()
-		ch, err := op.PullModel(ctx, model)
-		if err != nil {
-			return ollamaInfoMsg{err: err}
-		}
-		var pullErr string
-		for f := range ch {
-			if f.Err != "" {
-				pullErr = f.Err
-			}
-		}
-		if pullErr != "" {
-			return ollamaInfoMsg{err: fmt.Errorf("pull %s: %s", model, pullErr)}
-		}
-		return ollamaInfoMsg{text: "ollama: pulled " + model}
 	}
 }
 

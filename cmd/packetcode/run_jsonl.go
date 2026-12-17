@@ -196,7 +196,7 @@ func progressToolName(name string) string {
 	switch name {
 	case "read_file", "write_file", "patch_file", "execute_command", "search_codebase",
 		"list_directory", "list_symbols", "repo_map", "find_definition", "find_references",
-		"get_diagnostics", "lsp_diagnostics", "lsp_navigation", "read_tool_output", "todo_write",
+		"get_diagnostics", "doctor", "lsp_diagnostics", "lsp_navigation", "read_tool_output", "todo_write",
 		"skill", "fetch", "web_search":
 		return name
 	default:

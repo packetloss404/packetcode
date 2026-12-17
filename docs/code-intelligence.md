@@ -19,6 +19,19 @@ patches include a bounded report of new syntax errors where possible.
 `[behavior] post_edit_diagnostics_disabled = true` suppresses automatic
 diagnostics, including the optional language server check.
 
+## Local source paths
+
+The built-in readers and language server tools resolve explicit paths through
+the same `LocalBackend` as `read_file`. A link to a source file inside the
+workspace is allowed. Each existing path component must resolve inside the
+workspace. Dotenv checks apply to both the requested name and the resolved
+file. Directory scans skip links and special files.
+
+Source reads use a workspace directory handle and a 1 MiB limit per file.
+The Go parser receives the checked bytes directly. A skipped file contributes
+no symbols, references or diagnostics. These checks cover PacketCode's own
+file access. An installed language server runs as a separate process.
+
 ## Language servers
 
 `lsp_diagnostics` requests type errors and other diagnostics for one source file.

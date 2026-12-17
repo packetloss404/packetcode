@@ -295,27 +295,25 @@ func TestManager_CancelAll(t *testing.T) {
 		require.Nil(t, perr)
 		ids = append(ids, s.ID)
 	}
-	cancelling := make(chan Snapshot, N)
+	// More than one snapshot can report a pending cancellation while
+	// workers drain. A fixed N-slot queue can drop another job's only event.
+	var seenCancelling sync.Map
 	mgr.Subscribe(func(s Snapshot) {
 		if s.LastActivity == "cancelling" {
-			select {
-			case cancelling <- s:
-			default:
-			}
+			seenCancelling.Store(s.ID, true)
 		}
 	})
 
 	count := mgr.CancelAll()
 	assert.Equal(t, N, count)
-	seenCancelling := map[string]bool{}
-	for len(seenCancelling) < N {
-		select {
-		case snap := <-cancelling:
-			seenCancelling[snap.ID] = true
-		case <-time.After(time.Second):
-			t.Fatalf("timed out waiting for cancelling snapshots; seen=%v", seenCancelling)
+	waitFor(t, time.Second, "cancelling snapshot for each job", func() bool {
+		for _, id := range ids {
+			if _, ok := seenCancelling.Load(id); !ok {
+				return false
+			}
 		}
-	}
+		return true
+	})
 
 	waitFor(t, 2*time.Second, "all jobs cancelled", func() bool {
 		for _, id := range ids {

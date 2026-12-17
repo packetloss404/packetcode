@@ -84,6 +84,7 @@ commands, and project files.
 | --- | --- |
 | `read_file`, `search_codebase`, `list_directory` | read-only, no approval; refuse dotenv files |
 | `list_symbols`, `find_definition`, `find_references`, `get_diagnostics` | read-only, no approval |
+| `doctor` | read-only startup checks in foreground sessions, subject to explicit rules |
 | `write_file`, `patch_file` | approval; backed up for undo |
 | `execute_command` | approval; full shell as your user |
 | `fetch` | approval; blocks private and loopback addresses |
@@ -282,7 +283,7 @@ that settles it. Several decide whether an open finding closes or becomes a patc
 | U-05 | Does an ACP client request a mode above ask over a custom profile? | check whether it reads `_packetcode.permissionModes` |
 | U-06 | Is the jobs hooks test flaky only on this machine? | `go test ./internal/jobs -run TestRunJob_PassesHooksToBackgroundAgent -count=20` |
 | U-07 | Label project commands and workflows untrusted like skills? | a product decision |
-| U-08 | Is `internal/doctor` an empty directory in the primary checkout? | `ls -d internal/doctor` |
+| U-08 | Does the agent's shared diagnostic report stay redacted and avoid host probes? | `go test ./internal/doctor ./cmd/packetcode -run 'DoctorTool\|ModelReport'` |
 | U-09 | Should `collect_agent_results` prompt in the foreground? | a decision; one line either way |
 
 ---
@@ -363,8 +364,8 @@ tasks.
 6. **K-06** Done. `collect_agent_results` is read-only on both sides:
    `RequiresApproval` returns false and no longer contradicts
    `permissions.readOnlyTool`. No profile changes its decision.
-7. **K-07** Open. Route code intelligence through `LocalBackend.Resolve` and
-   retire `internal/tools/safefs.go`. A security boundary: it needs its own
-   review and does not belong in a batch of small changes.
+7. **K-07** Implemented. [Local source paths](code-intelligence.md#local-source-paths)
+   use `LocalBackend.Resolve` and bounded reads. The `LocalConfinement` tests
+   cover explicit paths, links, directory scans and non-regular files.
 8. **K-08** Preserve the [HTTP MCP trust contract](mcp-http-trust-contract.md)
    during transport changes. The Packet Computers daemon remains deferred.

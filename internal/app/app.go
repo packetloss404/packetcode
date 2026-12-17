@@ -366,6 +366,9 @@ type App struct {
 	keyValidation       *keyValidation
 	modelPickerProvider string
 	modelPickerSession  bool
+	modelOptions        *modelOptions
+	ollamaPull          *ollamaPull
+	ollamaRemoval       *ollamaRemoval
 	catalogSwitch       *catalogSwitch
 }
 
@@ -873,6 +876,8 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		switch msg.PickerID {
+		case "model-options":
+			return a, a.closeModelOptions(msg.Item)
 		case "rewind", "confirm-rewind":
 			return a.selectRewind(msg)
 		case "diff":
@@ -905,6 +910,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case picker.CloseMsg:
+		if msg.PickerID == "model-options" && msg.Instance == a.picker.Instance() {
+			return a, a.closeModelOptions(picker.Item{})
+		}
 		return a, nil
 
 	case prompt.SubmitMsg:
@@ -1010,11 +1018,15 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 
+	case ollamaPullMsg:
+		return a.handlePullFrame(msg)
+	case ollamaRemovalMsg:
+		return a.handleRemovalResult(msg)
 	case ollamaInfoMsg:
 		if msg.err != nil {
-			a.conversation.AppendSystem("ollama: " + msg.err.Error())
+			a.ollamaError(msg.err)
 		} else {
-			a.conversation.AppendSystem(msg.text)
+			a.conversation.AppendSystem(a.deps.Config.OutputFilter().Text(terminaltext.Clean(msg.text)))
 		}
 		return a, nil
 	}
@@ -1172,6 +1184,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if a.picker.Visible() {
 			a.picker.Hide()
+			a.modelOptions = nil
 			return a, nil
 		}
 		// Close only the foremost idle workspace. A second Ctrl+C can
@@ -1204,9 +1217,14 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.autocomplete.Close()
 			return a, nil
 		}
+		if a.ollamaPull != nil {
+			a.cancelOllamaPull()
+			return a, nil
+		}
 		return a, tea.Quit
 	case "ctrl+d":
 		if !a.streaming && !a.prompt.Visible() && !a.approval.Visible() && !a.picker.Visible() && !a.jobsPanel.Visible() && !a.agentView.Visible() && !a.workflowView.Visible() && a.input.Value() == "" {
+			a.cancelOllamaPull()
 			return a, tea.Quit
 		}
 	case "ctrl+l":
@@ -1230,6 +1248,10 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, cmd
 	}
 	if a.picker.Visible() {
+		if msg.Type == tea.KeyCtrlO && !msg.Alt && a.picker.ID() == "model" {
+			a.openModelOptions()
+			return a, nil
+		}
 		if msg.Type == tea.KeyCtrlT && !msg.Alt && a.picker.ID() == "model" {
 			a.setModelPickerScope(!a.modelPickerSession)
 			return a, nil
@@ -1522,6 +1544,8 @@ func (a *App) View() string {
 		overlay = hint
 	} else if a.spinner.Active() {
 		overlay = a.spinner.View()
+	} else if a.ollamaPull != nil {
+		overlay = a.ollamaPull.hint(a.width)
 	}
 
 	aboveInput := ""

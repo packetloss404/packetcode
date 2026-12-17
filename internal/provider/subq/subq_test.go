@@ -155,6 +155,26 @@ func TestCatalogFailures(t *testing.T) {
 	}
 }
 
+func TestGenerationOptionsReplay(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/savant.sse")
+	require.NoError(t, err)
+	p := mock(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, "max", body["reasoning_effort"])
+		assert.Equal(t, float64(32768), body["max_tokens"])
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write(fixture)
+	})
+	req := request()
+	req.MaxTokens, req.ReasoningEffort = 32768, "max"
+	require.NotEmpty(t, collect(t, p, req))
+	require.Equal(t, "high", p.ReasoningEffort(req.Model))
+	req.ReasoningEffort = "unsupported"
+	_, err = p.ChatCompletion(t.Context(), req)
+	require.ErrorContains(t, err, "unsupported")
+}
+
 func TestStreamingEffortCacheAndAccounting(t *testing.T) {
 	fixture, err := os.ReadFile("testdata/savant.sse")
 	require.NoError(t, err)

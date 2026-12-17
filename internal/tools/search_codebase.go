@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -22,7 +23,7 @@ const searchCodebaseSchema = `{
   "properties": {
     "pattern":     { "type": "string", "description": "Regular expression to search for." },
     "file_glob":   { "type": "string", "description": "Optional glob filter (e.g. '*.go', '**/*.ts'). Passed to ripgrep --glob." },
-    "max_results": { "type": "integer", "description": "Maximum matches to return (default 50, hard cap 500)." }
+    "max_results": { "type": "integer", "description": "Maximum matching lines (default 50, hard cap 500 or 4 MiB of match text). Truncation is reported." }
   },
   "required": ["pattern"]
 }`
@@ -30,7 +31,74 @@ const searchCodebaseSchema = `{
 const (
 	defaultSearchMax = 50
 	maxSearchMax     = 500
+	maxSearchBytes   = 4 << 20
 )
+
+// Stop only after finding the first omitted match. At exactly the count
+// limit there is no evidence the result is incomplete. Also bound bytes:
+// hundreds of matching lines from minified files can otherwise cost 500 MiB.
+type searchResults struct {
+	lines     []string
+	limit     int
+	bytes     int
+	truncated bool
+}
+
+func (r *searchResults) add(line string) bool {
+	if len(r.lines) >= r.limit || len(line)+1 > maxSearchBytes-r.bytes {
+		r.truncated = true
+		return false
+	}
+	r.lines = append(r.lines, line)
+	r.bytes += len(line) + 1
+	return true
+}
+
+// Lines ignores the phantom empty string after a final newline, which
+// would otherwise report spurious truncation for patterns matching "".
+func (r *searchResults) scan(ctx context.Context, re *regexp.Regexp, rel string, data []byte) bool {
+	number := 0
+	for line := range strings.Lines(string(data)) {
+		if ctx.Err() != nil {
+			return false
+		}
+		number++
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		if re.MatchString(line) && !r.add(fmt.Sprintf("%s:%d:%s", rel, number, line)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *searchResults) result(pattern, engine string) ToolResult {
+	var b strings.Builder
+	switch {
+	case r.truncated:
+		fmt.Fprintf(&b, "Showing %d match(es) for /%s/. ", len(r.lines), pattern)
+		switch {
+		case len(r.lines) < r.limit:
+			fmt.Fprint(&b, "Search output truncated at the 4 MiB byte limit. Narrow the pattern or file_glob.")
+		case r.limit == maxSearchMax:
+			fmt.Fprintf(&b, "Search output truncated at the hard cap of %d matches. Narrow the pattern or file_glob.", r.limit)
+		default:
+			fmt.Fprintf(&b, "Search output truncated. Narrow the pattern or file_glob, or raise max_results up to %d.", maxSearchMax)
+		}
+		b.WriteString("\n\n")
+	case len(r.lines) == 0:
+		fmt.Fprintf(&b, "No matches for /%s/.", pattern)
+	default:
+		fmt.Fprintf(&b, "Found %d match(es) for /%s/:\n\n", len(r.lines), pattern)
+	}
+	for _, line := range r.lines {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return ToolResult{Content: b.String(), Metadata: map[string]any{
+		"match_count": len(r.lines), "limit": r.limit, "byte_limit": maxSearchBytes,
+		"engine": engine, "truncated": r.truncated,
+	}}
+}
 
 type SearchCodebaseTool struct {
 	Root    string
@@ -101,6 +169,9 @@ func (t *SearchCodebaseTool) Execute(ctx context.Context, raw json.RawMessage) (
 		if err == nil {
 			return out, nil
 		}
+		if ctx.Err() != nil {
+			return ToolResult{}, ctx.Err()
+		}
 		// Fall through to Go-native fallback on rg failure.
 	}
 	return t.searchWithGo(ctx, p.Pattern, p.FileGlob, limit)
@@ -111,10 +182,10 @@ func (t *SearchCodebaseTool) searchWithBackend(ctx context.Context, pattern, glo
 	if err != nil {
 		return ToolResult{Content: fmt.Sprintf("search_codebase: invalid regex: %s", err), IsError: true}, nil
 	}
-	var matches []string
+	results := searchResults{limit: limit}
 	var walk func(string) error
 	walk = func(dir string) error {
-		if ctx.Err() != nil || len(matches) >= limit {
+		if ctx.Err() != nil || results.truncated {
 			return ctx.Err()
 		}
 		entries, err := t.Backend.ReadDir(ctx, dir)
@@ -122,7 +193,7 @@ func (t *SearchCodebaseTool) searchWithBackend(ctx context.Context, pattern, glo
 			return nil // match the local fallback: unreadable paths are skipped
 		}
 		for _, entry := range entries {
-			if ctx.Err() != nil || len(matches) >= limit {
+			if ctx.Err() != nil || results.truncated {
 				return ctx.Err()
 			}
 			rel := path.Join(dir, entry.Name)
@@ -136,7 +207,7 @@ func (t *SearchCodebaseTool) searchWithBackend(ctx context.Context, pattern, glo
 				}
 				continue
 			}
-			if entry.Mode&fs.ModeSymlink != 0 || entry.Size > 1024*1024 {
+			if !entry.Mode.IsRegular() || entry.Size > 1024*1024 {
 				continue
 			}
 			if IsSecretFilePath(entry.Name) {
@@ -152,13 +223,8 @@ func (t *SearchCodebaseTool) searchWithBackend(ctx context.Context, pattern, glo
 			if readErr != nil {
 				continue
 			}
-			for i, line := range strings.Split(string(data), "\n") {
-				if re.MatchString(line) {
-					matches = append(matches, fmt.Sprintf("%s:%d:%s", rel, i+1, line))
-					if len(matches) >= limit {
-						break
-					}
-				}
+			if !results.scan(ctx, re, rel, data) {
+				return ctx.Err()
 			}
 		}
 		return nil
@@ -169,19 +235,7 @@ func (t *SearchCodebaseTool) searchWithBackend(ctx context.Context, pattern, glo
 	if ctx.Err() != nil {
 		return ToolResult{}, ctx.Err()
 	}
-	if len(matches) == 0 {
-		return ToolResult{Content: fmt.Sprintf("No matches for /%s/.", pattern)}, nil
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Found %d match(es) for /%s/ (remote filesystem search):\n\n", len(matches), pattern)
-	for _, match := range matches {
-		b.WriteString(match)
-		b.WriteByte('\n')
-	}
-	return ToolResult{Content: b.String(), Metadata: map[string]any{
-		"match_count": len(matches),
-		"engine":      "remote-filesystem",
-	}}, nil
+	return results.result(pattern, "remote-filesystem"), nil
 }
 
 func (t *SearchCodebaseTool) ripgrepPath() string {
@@ -221,57 +275,38 @@ func (t *SearchCodebaseTool) searchWithRipgrep(ctx context.Context, rg, pattern,
 		return ToolResult{}, err
 	}
 
-	var lines []string
-	hitLimit := false
+	results := searchResults{limit: limit}
+	rootAbs, _ := filepath.Abs(t.Root)
 	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), 2<<20) // include path and line number
 	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-		if len(lines) >= limit {
-			hitLimit = true
+		line := strings.TrimPrefix(scanner.Text(), rootAbs+string(filepath.Separator))
+		line = strings.TrimPrefix(line, rootAbs+"/")
+		if !results.add(line) {
 			cancel()
 			break
 		}
 	}
 	scanErr := scanner.Err()
+	if scanErr != nil {
+		cancel() // don't wait for a process blocked on the unread pipe
+	}
 	waitErr := cmd.Wait()
-	if scanErr != nil && !hitLimit && ctx.Err() == nil {
+	if ctx.Err() != nil {
+		return ToolResult{}, ctx.Err()
+	}
+	if scanErr != nil {
 		return ToolResult{}, scanErr
 	}
-	if waitErr != nil && !hitLimit {
-		if ctx.Err() != nil {
-			return ToolResult{}, ctx.Err()
-		}
+	if waitErr != nil && !results.truncated {
 		// ripgrep exits 1 when no matches; treat that as an empty result,
 		// not an error.
 		if exitErr, ok := waitErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-			return ToolResult{Content: fmt.Sprintf("No matches for /%s/.", pattern)}, nil
+			return results.result(pattern, "ripgrep"), nil
 		}
 		return ToolResult{}, waitErr
 	}
-	return formatSearchLines(lines, t.Root, pattern, limit), nil
-}
-
-func formatSearchLines(lines []string, root, pattern string, limit int) ToolResult {
-	rootAbs, _ := filepath.Abs(root)
-	if len(lines) == 0 || (len(lines) == 1 && lines[0] == "") {
-		return ToolResult{Content: fmt.Sprintf("No matches for /%s/.", pattern)}
-	}
-	if len(lines) > limit {
-		lines = lines[:limit]
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Found %d match(es) for /%s/:\n\n", len(lines), pattern)
-	for _, l := range lines {
-		l = strings.ReplaceAll(l, rootAbs+string(filepath.Separator), "")
-		l = strings.ReplaceAll(l, rootAbs+"/", "")
-		b.WriteString(l)
-		b.WriteByte('\n')
-	}
-	return ToolResult{Content: b.String(), Metadata: map[string]any{
-		"match_count": len(lines),
-		"limit":       limit,
-	}}
+	return results.result(pattern, "ripgrep"), nil
 }
 
 // searchWithGo is the no-dependency fallback. Slower than ripgrep but
@@ -282,10 +317,14 @@ func (t *SearchCodebaseTool) searchWithGo(ctx context.Context, pattern, glob str
 		return ToolResult{Content: fmt.Sprintf("search_codebase: invalid regex: %s", err), IsError: true}, nil
 	}
 
-	var matches []string
-	rootAbs, _ := filepath.Abs(t.Root)
+	results := searchResults{limit: limit}
+	root, err := os.OpenRoot(t.Root)
+	if err != nil {
+		return ToolResult{Content: fmt.Sprintf("search_codebase: %s", err), IsError: true}, nil
+	}
+	defer root.Close()
 
-	walkErr := filepath.WalkDir(rootAbs, func(path string, d fs.DirEntry, err error) error {
+	walkErr := fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // skip unreadable entries silently
 		}
@@ -298,7 +337,7 @@ func (t *SearchCodebaseTool) searchWithGo(ctx context.Context, pattern, glob str
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(rootAbs, path)
+		rel := filepath.FromSlash(path)
 		if glob != "" {
 			match, matchErr := matchSearchGlob(glob, rel, d.Name())
 			if matchErr != nil || !match {
@@ -313,42 +352,22 @@ func (t *SearchCodebaseTool) searchWithGo(ctx context.Context, pattern, glob str
 		if IsSecretFilePath(d.Name()) {
 			return nil
 		}
-		// Skip files larger than 1MB to avoid eating binaries.
-		info, infoErr := d.Info()
-		if infoErr != nil || info.Size() > 1024*1024 {
-			return nil
-		}
-
-		data, readErr := readFileBounded(path)
+		data, readErr := computers.ReadLocalFile(root, rel, 1<<20)
 		if readErr != nil {
 			return nil
 		}
-		for i, line := range strings.Split(data, "\n") {
-			if re.MatchString(line) {
-				matches = append(matches, fmt.Sprintf("%s:%d:%s", rel, i+1, line))
-				if len(matches) >= limit {
-					return filepath.SkipAll
-				}
-			}
+		if !results.scan(ctx, re, rel, data) {
+			return fs.SkipAll
 		}
 		return nil
 	})
+	if ctx.Err() != nil {
+		return ToolResult{}, ctx.Err()
+	}
 	if walkErr != nil && walkErr != filepath.SkipAll {
 		return ToolResult{Content: fmt.Sprintf("search_codebase: %s", walkErr), IsError: true}, nil
 	}
-	if len(matches) == 0 {
-		return ToolResult{Content: fmt.Sprintf("No matches for /%s/.", pattern)}, nil
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Found %d match(es) for /%s/ (Go fallback — install ripgrep for faster search):\n\n", len(matches), pattern)
-	for _, m := range matches {
-		b.WriteString(m)
-		b.WriteByte('\n')
-	}
-	return ToolResult{Content: b.String(), Metadata: map[string]any{
-		"match_count": len(matches),
-		"engine":      "go-fallback",
-	}}, nil
+	return results.result(pattern, "go-fallback"), nil
 }
 
 // skippedDirs are conventional names that almost always contain bulk junk

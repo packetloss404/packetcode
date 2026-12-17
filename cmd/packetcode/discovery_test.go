@@ -141,7 +141,7 @@ func TestLMStudioDoctorAndCustomProviderIsolation(t *testing.T) {
 	cfg.Discovery.LMStudio = true
 	cfg.Providers = map[string]config.ProviderConfig{}
 	var report doctorReport
-	addProviderChecks(&report, cfg)
+	doctorBuilder().AddProviderChecks(&report, cfg)
 	assertDoctorCheck(t, report, "providers.lmstudio", doctorOK)
 	assertDoctorCheck(t, report, "config.default_provider", doctorOK)
 	require.Empty(t, configProblems(cfg))
@@ -164,7 +164,7 @@ func TestLMStudioDoctorAndCustomProviderIsolation(t *testing.T) {
 	require.Equal(t, "fixture", cfg.GetProviderKey("lmstudio"))
 	require.True(t, cfg.ProviderRequiresAPIKey("lmstudio"))
 	report = doctorReport{}
-	addProviderChecks(&report, cfg)
+	doctorBuilder().AddProviderChecks(&report, cfg)
 	assertDoctorCheck(t, report, "providers.lmstudio.discovery", doctorSkip)
 	assertDoctorCheck(t, report, "providers.lmstudio", doctorOK)
 }

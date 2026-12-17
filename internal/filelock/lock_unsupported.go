@@ -1,7 +1,7 @@
 //go:build !windows && !darwin && !dragonfly && !freebsd && !linux && !netbsd && !openbsd && !solaris
 
-package jobs
+package filelock
 
 import "os"
 
-func lockJobFile(*os.File) error { return os.ErrInvalid }
+func tryExclusive(*os.File) error { return os.ErrInvalid }

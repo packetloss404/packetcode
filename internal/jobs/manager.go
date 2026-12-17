@@ -51,10 +51,11 @@ type Config struct {
 
 	// SessionsDir / BackupsDir / JobsDir are the per-tree state dirs.
 	// Each job creates its own session.Manager rooted at SessionsDir.
-	SessionsDir  string
-	BackupsDir   string
-	JobsDir      string
-	WorktreesDir string
+	SessionsDir    string
+	BackupsDir     string
+	BackupMaxBytes int64
+	JobsDir        string
+	WorktreesDir   string
 
 	// CostTracker is shared with the main App; jobs key into it under
 	// their own sub-session ids so totals naturally aggregate.

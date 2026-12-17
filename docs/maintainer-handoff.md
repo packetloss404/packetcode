@@ -549,8 +549,9 @@ SHA-256 `43d66645cc7a4a6d33a74e58c6f31638ba5d6f66b9e63bff761d45d17c21beb9`.
 Keep the [MIT notice](../internal/provider/models.dev.LICENSE) with it.
 The projection retains the seven vendors mapped in `catalog.go` and the
 fields consumed by `parseCatalog`, including explicit context tiers and
-optional cache prices. When replacing it, update `snapshotDate` and the
-documented count. Review the affected adapters, tier boundaries and local
+optional cache prices. The December 17 offline review checked 116 entries
+and 36 tier boundaries. When replacing it, update `snapshotDate`, the
+documented count and `TestEmbeddedCatalogBoundaries`. Review the affected adapters, tier boundaries and local
 [replay tests](testing.md#approval-navigation-receipts-and-headless-progress).
 `/cost refresh` only changes metadata in memory.
 
@@ -561,12 +562,11 @@ amount. Missing usage reports are tracked separately from missing rates.
 
 ## Recommended Next Work
 
-The [first six P2s](backlog.md#implemented-since-v091) in the proposed
-v0.10.0 scope are implemented. Run the [workflow, transcript and stop
-checks](testing.md#workflow-transcript-and-stop-checks) alongside the
-release checks. The [four remaining P2s](backlog.md#agreed-implementation-order)
-start with undo storage and result limits, followed by filesystem
-confinement, a read-only doctor tool and provider controls.
+All [ten P2s](backlog.md#implemented-since-v091) are implemented. Run
+the [workflow, transcript and stop checks](testing.md#workflow-transcript-and-stop-checks)
+and [local tool and provider checks](testing.md#local-tool-and-provider-checks)
+alongside the release checks. The [additional work](backlog.md#additional-work)
+has no agreed implementation order yet.
 
 Use the [MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio)
 and [shell sandbox and HTTP MCP checks](testing.md#shell-sandbox-and-remote-mcp)

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
 
+	"github.com/packetcode/packetcode/internal/computers"
 	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
@@ -22,16 +24,16 @@ type languageLocation struct {
 
 // LSP servers can return dependency paths and generated files. Filter all
 // results, including SymbolInformation nested locations, before display.
-func languageResultPath(root string, uri protocol.DocumentURI) string {
+func languageResultPath(backend *computers.LocalBackend, uri protocol.DocumentURI) string {
 	path, err := uri.Path()
-	if err != nil || !filepath.IsAbs(path) || !pathWithinRoot(root, path) || IsSecretFilePath(path) {
+	if err != nil || !filepath.IsAbs(path) {
 		return ""
 	}
-	canonical, err := resolveExistingInRoot(root, path)
-	if err != nil || IsSecretFilePath(canonical) {
+	canonical, err := resolveCodeIntelPath(context.Background(), backend, path)
+	if err != nil {
 		return ""
 	}
-	rel, err := filepath.Rel(root, canonical)
+	rel, err := filepath.Rel(backend.Root(), canonical)
 	if err != nil || !filepath.IsLocal(rel) {
 		return ""
 	}
@@ -40,6 +42,10 @@ func languageResultPath(root string, uri protocol.DocumentURI) string {
 
 func (t *LanguageTool) render(root, path string, spec languageServer, p languageQuery, raw json.RawMessage) ToolResult {
 	limit := boundedInt(p.MaxResults, defaultDiagnosticLimit, maxDiagnosticLimit)
+	backend, err := computers.NewLocalBackend(root)
+	if err != nil {
+		return unavailableLanguageResult()
+	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return unavailableLanguageResult()
@@ -122,7 +128,7 @@ func (t *LanguageTool) render(root, path string, spec languageServer, p language
 				break
 			}
 			if sym.Location != nil {
-				add(languageResultPath(root, sym.Location.URI), sym.Location.Range.Start, sym.Name)
+				add(languageResultPath(backend, sym.Location.URI), sym.Location.Range.Start, sym.Name)
 			} else if sym.SelectionRange != nil {
 				add(display, sym.SelectionRange.Start, sym.Name)
 				children(sym.Children)
@@ -146,7 +152,7 @@ func (t *LanguageTool) render(root, path string, spec languageServer, p language
 			if loc.TargetURI != "" {
 				loc.URI, loc.Range = loc.TargetURI, loc.TargetSelectionRange
 			}
-			add(languageResultPath(root, loc.URI), loc.Range.Start, "")
+			add(languageResultPath(backend, loc.URI), loc.Range.Start, "")
 		}
 	}
 	truncated = truncated || clipped

@@ -82,7 +82,7 @@ func TestRemoteMCPDoctorAndInvalidContractIsolation(t *testing.T) {
 	require.NoError(t, err)
 	t.Setenv("PC_HTTP_FIXTURE", "")
 	var report doctorReport
-	addMCPChecks(&report, cfg, t.TempDir())
+	doctorBuilder().AddMCPChecks(&report, cfg, t.TempDir())
 	assertDoctorCheck(t, report, "mcp.demo", doctorFail)
 	t.Setenv("PC_HTTP_FIXTURE", secret)
 
@@ -110,14 +110,14 @@ func TestRemoteMCPDoctorAndInvalidContractIsolation(t *testing.T) {
 		_, err := mcp.NewClient(t.Context(), servers[0], t.TempDir(), mcp.ClientInfo{})
 		require.Error(t, err)
 		report = doctorReport{}
-		addMCPChecks(&report, cfg, t.TempDir())
+		doctorBuilder().AddMCPChecks(&report, cfg, t.TempDir())
 		assertDoctorCheck(t, report, "mcp.demo", doctorFail)
 		require.NotContains(t, fmt.Sprint(report, err), secret)
 	}
 	for _, name := range []string{secret, "invalid:" + secret} {
 		cfg := load(strings.Replace(original, "mcp.demo.", "mcp."+fmt.Sprintf("%q", name)+".", 1))
 		report = doctorReport{}
-		addMCPChecks(&report, cfg, t.TempDir())
+		doctorBuilder().AddMCPChecks(&report, cfg, t.TempDir())
 		status, err := (&packetMCPLister{cfg: cfg}).ListMCPServers()
 		require.NoError(t, err)
 		require.NotContains(t, fmt.Sprint(report, status, cfg.ValidationProblems(), cfg.CompatProblems()), secret)

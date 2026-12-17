@@ -251,6 +251,25 @@ packetcode doctor --json
 
 Never paste secrets into bug reports or commit generated PTY captures without inspection; terminal welcome/status output may contain local paths or account information.
 
+## Read-only diagnostics
+
+The `doctor` tool in foreground TUI, `run` and ACP sessions reports
+PacketCode startup settings. Its snapshot contains fixed check names and
+statuses plus aggregate provider counts. Paths, raw errors, credentials,
+server and provider identifiers, command lines and endpoint URLs stay out
+of the report. Explicit deny rules still apply.
+
+Pass `{}` for all checks or `{"check":"config"}` for one section. Supported
+sections are `config`, `providers`, `mcp`, `permissions`, `approvals`,
+`automation` and `integrations`. A tool call only filters this snapshot.
+It cannot change files, start programs or contact providers. As with other
+tools, separately configured pre- and post-tool hooks can run commands.
+
+Restart after changing saved settings to refresh the snapshot. Use
+`packetcode doctor` locally for current filesystem, account, Git,
+executable and sandbox checks. Its detailed report may contain private
+paths and names. Review it before sharing.
+
 ## Output redaction
 
 Shell output, hooks, custom status lines and background jobs

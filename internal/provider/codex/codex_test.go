@@ -127,6 +127,36 @@ func TestSummaryFor_OmitsForUnsupportedModel(t *testing.T) {
 	}
 }
 
+func TestGenerationOptionsReplay(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Reasoning struct {
+				Effort string `json:"effort"`
+			} `json:"reasoning"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Reasoning.Effort != "ultra" {
+			t.Errorf("unexpected effort %q: %v", body.Reasoning.Effort, err)
+		}
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n")
+	}))
+	defer srv.Close()
+	p := NewWithBaseURL(writeAuth(t, "local-test"), srv.URL)
+	req := provider.ChatRequest{Model: "gpt-5.6-sol", ReasoningEffort: "ultra", Messages: []provider.Message{{Role: provider.RoleUser, Content: "test"}}}
+	stream, err := p.ChatCompletion(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ev := range stream {
+		if ev.Error != nil {
+			t.Fatal(ev.Error)
+		}
+	}
+	req.ReasoningEffort = "unsupported"
+	if _, err := p.ChatCompletion(t.Context(), req); err == nil || p.ReasoningEffort(req.Model) != "low" {
+		t.Fatal("unsupported override was accepted or provider default changed")
+	}
+}
+
 func TestReasoningEffortUsesAdvertisedOverrideAndReset(t *testing.T) {
 	p := New(writeAuth(t, "tok"))
 	if got, want := p.ReasoningEffort("gpt-5.6-sol"), "low"; got != want {

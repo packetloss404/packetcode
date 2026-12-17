@@ -270,6 +270,14 @@ func (p *Provider) ContextWindow(modelID string) int {
 	return p.limits(modelID).input
 }
 
+func (p *Provider) OutputTokenLimit(modelID string) int {
+	limit := p.limits(modelID).output
+	if p.maxTokens > 0 {
+		return min(p.maxTokens, limit)
+	}
+	return limit
+}
+
 func (p *Provider) limits(modelID string) modelLimits {
 	p.mu.RLock()
 	limits := p.discovered[modelID]

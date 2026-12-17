@@ -145,10 +145,10 @@ a strong model.
 - **Do not remove `internal/mcp/http_trust.go`** because the transport does not
   exist. It is the approved contract the transport must be built against, and
   its redaction is live in `/mcp logs`.
-- **Do not delete `internal/tools/safefs.go` casually.** Three of its functions
-  are dead but `resolveExistingInRoot` is load-bearing for code intelligence
-  (audit item H-10). Route those call sites through `LocalBackend.Resolve`
-  first, with tests, or leave it.
+- **Keep local path resolution shared (H-10).** Code intelligence and
+  native tools now use `LocalBackend.Resolve`. Run `go test -run
+  LocalConfinement ./internal/computers ./internal/tools` after changing
+  path handling. Include Linux or macOS to exercise the FIFO checks.
 
 ## Picking this up again
 

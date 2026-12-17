@@ -9,7 +9,7 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/provider` / `/providers` | Open provider picker. |
 | `/provider <slug>` | Switch provider. |
 | `/provider add [slug]` | Open provider picker/key entry. |
-| `/model` / `/models` | Open model picker. |
+| `/model` / `/models` | Open model picker. Use Ctrl+O on a model for per-chat options. |
 | `/model [--session] [id]` | Change the model for this chat or save a default. |
 | `/reasoning [off\|concise\|detailed]` | Choose summary detail where supported. |
 | `/verbose [on\|off]` | Show detailed tool output and legacy traces. |
@@ -86,6 +86,8 @@ those commands.
 | `/workflows` | Open Workflow View. |
 | `/workflows run [--computer C] <name> [key=value...]` | Start a local or Packet Computer workflow. |
 | `/workflows validate <name>` | Validate schema and templates without starting agents. |
+| `/workflows confirm <id> <stage-number>` | Authorize one pending workflow stage. |
+| `/workflows recover <id> <code>` | Authorize an offered retry in the originating chat. |
 | `/workflows list` | List definitions/runs. |
 | `/workflows stop [id\|all]` | Cancel workflows. |
 | `/loop [interval] <prompt\|/command>` | Start a repeating loop. |
@@ -105,7 +107,8 @@ those commands.
 | `/permissions profile <name>` | Change session profile. |
 | `/permissions rule <tool> <ask\|allow\|deny>` | Add session rule. |
 | `/permissions reset` | Revoke session rules and restore startup policy. |
-| `/ollama [status\|models\|ps\|pull <model>]` | Inspect/manage Ollama. |
+| `/ollama [status\|models\|ps\|pull <model>\|cancel]` | Inspect Ollama or start and stop a download. |
+| `/ollama remove <model> [--yes]` | Preview removal, then confirm in the same chat within five minutes. |
 | `/mcp` | List MCP servers. |
 | `/mcp status <name>` | Show health/config. |
 | `/mcp tools <name>` | Show callable aliases. |

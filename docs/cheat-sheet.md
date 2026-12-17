@@ -29,6 +29,7 @@ Choose `--jsonl` for [progress and a terminal result](manual.md#json-lines-progr
 | Intent | Command / example |
 | --- | --- |
 | Provider and model | `/provider`, `/provider codex`, `/provider add <slug>`, `/model`, `/model gpt-6.3-astra` |
+| Model options | In `/model` press `Ctrl+O` on a model to set reasoning or output limits for this chat. Choose **inherit** to reset. |
 | Codex reasoning | `/effort`, `/effort high`, `/effort max`, `/effort default` |
 | Permissions | `/permissions`, `/permissions profiles`, `/permissions profile auto`, `/permissions reset`, `/plan on`, `/trust on` |
 | Check a command | `/permissions explain execute_command git status`. Page through approvals with `PgUp`/`PgDn`, `Home` or `End`. |
@@ -60,7 +61,7 @@ Choose `--jsonl` for [progress and a terminal result](manual.md#json-lines-progr
 | Context | `/context`, `/compact --preview`, `/compact --keep 10`, `/compact --restore` |
 | Cost estimates | `/cost`, `/cost receipts 5`, `/cost catalog`, `/cost refresh` |
 | Reset and recovery | `/cost reset --yes`, `/undo`, `/transcript` |
-| Ollama | `/ollama status`, `/ollama models`, `/ollama ps`, `/ollama pull <model>` |
+| Ollama | `/ollama status`, `/ollama models`, `/ollama ps`, `/ollama pull <model>`, `/ollama cancel`, `/ollama remove <model>` to preview |
 | MCP | `/mcp`, `/mcp status <name>`, `/mcp tools <name>`, `/mcp logs <name>` (stdio only), `/mcp restart <name>` |
 | MCP context | `/mcp select`, `/mcp select <alias> ...`, `/mcp budget 1200`. Restore with `/mcp select all` and `/mcp budget off`. |
 | LM Studio | Enable `lmstudio = true` under `[discovery]`, restart, then use `/provider lmstudio` and `/model`. |

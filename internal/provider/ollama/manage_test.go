@@ -6,8 +6,51 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
+
+func TestPullModelFailsClosed(t *testing.T) {
+	for _, body := range []string{"", "{bad", "{}", "{\"status\":\"manifest\"}\n", strings.Repeat("x", 1<<20+1)} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, body)
+		}))
+		p := New(srv.URL)
+		p.metaCache["test"] = modelMeta{contextLength: 4096}
+		p.metaCache["test:latest"] = modelMeta{contextLength: 4096}
+		p.metaCache["test:older"] = modelMeta{contextLength: 8192, supportsTools: true}
+		ch, err := p.PullModel(t.Context(), "test")
+		require.NoError(t, err)
+		var last PullProgress
+		for last = range ch {
+		}
+		srv.Close()
+		require.NotEmpty(t, last.Err)
+		require.Zero(t, p.cachedContextLength("test"))
+		require.Zero(t, p.cachedContextLength("test:latest"))
+		require.Equal(t, 8192, p.ContextWindow("test:older"))
+		require.True(t, p.SupportsTools("test:older"))
+	}
+}
+
+func TestOllamaManagementRejectsRedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("cross-host management request")
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	p := New(srv.URL)
+	_, err := p.PullModel(t.Context(), "test")
+	require.Error(t, err)
+	_, err = p.InspectRemoval(t.Context(), "test")
+	require.Error(t, err)
+	require.Equal(t, "example.test:11434", New("http://secret:token@example.test:11434/hidden?key=value").HostLabel())
+}
 
 func TestPullModel_Progress(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

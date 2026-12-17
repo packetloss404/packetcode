@@ -162,7 +162,7 @@ func (t *RepoMapTool) build(ctx context.Context, budget int) (repoMap, error) {
 		}
 		ext := strings.ToLower(path.Ext(f.name))
 		if ext == ".go" {
-			f.symbols, _ = parseGoSymbols(f.name, f.name, data)
+			f.symbols, _ = parseGoSymbols(f.name, data, false)
 		} else {
 			f.symbols = fallbackSymbols(f.name, string(data), ext)
 		}

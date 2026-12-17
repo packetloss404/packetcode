@@ -77,8 +77,13 @@ func (b *BackupManager) CheckWrite(path, logical string, original []byte) error 
 	if len(b.stack) == 0 || b.stack[len(b.stack)-1].original != path {
 		return staleWrite(path)
 	}
-	e := b.stack[len(b.stack)-1]
-	version, err := diskVersion(path, e.size)
+	e := &b.stack[len(b.stack)-1]
+	dir, err := e.openParent()
+	if err != nil {
+		return staleWrite(path)
+	}
+	defer dir.Close()
+	version, err := diskVersion(dir, filepath.Base(path), e.size)
 	if err != nil {
 		return err
 	}
@@ -95,14 +100,14 @@ func (b *BackupManager) CheckWrite(path, logical string, original []byte) error 
 	return nil
 }
 
-func diskVersion(path string, size int64) (fileVersion, error) {
+func diskVersion(dir *os.Root, path string, size int64) (fileVersion, error) {
 	var version fileVersion
-	st, err := os.Lstat(path)
+	st, err := dir.Lstat(path)
 	if err == nil {
 		if !st.Mode().IsRegular() || st.Size() != size {
 			return fileVersion{}, staleWrite(path)
 		}
-		f, err := os.Open(path)
+		f, err := dir.Open(path)
 		if err != nil {
 			return fileVersion{}, staleWrite(path)
 		}
@@ -123,8 +128,8 @@ func diskVersion(path string, size int64) (fileVersion, error) {
 	return version, nil
 }
 
-func checkAfterWrite(e entry) error {
-	version, err := diskVersion(e.original, e.writtenSize)
+func checkAfterWrite(dir *os.Root, e entry) error {
+	version, err := diskVersion(dir, filepath.Base(e.original), e.writtenSize)
 	if err != nil || !version.exists || version.digest != e.after || version.mode != e.writtenMode {
 		return fmt.Errorf("undo: %s changed outside PacketCode", filepath.Base(e.original))
 	}

@@ -51,8 +51,16 @@ func (b *BackupManager) RecordWrite(path string, data []byte) {
 	if e.original != abs {
 		return
 	}
-	st, err := os.Lstat(abs)
+	dir, err := e.openParent()
+	if err != nil {
+		// A failed post-write inspection must not enable an unchecked undo.
+		e.parent = nil
+		return
+	}
+	defer dir.Close()
+	st, err := dir.Lstat(filepath.Base(abs))
 	if err != nil || !st.Mode().IsRegular() {
+		e.parent = nil
 		return
 	}
 	e.after = sha256.Sum256(data)
@@ -197,6 +205,12 @@ func (p Checkpoint) restore(id, dir string, save func() error) error {
 		if err != nil || !filepath.IsLocal(name) || !e.recorded || checkParents(root, name) != nil {
 			return errors.New("edit is outside the local checkpoint")
 		}
+		if e.batch == nil {
+			parent, err := root.Stat(filepath.Dir(name))
+			if err != nil || e.parent == nil || !os.SameFile(parent, e.parent) {
+				return fmt.Errorf("cannot restore %s: parent directory changed", name)
+			}
+		}
 		item := seen[name]
 		if item == nil {
 			item = &restoreFile{name: name, deleted: e.deleted, created: e.deleted}
@@ -265,6 +279,13 @@ func (p Checkpoint) restore(id, dir string, save func() error) error {
 		return err
 	}
 	b.epoch++
+	// Only a committed rewind consumes these native snapshots. A failed
+	// save or restore must retain all of them for the next attempt.
+	for _, e := range b.stack[p.depth:] {
+		if e.backupPath != "" {
+			_ = backups.Remove(filepath.Base(e.backupPath))
+		}
+	}
 	b.stack = b.stack[:p.depth]
 	return nil
 }

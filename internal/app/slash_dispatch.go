@@ -22,6 +22,7 @@ func literalCommandInput(cmd string, args []string) bool {
 		cmd, args = strings.TrimPrefix(args[0], "/"), args[1:]
 	}
 	return cmd == "answer" || cmd == "image" ||
+		(cmd == "ollama" && len(args) > 0 && (strings.EqualFold(args[0], "remove") || strings.EqualFold(args[0], "cancel"))) ||
 		((cmd == "workflows" || cmd == "workflow") && len(args) > 0 &&
 			(strings.EqualFold(args[0], "confirm") || strings.EqualFold(args[0], "recover"))) ||
 		(cmd == "plan" && len(args) > 0 && args[0] == "verify") ||
@@ -141,6 +142,7 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	case "transcript":
 		return a.handleTranscriptCommand(args)
 	case "exit", "quit":
+		a.cancelOllamaPull()
 		return a, tea.Quit
 	}
 	if custom, ok := a.slashRegistry().Lookup(cmd); ok && !custom.Builtin {

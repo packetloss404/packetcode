@@ -164,6 +164,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	m.attachLiveSession(j.ID, subSession)
 	defer m.detachLiveSession(j.ID)
 	backups := session.NewBackupManager(m.cfg.BackupsDir, j.SessionID)
+	backups.SetByteLimit(m.cfg.BackupMaxBytes)
 
 	subRegistry, regErr := m.buildJobProviderRegistry(j)
 	if regErr != nil {

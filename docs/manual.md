@@ -745,6 +745,22 @@ toggles the selection scope. Session-only choices survive `/resume` and
 leave the saved provider default unchanged. An ordinary `/model <id>`
 saves the new default.
 
+### Model options for this chat
+
+In `/model` highlight a model and press `Ctrl+O`. Select an option with
+`Enter` to return to the list. Changing an option leaves the active model
+alone. To switch, press `Enter` on the model itself.
+
+- Codex and SubQ offer the reasoning levels available for the highlighted
+  model. `/effort` shows the effective setting. Setting a level with
+  `/effort` clears that model's chat override and updates the provider setting.
+- Anthropic, SubQ and Ollama offer output ceilings where supported. A ceiling
+  applies to each response, including tool follow-ups. Context and configured
+  limits still apply. Reasoning can use part of the output allowance.
+
+Choose **inherit** to restore a provider setting. Options are specific to the
+chat and model, stay in memory until exit and do not affect background jobs.
+
 ### SubQ Savant
 
 Use `/provider add subq` or set `PACKETCODE_SUBQ_API_KEY`, then select
@@ -943,11 +959,26 @@ budget_warning_percent = 80
 ```
 
 The native `write_file` and `patch_file` tools keep local undo backups.
+Each session has a 128 MiB backup budget by default. If an edit would exceed
+it, PacketCode refuses the edit before writing and retains existing backups.
+Use `/undo` when appropriate, start another chat or increase
+`[behavior].backup_max_bytes`. Git checkpoints for shell changes have a
+separate budget.
+
 `/undo` restores the latest edit and refuses to overwrite a changed file.
 After `read_file`, a local native edit checks the file again just before
 replacement. If an editor or formatter changed it, ask PacketCode to read
 the file again and reconsider the edit. This check does not cover SSH,
 shell writes or a concurrent change after the final check.
+
+Local native tools and code intelligence share workspace path checks.
+File reads require regular files. Native writes reject a destination that
+is itself a symlink. Shell commands have their own sandbox settings.
+
+`search_codebase` returns up to 50 matches by default, with a maximum of
+500 and a 4 MiB match-text budget. `list_directory` defaults to 500 entries
+and allows up to 2,000. When a result is truncated, narrow the path or
+pattern before treating it as complete.
 
 ### Rewind a conversation
 
@@ -1310,6 +1341,17 @@ Inside packetcode:
 
 Bare `/ollama` shows status. The status includes installed and loaded models, memory-aware recommendations, and recent generation speed when available. A pull can take a while and has a 30-minute command timeout.
 
+During a pull, PacketCode displays the current phase and progress for each
+layer. Use `/ollama cancel` to close the download request or press `Ctrl+C`
+at an empty, idle prompt. A shared download may continue for another client.
+Check `/ollama models` before retrying.
+
+Use `/ollama remove <model>` to preview the host, tag, size and digest.
+Removal affects other clients using the same host. Switch away from the
+model and let jobs using it finish. To confirm, repeat the command with
+`--yes` in the same chat within five minutes. Changed tags need a fresh
+preview. Saved defaults are unchanged.
+
 The default server is `http://localhost:11434`. Override it for a launch with `PACKETCODE_OLLAMA_HOST` or the standard `OLLAMA_HOST`, or save `host` under `[providers.ollama]`.
 
 Without explicit tuning, packetcode auto-sizes context per request, caps it to model metadata, keeps the model loaded for 30 minutes, and detects tool support. Optional Ollama-only settings are `num_ctx`, `keep_alive`, and `temperature`.
@@ -1494,7 +1536,11 @@ Place a theme override at `~/.packetcode/theme.toml`. A broken theme falls back 
 
 ## 11. Troubleshooting
 
-Start with the doctor:
+Ask the foreground agent to use the read-only `doctor` tool for a
+[sanitized startup report](security.md#read-only-diagnostics). It can
+check a section such as `providers` or `permissions` without changing
+settings. Restart to refresh the snapshot. For current host checks run
+the following locally.
 
 ```bash
 packetcode doctor
@@ -1659,7 +1705,7 @@ Before destructive or broad work, a safe rhythm is:
 | `/permissions rule <tool-or-pattern> <ask\|allow\|deny>` | Add a session rule. |
 | `/permissions reset` | Revoke session rules and restore startup policy. |
 | `/trust [on\|off]` | Show or set Bypass Permissions mode. |
-| `/ollama [status\|models\|ps\|pull <model>]` | Inspect or manage Ollama. |
+| `/ollama [status\|models\|ps\|pull <model>\|cancel\|remove <model> [--yes]]` | Inspect or manage Ollama. |
 | `/mcp` | List configured MCP servers. |
 | `/mcp status <name>` | Show MCP server health. |
 | `/mcp tools <name>` | List a server's tools. |

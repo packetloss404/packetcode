@@ -40,6 +40,7 @@ func (m *Model) ClearPendingReasoning() {
 type exploration struct {
 	reads, searches, listings, lookups int
 	single                             string
+	truncated                          int
 }
 
 func (e *exploration) add(msg Message) bool {
@@ -82,6 +83,9 @@ func (e exploration) view(width int) string {
 		add(e.listings, "directory listing", "directory listings")
 		add(e.lookups, "symbol lookup", "symbol lookups")
 		text = strings.Join(parts, " · ")
+	}
+	if e.truncated > 0 {
+		text += fmt.Sprintf(" · %d truncated", e.truncated)
 	}
 	return flatBlock("·", theme.TextDim, theme.StyleDim.Render(text), width)
 }

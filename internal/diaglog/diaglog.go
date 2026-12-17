@@ -61,7 +61,7 @@ func PermissionTool(name string) string {
 	switch name {
 	case "execute_command", "write_file", "patch_file", "read_file", "search_codebase",
 		"list_directory", "list_symbols", "repo_map", "find_definition", "find_references",
-		"get_diagnostics", "lsp_diagnostics", "lsp_navigation", "spawn_agent", "collect_agent_results", "skill", "read_tool_output",
+		"get_diagnostics", "doctor", "lsp_diagnostics", "lsp_navigation", "spawn_agent", "collect_agent_results", "skill", "read_tool_output",
 		"job_status", "job_output", "job_kill", "ask_user", "fetch", "web_search", "todo_write":
 		return name
 	default:

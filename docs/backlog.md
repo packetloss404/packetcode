@@ -13,15 +13,11 @@ covers work that needs a design decision or an external dependency.
 
 ## Agreed implementation order
 
-Four P2s remain in the agreed order. [Items 1–6](#implemented-since-v091)
-cover the proposed v0.10.0 scope. They are implemented and unreleased.
-
-| Order | P2 work | Acceptance criteria |
-| --- | --- | --- |
-| 7 | **Undo storage and result limits** | Set a per-session byte budget for [undo backups](#tools-execution-and-code-intelligence) and protect active undo history. Review `search_codebase` and `list_directory` caps and make truncation visible. |
-| 8 | **Filesystem confinement** | Compare `safefs.go` and `LocalBackend` on symlinks, paths outside the root and non-regular files. Consolidate once tests show equivalent protection for native tools and code intelligence. |
-| 9 | **Read-only `doctor` tool** | Share the CLI's structured checks with the agent. Test redaction of the model-facing report and ensure that a diagnostic request cannot change configuration. |
-| 10 | **[Providers and local models](#providers-and-local-models)** | Improve provider-specific model controls and Ollama pull progress, cancellation and removal. Review embedded model metadata. Keep live compatibility tests explicitly opt-in and use sanitized fixtures for offline replay. |
+All ten P2s in the agreed sequence are implemented and unreleased.
+Items 1–6 covered the proposed v0.10.0 scope. Items 7–10 followed in the
+same development cycle. See [additional work](#additional-work) for
+unranked follow-ups and the [publication gate](testing.md#publication-gate)
+before cutting a release.
 
 ### Implemented since v0.9.1
 
@@ -46,6 +42,19 @@ cover the proposed v0.10.0 scope. They are implemented and unreleased.
    cancellation feedback.** Search follows occurrences across soft wraps,
    resizing and new output. Foreground turns, jobs and managed shell commands
    show pending stop requests separately from final outcomes.
+7. **[Undo storage and result limits](configuration.md).** A 128 MiB
+   per-session default protects existing snapshots by refusing edits
+   that would exceed the budget. Search and directory tools report truncation.
+8. **[Filesystem confinement](code-intelligence.md).** Native local tools
+   and code intelligence share workspace resolution and bounded regular-file
+   reads. Tests cover symlink routes, special files and changed parents.
+9. **[Read-only `doctor` tool](security.md#read-only-diagnostics).** The
+   foreground agent can inspect sanitized startup checks. Current host
+   probes stay in the standalone CLI.
+10. **[Providers and local models](providers.md#per-chat-model-options).**
+    `Ctrl+O` opens per-chat model controls. Ollama supports layer progress,
+    cancellation and confirmed removal. Offline tests cover the embedded
+    catalog, pricing boundaries and model-specific requests.
 
 ## Additional work
 
@@ -142,8 +151,6 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 ## Context and Cost Efficiency
 
 - Native preflight is opt-in for Anthropic Messages, Gemini and API-key OpenAI Responses. Verify a matching structured count endpoint or tokenizer before extending coverage to other routes.
-- Review result count caps on `search_codebase` and `list_directory`.
-  Foreground shell output now uses the session spill store.
 - Preserve/replay encrypted Codex reasoning items for multi-turn continuity if the subscription backend requires them; never attempt to display opaque reasoning.
 
 ## Agents, Loops, and Workflows
@@ -165,10 +172,6 @@ Most of this section came out of the upstream research in
 [`docs/research/`](research/upstream-adoption-plan.md); that plan carries
 the evidence, effort, and risk for each item.
 
-- Add a per-session byte budget for undo backups. Startup already prunes
-  inactive backup trees by age (14 days by default), and deleting a session
-  removes its backups. Preserve undo for the active session.
-
 - Keep recovery and diagnostics within the [documented limits](testing.md#local-editing-recovery-and-shell-jobs).
   Local stale-write checks, foreground shell checkpoints, background shells,
   paged command output and [language servers](code-intelligence.md) are
@@ -188,11 +191,6 @@ the evidence, effort, and risk for each item.
   becomes an unkillable goroutine; and the whole permission suite must be
   re-validated against the new execution path. Start with the handler stack, not
   a coreutils reimplementation. Do this **after** the cheaper items above.
-- Expose `doctor` as a read-only self-diagnostic tool. `buildDoctorReport`
-  already emits a versioned structured report with redaction, so this is a thin
-  adapter that turns "it's broken" into a self-diagnosing session. Move the
-  checks out of `cmd/` first — `internal/doctor/` is an empty directory — and
-  give the model-facing surface its own redaction test.
 - Move tool prompts and the system prompt out of Go string literals into
   embedded files, so prompt changes are reviewable in diffs. The system prompt
   first, since it has two call sites. Write our own text.
@@ -328,13 +326,11 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   so this is blocked only on a written answer to whether Copilot's published
   integration path sanctions a third-party terminal agent. Reputational risk,
   not technical.
-- Expand Ollama pull progress, cancellation, and model-removal management.
 - Validate [LM Studio discovery](providers.md#lm-studio) against real loaded
   models, including a model without tool training and parallel tool requests.
   Native metadata and isolated replay tests cannot guarantee model behavior.
   Evaluate adoption before adding discovery for llama.cpp, LiteLLM or MLX.
   Keep other endpoints available through explicit custom providers.
-- Add provider-specific output/reasoning controls to the model picker when the upstream catalog exposes them.
 - Verify the MiniMax reasoning wire shape against a live key. The inline
   `<think>` path is implemented from the published tool-use guide, not from an
   observed response; confirm it, then decide whether to adopt
@@ -423,11 +419,6 @@ review-gate, and Flight surfaces to show them in. See
 - Add substring or regex command matching to permission rules. Today there is
   only exact `command` and `command_prefix`, which is a narrow vocabulary for
   expressing "never run this".
-- Collapse the two filesystem-confinement implementations.
-  `internal/tools/safefs.go` is largely superseded by
-  `internal/computers/local_backend.go`, which every core tool actually routes
-  through, and their semantics differ slightly. Two jails with one purpose is a
-  place for a gap to hide.
 - Widen the hook matcher from exact-tool-name-or-`*` to globs, reusing
   `permissions.toolPatternMatches` so hooks and permission rules share one
   pattern language.

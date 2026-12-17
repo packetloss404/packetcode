@@ -1,8 +1,8 @@
 package session
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,14 +21,15 @@ import (
 // That's fine for the MVP: undo only exists within a single packetcode
 // session. Persisting the stack across restarts is post-MVP work.
 type BackupManager struct {
-	base    string // ~/.packetcode/backups
-	root    string // ~/.packetcode/backups/<session-id>
-	mu      sync.Mutex
-	stack   []entry
-	epoch   uint64
-	reads   map[string]fileVersion
-	aliases map[string]string
-	work    worktreeHistory
+	base     string // ~/.packetcode/backups
+	root     string // ~/.packetcode/backups/<session-id>
+	mu       sync.Mutex
+	stack    []entry
+	maxBytes int64
+	epoch    uint64
+	reads    map[string]fileVersion
+	aliases  map[string]string
+	work     worktreeHistory
 }
 
 type entry struct {
@@ -41,10 +42,38 @@ type entry struct {
 	writtenMode       os.FileMode
 	timestamp         int64
 	size              int64
-	original          string // absolute path of original file
-	backupPath        string // absolute path of .bak under root
-	preExisted        bool   // false → file was created (undo = delete)
+	original          string      // absolute path of original file
+	parent            os.FileInfo // directory identity, including through a symlink alias
+	parentPath        string      // canonical location when the edit was made
+	backupPath        string      // absolute path of .bak under root
+	preExisted        bool        // false → file was created (undo = delete)
 	mode              os.FileMode
+}
+
+// openParent captures the directory identity from a handle, not a pathname.
+// Missing parent directories are first observed after the write is staged.
+// Don't retain a descriptor for every undo entry.
+func (e *entry) openParent() (*os.Root, error) {
+	path, err := filepath.EvalSymlinks(filepath.Dir(e.original))
+	if err != nil {
+		return nil, err
+	}
+	// A moved directory can still have the same file ID if its old path
+	// was replaced by a link to its new location.
+	if e.parentPath != "" && path != e.parentPath {
+		return nil, fmt.Errorf("parent directory changed for %s", filepath.Base(e.original))
+	}
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := dir.Stat(".")
+	if err != nil || (e.parent != nil && !os.SameFile(e.parent, info)) {
+		_ = dir.Close()
+		return nil, fmt.Errorf("parent directory changed for %s", filepath.Base(e.original))
+	}
+	e.parent, e.parentPath = info, path
+	return dir, nil
 }
 
 // NewBackupManager constructs a manager rooted at <backupsDir>/<sessionID>.
@@ -57,8 +86,9 @@ func NewBackupManager(backupsDir, sessionID string) *BackupManager {
 		root = ""
 	}
 	return &BackupManager{
-		base: base,
-		root: root,
+		base:     base,
+		root:     root,
+		maxBytes: DefaultBackupMaxBytes,
 	}
 }
 
@@ -101,24 +131,34 @@ func (b *BackupManager) Backup(filePath string) error {
 		return fmt.Errorf("backup: create dir: %w", err)
 	}
 
-	timestamp := time.Now().UnixNano()
-	hash := sha256.Sum256([]byte(abs))
-	backupName := fmt.Sprintf("%d-%s-*.bak", timestamp, hex.EncodeToString(hash[:])[:12])
+	if info, err := os.Lstat(b.root); err != nil || !info.IsDir() {
+		return fmt.Errorf("backup: invalid session backup directory")
+	}
 
-	if info, err := os.Lstat(abs); err == nil && !info.Mode().IsRegular() {
+	pending := entry{timestamp: time.Now().UnixNano(), original: abs}
+	dir, err := pending.openParent()
+	if os.IsNotExist(err) {
+		b.stack = append(b.stack, pending)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("backup: open parent: %w", err)
+	}
+	defer dir.Close()
+	name := filepath.Base(abs)
+	original, err := dir.Lstat(name)
+	if os.IsNotExist(err) {
+		b.stack = append(b.stack, pending)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("backup: stat original: %w", err)
+	}
+	if !original.Mode().IsRegular() {
 		return fmt.Errorf("backup: %s is not a regular file", filepath.Base(abs))
 	}
-	src, err := os.Open(abs)
+	src, err := dir.Open(name)
 	if err != nil {
-		if os.IsNotExist(err) {
-			b.stack = append(b.stack, entry{
-				timestamp:  timestamp,
-				original:   abs,
-				backupPath: "",
-				preExisted: false,
-			})
-			return nil
-		}
 		return fmt.Errorf("backup: open original: %w", err)
 	}
 	defer src.Close()
@@ -126,32 +166,50 @@ func (b *BackupManager) Backup(filePath string) error {
 	if err != nil {
 		return fmt.Errorf("backup: stat original: %w", err)
 	}
+	if !os.SameFile(original, info) {
+		return staleWrite(abs)
+	}
 
-	dst, err := os.CreateTemp(b.root, backupName)
+	root, err := os.OpenRoot(b.root)
+	if err != nil {
+		return fmt.Errorf("backup: open session directory: %w", err)
+	}
+	defer root.Close()
+	lock, err := lockBackupBudget(root)
+	if err != nil {
+		return fmt.Errorf("backup: lock session budget: %w", err)
+	}
+	defer lock.Close()
+	if err := checkBackupBudget(root, info.Size(), b.maxBytes); err != nil {
+		return err
+	}
+	backupName := fmt.Sprintf("%d-%s.bak", pending.timestamp, rand.Text())
+	dst, err := root.OpenFile(backupName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return fmt.Errorf("backup: create snapshot: %w", err)
 	}
-	backupPath := dst.Name()
 	hashBefore := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(dst, hashBefore), src); err != nil {
+	// Copy only the reserved bytes, even if an editor grows the file.
+	if _, err := io.CopyN(io.MultiWriter(dst, hashBefore), src, info.Size()); err != nil {
 		_ = dst.Close()
-		_ = os.Remove(backupPath)
+		_ = root.Remove(backupName)
 		return fmt.Errorf("backup: copy: %w", err)
 	}
 	if err := dst.Close(); err != nil {
-		_ = os.Remove(backupPath)
+		_ = root.Remove(backupName)
 		return fmt.Errorf("backup: close snapshot: %w", err)
 	}
+	if after, err := src.Stat(); err != nil || after.Size() != info.Size() {
+		_ = root.Remove(backupName)
+		return staleWrite(abs)
+	}
 
-	b.stack = append(b.stack, entry{
-		timestamp:  timestamp,
-		original:   abs,
-		backupPath: backupPath,
-		preExisted: true,
-		before:     [sha256.Size]byte(hashBefore.Sum(nil)),
-		size:       info.Size(),
-		mode:       info.Mode().Perm(),
-	})
+	pending.backupPath = filepath.Join(b.root, backupName)
+	pending.preExisted = true
+	pending.before = [sha256.Size]byte(hashBefore.Sum(nil))
+	pending.size = info.Size()
+	pending.mode = info.Mode().Perm()
+	b.stack = append(b.stack, pending)
 	return nil
 }
 
@@ -190,61 +248,78 @@ func (b *BackupManager) Undo() (string, error) {
 		return "", nil
 	}
 	last := b.stack[len(b.stack)-1]
+	if last.parent == nil {
+		return "", fmt.Errorf("undo: unverified parent directory for %s", filepath.Base(last.original))
+	}
+	dir, err := last.openParent()
+	if err != nil {
+		return "", fmt.Errorf("undo: %w", err)
+	}
+	defer dir.Close()
 	if last.recorded {
-		if err := checkAfterWrite(last); err != nil {
+		if err := checkAfterWrite(dir, last); err != nil {
 			return "", err
 		}
 	}
-	delete(b.reads, versionKey(last.original))
-	b.epoch++
-
 	if !last.preExisted {
 		// Restoring "no file existed" means deleting the now-existing file.
-		if err := os.Remove(last.original); err != nil && !os.IsNotExist(err) {
+		if err := dir.Remove(filepath.Base(last.original)); err != nil && !os.IsNotExist(err) {
 			return "", fmt.Errorf("undo: remove created file: %w", err)
 		}
-		b.stack = b.stack[:len(b.stack)-1]
-		return last.original, nil
+	} else {
+		if err := restoreBackup(dir, last); err != nil {
+			return "", err
+		}
+		_ = os.Remove(last.backupPath)
 	}
+	delete(b.reads, versionKey(last.original))
+	b.epoch++
+	b.stack = b.stack[:len(b.stack)-1]
+	return last.original, nil
+}
 
+// Verify the saved bytes before replacing the user's file. A failed
+// restore keeps the checkpoint valid and the snapshot on the undo stack.
+func restoreBackup(dir *os.Root, last entry) error {
+	st, err := os.Lstat(last.backupPath)
+	if err != nil || !st.Mode().IsRegular() || st.Size() != last.size {
+		return fmt.Errorf("undo: invalid snapshot for %s", filepath.Base(last.original))
+	}
 	src, err := os.Open(last.backupPath)
 	if err != nil {
-		return "", fmt.Errorf("undo: open backup: %w", err)
+		return fmt.Errorf("undo: open backup: %w", err)
 	}
 	defer src.Close()
-	dir := filepath.Dir(last.original)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("undo: create parent dir: %w", err)
+	if info, err := src.Stat(); err != nil || !os.SameFile(st, info) {
+		return fmt.Errorf("undo: snapshot changed while opening")
 	}
-	dst, err := os.CreateTemp(dir, ".undo.*.tmp")
+	tmpName := ".undo." + rand.Text() + ".tmp"
+	dst, err := dir.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return "", fmt.Errorf("undo: create temp: %w", err)
+		return fmt.Errorf("undo: create temp: %w", err)
 	}
-	tmpPath := dst.Name()
+	defer func() { _ = dir.Remove(tmpName) }()
 	if last.mode != 0 {
 		if err := dst.Chmod(last.mode); err != nil {
 			_ = dst.Close()
-			_ = os.Remove(tmpPath)
-			return "", fmt.Errorf("undo: chmod temp: %w", err)
+			return fmt.Errorf("undo: chmod temp: %w", err)
 		}
 	}
-	if _, err := io.Copy(dst, src); err != nil {
+	digest := sha256.New()
+	if _, err := io.CopyN(io.MultiWriter(dst, digest), src, last.size); err != nil {
 		_ = dst.Close()
-		_ = os.Remove(tmpPath)
-		return "", fmt.Errorf("undo: copy back: %w", err)
+		return fmt.Errorf("undo: copy back: %w", err)
 	}
 	if err := dst.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return "", err
+		return err
 	}
-	if err := os.Rename(tmpPath, last.original); err != nil {
-		_ = os.Remove(tmpPath)
-		return "", fmt.Errorf("undo: restore original: %w", err)
+	if [sha256.Size]byte(digest.Sum(nil)) != last.before {
+		return fmt.Errorf("undo: invalid snapshot for %s", filepath.Base(last.original))
 	}
-	// Remove the backup file we just consumed.
-	b.stack = b.stack[:len(b.stack)-1]
-	_ = os.Remove(last.backupPath)
-	return last.original, nil
+	if err := dir.Rename(tmpName, filepath.Base(last.original)); err != nil {
+		return fmt.Errorf("undo: restore original: %w", err)
+	}
+	return nil
 }
 
 // Cleanup removes the entire backup directory for this session.

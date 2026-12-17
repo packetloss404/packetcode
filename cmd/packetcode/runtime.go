@@ -292,6 +292,7 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 
 	rt.Backups = session.NewBackupManager(opts.BackupsDir, rt.SessionID)
+	rt.Backups.SetByteLimit(opts.Config.Behavior.BackupMaxBytes)
 	// Undo cannot reach a previous run's backups, so they are dead weight on
 	// disk. Reclaim the stale ones once per start, before anything writes new
 	// ones, and never touch the tree this session is about to use.
@@ -311,6 +312,7 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	}
 	registerNativeTools(rt.Tools, opts.Root, opts.Backend, rt.Backups, rt.Skills,
 		opts.Config.Behavior.PostEditDiagnosticsDisabled, rt.ToolOutput)
+	rt.Tools.Register(doctorBuilder().NewTool(opts.Config))
 	if profile.Enabled() {
 		raw, _ := rt.Tools.Get("execute_command")
 		shell, ok := raw.(*tools.ExecuteCommandTool)

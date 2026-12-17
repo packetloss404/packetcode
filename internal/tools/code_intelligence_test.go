@@ -210,9 +210,7 @@ func TestFindReferencesTool_SkipsSymlinkEscapeDuringWorkspaceScan(t *testing.T) 
 	assert.Equal(t, 0, res.Metadata["reference_count"])
 }
 
-// scope_path may name a single FILE, in which case collectReferences calls its
-// walk function directly with a nil fs.DirEntry. Every other branch guards for
-// that; one size check did not, and dereferenced the nil entry.
+// scope_path may name a single file. Use the same guarded walk as a directory.
 func TestFindReferencesTool_ScopePathIsASingleFile(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "a.go", `package main

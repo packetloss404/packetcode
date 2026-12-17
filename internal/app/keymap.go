@@ -153,7 +153,7 @@ var (
 		{"/mcp restart <name>", "Reconnect one MCP server"},
 		{"/skills", "List resolved skills (builtin, user, project) and load warnings"},
 		{"/skills <name>", "Show one skill's scope, path, trust, and description"},
-		{"/ollama [status|models|ps|pull <model>]", "Local Ollama status, models, and management"},
+		{ollamaUsage, "Check Ollama status, manage downloads or preview model removal"},
 		{"/transcript", "Open the current session transcript"},
 		{"/exit", "Quit packetcode"},
 		{"/quit", "Quit packetcode"},

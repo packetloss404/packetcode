@@ -314,6 +314,14 @@ func (p *Provider) ListModels(_ context.Context) ([]provider.Model, error) {
 }
 
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	if req.ReasoningEffort != "" {
+		p.mu.RLock()
+		model, ok := p.lookup(req.Model)
+		p.mu.RUnlock()
+		if !ok || !supportsReasoningEffort(model, req.ReasoningEffort) {
+			return nil, fmt.Errorf("reasoning effort is not available for %s", req.Model)
+		}
+	}
 	return p.client.ChatCompletion(ctx, req)
 }
 

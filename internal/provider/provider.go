@@ -46,6 +46,12 @@ type Provider interface {
 	SupportsTools(modelID string) bool
 }
 
+// OutputLimiter is implemented only when the adapter can send a per-request
+// ceiling. The ceiling can be further reduced by the available context.
+type OutputLimiter interface {
+	OutputTokenLimit(modelID string) int
+}
+
 // ReasoningEffortController is an optional provider capability. The App uses
 // it for /effort without widening the base Provider contract for backends that
 // do not expose reasoning controls.

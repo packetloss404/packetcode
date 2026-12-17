@@ -7,6 +7,11 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Local tools and code intelligence now share workspace path checks.
+  Native edits reject symlink destinations. Undo checks the original
+  parent directory before restoring a file.
+- Doctor redacts malformed provider URLs and inline MCP credentials.
+  Search and directory listings make truncated results visible.
 - Transcript search finds phrases across soft wraps and keeps the selected
   occurrence through resizing and new output. Turns, jobs and background
   commands distinguish pending stop requests from final outcomes.
@@ -19,6 +24,13 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Native undo backups have a configurable 128 MiB budget per session.
+  Over-budget edits stop before changing files and preserve undo history.
+- The foreground `doctor` tool reports sanitized startup settings without
+  running host probes.
+- Press `Ctrl+O` in `/model` to set model-specific reasoning or output
+  limits for one chat. Ollama now shows download progress and supports
+  cancellation and confirmed model removal.
 - Workflow pipelines preview each stage and require confirmation. Bounded
   recovery can retry read-only work or verification without replaying writes.
 - In Agent View, press `f` on a running job to follow filtered assistant

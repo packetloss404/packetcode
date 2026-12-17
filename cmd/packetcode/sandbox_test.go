@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/doctor"
 	"github.com/packetcode/packetcode/internal/tools"
 )
 
@@ -39,7 +40,7 @@ func TestSandboxConfigAndRuntime(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, value, opts.Config.Sandbox.Profile)
 		var report doctorReport
-		addSandboxCheck(&report, opts.Config, opts.Root)
+		doctor.AddSandboxCheck(&report, opts.Config, opts.Root)
 		assertDoctorCheck(t, report, "permissions.sandbox", doctorFail)
 		_, err = buildPacketRuntime(t.Context(), opts)
 		require.ErrorContains(t, err, "sandbox")

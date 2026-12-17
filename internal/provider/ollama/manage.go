@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/packetcode/packetcode/internal/provider"
 )
@@ -42,8 +45,8 @@ type PullProgress struct {
 // Percent returns the download percentage for the current layer, or 0 when the
 // frame carries no size information.
 func (pp PullProgress) Percent() int {
-	if pp.Total > 0 {
-		return int(pp.Completed * 100 / pp.Total)
+	if pp.Total > 0 && pp.Completed > 0 {
+		return min(100, int(100*float64(min(pp.Completed, pp.Total))/float64(pp.Total)))
 	}
 	return 0
 }
@@ -70,8 +73,9 @@ func (p *Provider) PullModel(ctx context.Context, model string) (<-chan PullProg
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.manage(req)
 	if err != nil {
+		p.invalidateMetadata(model)
 		return nil, fmt.Errorf("pull %s: %w", model, err)
 	}
 	if resp.StatusCode/100 != 2 {
@@ -83,9 +87,18 @@ func (p *Provider) PullModel(ctx context.Context, model string) (<-chan PullProg
 	ch := make(chan PullProgress, 8)
 	go func() {
 		defer close(ch)
+		// The daemon may have installed a new manifest before the client
+		// observed cancellation, a disconnect or an invalid frame.
+		defer p.invalidateMetadata(model)
 		defer resp.Body.Close()
 		scanner := bufio.NewScanner(resp.Body)
 		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		fail := func(message string) {
+			select {
+			case ch <- PullProgress{Err: message}:
+			case <-ctx.Done():
+			}
+		}
 		for scanner.Scan() {
 			if ctx.Err() != nil {
 				return
@@ -95,8 +108,9 @@ func (p *Provider) PullModel(ctx context.Context, model string) (<-chan PullProg
 				continue
 			}
 			var f pullFrame
-			if err := json.Unmarshal(line, &f); err != nil {
-				continue
+			if err := json.Unmarshal(line, &f); err != nil || (f.Error == "" && strings.TrimSpace(f.Status) == "") {
+				fail("invalid pull progress response")
+				return
 			}
 			pp := PullProgress{Status: f.Status, Digest: f.Digest, Total: f.Total, Completed: f.Completed, Err: f.Error}
 			select {
@@ -104,12 +118,120 @@ func (p *Provider) PullModel(ctx context.Context, model string) (<-chan PullProg
 			case <-ctx.Done():
 				return
 			}
-			if f.Error != "" {
+			if f.Error != "" || f.Status == "success" {
 				return
+			}
+		}
+		if ctx.Err() == nil {
+			if scanner.Err() != nil {
+				fail("error reading pull stream")
+			} else {
+				fail("pull stream ended without success")
 			}
 		}
 	}()
 	return ch, nil
+}
+
+// Model management stays on the configured daemon, even on a 307 or 308.
+func (p *Provider) manage(req *http.Request) (*http.Response, error) {
+	client := *p.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client.Do(req)
+}
+
+func (p *Provider) invalidateMetadata(model string) {
+	p.mu.Lock()
+	// A background download must not erase the active model's known
+	// context or tool support when it changes an unrelated tag.
+	for id := range p.metaCache {
+		if SameModel(id, model) {
+			delete(p.metaCache, id)
+		}
+	}
+	p.metaVersion++
+	p.mu.Unlock()
+}
+
+// HostLabel excludes URL credentials, paths and query strings.
+func (p *Provider) HostLabel() string {
+	u, err := url.Parse(p.baseURL)
+	if err != nil || u.Host == "" {
+		return "configured Ollama host"
+	}
+	return u.Host
+}
+
+// SameModel handles Ollama's default registry, namespace and latest tag.
+func SameModel(a, b string) bool {
+	canonical := func(s string) string {
+		s = strings.TrimPrefix(strings.ToLower(s), "registry.ollama.ai/")
+		if !strings.Contains(s, "/") {
+			s = "library/" + s
+		}
+		return strings.TrimSuffix(s, ":latest")
+	}
+	return canonical(a) == canonical(b)
+}
+
+// InspectRemoval resolves only an installed tag. Never guess between matches.
+func (p *Provider) InspectRemoval(ctx context.Context, name string) (InstalledModel, error) {
+	models, err := p.installedModels(ctx)
+	if err != nil {
+		return InstalledModel{}, err
+	}
+	var found InstalledModel
+	for _, m := range models {
+		if !SameModel(m.Name, name) {
+			continue
+		}
+		if found.Name != "" || m.Name == "" || m.Digest == "" || m.Size < 0 {
+			return InstalledModel{}, errors.New("cannot verify a unique installed tag and digest")
+		}
+		found = m
+	}
+	if found.Name == "" {
+		return InstalledModel{}, errors.New("model is not installed on this Ollama host")
+	}
+	return found, nil
+}
+
+// RemoveModel rechecks the tag immediately before DELETE. Ollama accepts
+// a model name, not a conditional digest, so never follow a changed tag.
+func (p *Provider) RemoveModel(ctx context.Context, expected InstalledModel, check func() error) error {
+	if check == nil {
+		return errors.New("removal needs confirmation")
+	}
+	current, err := p.InspectRemoval(ctx, expected.Name)
+	if err != nil {
+		return err
+	}
+	if current != expected {
+		p.invalidateMetadata(expected.Name)
+		return errors.New("installed model changed, preview removal again")
+	}
+	body, err := json.Marshal(map[string]string{"model": current.Name})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, p.baseURL+"/api/delete", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if err := check(); err != nil {
+		return err
+	}
+	defer p.invalidateMetadata(current.Name)
+	resp, err := p.manage(req)
+	if err != nil {
+		return fmt.Errorf("removal outcome unknown, check /ollama models: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("remove: status %d: %s", resp.StatusCode, provider.HTTPErrorMessage(resp))
+	}
+	return nil
 }
 
 // ---- Loaded models (/api/ps) -------------------------------------------

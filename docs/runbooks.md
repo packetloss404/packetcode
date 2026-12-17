@@ -18,9 +18,10 @@ or whatever absolute path `PACKETCODE_HOME` names
 packetcode doctor --json | grep -m1 effective_home
 ```
 
-**Start here for almost anything.** `doctor` executes no hooks, no MCP servers,
-and no provider requests (`cmd/packetcode/doctor.go:984-987`), so it is always
-safe to run:
+**Start with diagnostics.** The standalone `doctor` command checks the
+current host without starting hooks, MCP servers or provider requests.
+The [agent tool](security.md#read-only-diagnostics) uses a sanitized
+startup snapshot. For a fresh report, run the CLI locally.
 
 ```bash
 packetcode doctor
@@ -344,11 +345,17 @@ longer need.
 ## R10. `/undo` did not restore what you expected
 
 `/undo` restores the most recent backup taken by `write_file` or `patch_file`
-(`internal/session/backup.go`). It is **not** general undo:
+(`internal/session/backup.go`). If the parent directory or file changed,
+inspect it before retrying. A failed check preserves the undo entry.
+
+If a new edit would exceed the 128 MiB per-session budget, it stops before
+writing. Start a new session or increase `[behavior].backup_max_bytes`.
+Existing snapshots count toward the limit, including files from earlier
+runs. Avoid deleting backups that a live session might need.
 
 - The stack is in memory and resets when packetcode restarts (`backup.go:19-21`).
-- Deletions and renames made by `execute_command` are not backed up at all and
-  are unrecoverable from packetcode.
+- Check `/rewind` for eligible local foreground shell changes. Shell
+  checkpoints have separate coverage and storage limits.
 - Remote (SSH) writes have no backups (`internal/tools/write_file.go:59-61`).
 
 **Use git as the real safety net.** Commit before a broad change; for anything

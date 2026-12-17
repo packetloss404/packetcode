@@ -87,8 +87,10 @@ func TestValidationProblems_BehaviorRanges(t *testing.T) {
 func TestValidationProblems_BackupRetention(t *testing.T) {
 	cfg := Default()
 	cfg.Behavior.BackupRetentionDays = -1
+	cfg.Behavior.BackupMaxBytes = -1
 	problems := strings.Join(cfg.ValidationProblems(), "\n")
 	assert.Contains(t, problems, "backup_retention_days")
+	assert.Contains(t, problems, "backup_max_bytes")
 	assert.Contains(t, problems, "backup_prune_disabled")
 
 	// Turning pruning off is a legitimate choice, not something to warn about.
@@ -99,5 +101,6 @@ func TestValidationProblems_BackupRetention(t *testing.T) {
 	// So is a positive window.
 	configured := Default()
 	configured.Behavior.BackupRetentionDays = 30
+	configured.Behavior.BackupMaxBytes = 1 << 20
 	assert.Empty(t, configured.ValidationProblems())
 }

@@ -123,6 +123,11 @@ func (a *App) statusLineSnapshot() statusline.Snapshot {
 		chatCost.HasPricing = inputRate > 0 || outputRate > 0
 		if controller, ok := prov.(provider.ReasoningEffortController); ok {
 			reasoningEffort = controller.ReasoningEffort(activeModel)
+			if a.agent != nil {
+				if effort := a.agent.Generation(sessionID, prov, activeModel).Effort; effort != "" {
+					reasoningEffort = effort
+				}
+			}
 		}
 	}
 	pct := 0

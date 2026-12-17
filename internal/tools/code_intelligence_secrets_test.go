@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/packetcode/packetcode/internal/computers"
 )
 
 func TestCodeIntelRefusesSecretIdentifiers(t *testing.T) {
@@ -69,17 +71,21 @@ func TestCodeIntelSecretAliasesAndRootConfinement(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "safe.go"), []byte("package safe\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveCodeIntelPath(root, "safe.go"); err != nil {
+	backend, err := computers.NewLocalBackend(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveCodeIntelPath(root, "../outside.go"); err == nil {
+	if _, err := resolveCodeIntelPath(t.Context(), backend, "safe.go"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveCodeIntelPath(t.Context(), backend, "../outside.go"); err == nil {
 		t.Fatal("outside path accepted")
 	}
 	alias := filepath.Join(root, "alias.go")
 	if err := os.Symlink(filepath.Join(root, ".env"), alias); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	if _, err := resolveCodeIntelPath(root, "alias.go"); err == nil || !strings.Contains(err.Error(), "dotenv secret files") {
+	if _, err := resolveCodeIntelPath(t.Context(), backend, "alias.go"); err == nil || !strings.Contains(err.Error(), "dotenv secret files") {
 		t.Fatalf("secret alias accepted: %v", err)
 	}
 	// A secret-looking lexical name must remain refused even if its target
@@ -87,7 +93,7 @@ func TestCodeIntelSecretAliasesAndRootConfinement(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "safe.go"), filepath.Join(root, ".env.ts")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveCodeIntelPath(root, ".env.ts"); err == nil {
+	if _, err := resolveCodeIntelPath(t.Context(), backend, ".env.ts"); err == nil {
 		t.Fatal("secret lexical alias accepted")
 	}
 }

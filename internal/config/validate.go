@@ -75,7 +75,7 @@ func (c *Config) ValidationProblems() []string {
 	for _, slug := range slugs {
 		pc := c.Providers[slug]
 		if pc.IsOpenAICompatible() {
-			if err := validateProviderBaseURL(pc.BaseURL); err != nil {
+			if err := ValidateProviderBaseURL(pc.BaseURL); err != nil {
 				problems = append(problems, fmt.Sprintf("[providers.%s] %v", slug, err))
 			}
 		}
@@ -116,6 +116,9 @@ func (c *Config) ValidationProblems() []string {
 	if b.BackupRetentionDays < 0 {
 		problems = append(problems, fmt.Sprintf("[behavior] backup_retention_days %d is negative; the default of 14 is used. Set backup_prune_disabled to keep backups forever", b.BackupRetentionDays))
 	}
+	if b.BackupMaxBytes < 0 {
+		problems = append(problems, fmt.Sprintf("[behavior] backup_max_bytes %d is negative. The default of 128 MiB is used", b.BackupMaxBytes))
+	}
 	for _, cap := range []struct {
 		name  string
 		value int
@@ -154,17 +157,16 @@ func (c *Config) ValidationProblems() []string {
 	return problems
 }
 
-// validateProviderBaseURL mirrors the check custom providers apply when they
-// are constructed, so a bad base_url is named at boot rather than on the
-// first request.
-func validateProviderBaseURL(raw string) error {
+// ValidateProviderBaseURL is shared by boot and doctor. The parser's error
+// may contain the entire input, including credentials and query parameters.
+func ValidateProviderBaseURL(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return fmt.Errorf("base_url is required for an openai_compatible provider")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("base_url is invalid: %w", err)
+		return fmt.Errorf("base_url is invalid")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("base_url must use http or https")

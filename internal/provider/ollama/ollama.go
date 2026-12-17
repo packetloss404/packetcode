@@ -67,9 +67,10 @@ type Provider struct {
 	// metaCache memoizes per-model /api/show results (context length + tool
 	// capability). Ollama's /api/tags list carries neither, so we enrich each
 	// model with a /api/show call and cache it. Guarded by mu.
-	mu        sync.Mutex
-	metaCache map[string]modelMeta
-	lastGen   GenStats // timings from the most recent completion; guarded by mu
+	mu          sync.Mutex
+	metaCache   map[string]modelMeta
+	metaVersion uint64   // rejects /show replies started before a pull or removal
+	lastGen     GenStats // timings from the most recent completion; guarded by mu
 }
 
 // GenStats captures the timing of one completion, from which the UI can derive
@@ -182,20 +183,25 @@ func (p *Provider) ValidateKey(ctx context.Context, _ string) error {
 
 // tagsResponse is the GET /api/tags payload — pulled (local) models.
 type tagsResponse struct {
-	Models []struct {
-		Name       string `json:"name"`
-		Model      string `json:"model"`
-		Size       int64  `json:"size"`
-		ModifiedAt string `json:"modified_at"`
-	} `json:"models"`
+	Models []InstalledModel `json:"models"`
 }
 
-func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
+// InstalledModel identifies an exact local tag, including the digest shown
+// to the user before removal.
+type InstalledModel struct {
+	Name       string `json:"name"`
+	Model      string `json:"model"`
+	Size       int64  `json:"size"`
+	Digest     string `json:"digest"`
+	ModifiedAt string `json:"modified_at"`
+}
+
+func (p *Provider) installedModels(ctx context.Context) ([]InstalledModel, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/api/tags", nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.manage(req)
 	if err != nil {
 		return nil, fmt.Errorf("list ollama models: %w", err)
 	}
@@ -206,11 +212,24 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 
 	var parsed tagsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&parsed); err != nil {
 		return nil, fmt.Errorf("decode ollama models: %w", err)
 	}
-	out := make([]provider.Model, 0, len(parsed.Models))
-	for _, m := range parsed.Models {
+	for i := range parsed.Models {
+		if parsed.Models[i].Name == "" {
+			parsed.Models[i].Name = parsed.Models[i].Model
+		}
+	}
+	return parsed.Models, nil
+}
+
+func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
+	models, err := p.installedModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]provider.Model, 0, len(models))
+	for _, m := range models {
 		// Enrich each model with /api/show (context length + tool capability).
 		// Best-effort: if it fails, fall back to the static name allow-list and
 		// the configured context window (or 0 when auto-sizing is unknown).
@@ -241,6 +260,7 @@ type showResponse struct {
 // that reported no tool support) are cached; failures are not.
 func (p *Provider) fetchMeta(ctx context.Context, model string) (modelMeta, bool) {
 	p.mu.Lock()
+	version := p.metaVersion
 	if m, ok := p.metaCache[model]; ok {
 		p.mu.Unlock()
 		return m, true
@@ -276,7 +296,9 @@ func (p *Provider) fetchMeta(ctx context.Context, model string) (modelMeta, bool
 		supportsTools: containsString(sr.Capabilities, "tools"),
 	}
 	p.mu.Lock()
-	p.metaCache[model] = meta
+	if version == p.metaVersion {
+		p.metaCache[model] = meta
+	}
 	p.mu.Unlock()
 	return meta, true
 }
@@ -364,9 +386,9 @@ type chatRequest struct {
 // without pinning the model in memory forever.
 const defaultKeepAlive = "30m"
 
-// chatOptions carries Ollama runtime options. Only num_ctx is set today; more
-// (temperature, keep_alive plumbing) arrive with the options-config work.
+// chatOptions carries Ollama runtime options.
 type chatOptions struct {
+	NumPredict int `json:"num_predict,omitempty"`
 	// NumCtx is the context window, in tokens. Ollama's default (~4K) silently
 	// truncates the prompt, so packetcode always sets this explicitly.
 	NumCtx int `json:"num_ctx,omitempty"`
@@ -411,9 +433,9 @@ func estimateTokens(msgs []chatMessage, tools []chatTool) int {
 // reply headroom, capped at ollamaMaxNumCtx and, when known (>0), at the
 // model's own trained context length modelMax — asking for more than the model
 // supports wastes memory and Ollama clamps it anyway.
-func numCtxFor(msgs []chatMessage, tools []chatTool, modelMax int) int {
+func numCtxFor(msgs []chatMessage, tools []chatTool, modelMax, requested int) int {
 	limit := effectiveContextLimit(modelMax, 0)
-	need := estimateTokens(msgs, tools) + ollamaReplyHeadroom
+	need := estimateTokens(msgs, tools) + min(limit, max(requested, ollamaReplyHeadroom))
 	for _, bucket := range numCtxBuckets {
 		if bucket >= limit {
 			return limit
@@ -538,7 +560,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 
 	// num_ctx: an explicit config value wins (still capped to the model max);
 	// otherwise auto-size to the prompt.
-	numCtx := numCtxFor(msgs, tools, modelMax)
+	numCtx := numCtxFor(msgs, tools, modelMax, req.MaxTokens)
 	if p.opts.NumCtx > 0 {
 		numCtx = effectiveContextLimit(modelMax, p.opts.NumCtx)
 	}
@@ -552,7 +574,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 		Messages:  msgs,
 		Stream:    true,
 		Tools:     tools,
-		Options:   &chatOptions{NumCtx: numCtx, Temperature: p.opts.Temperature},
+		Options:   &chatOptions{NumCtx: numCtx, NumPredict: min(max(req.MaxTokens, 0), numCtx), Temperature: p.opts.Temperature},
 		KeepAlive: keepAlive,
 	}
 	buf, err := json.Marshal(body)
@@ -731,6 +753,10 @@ func (p *Provider) parseOllamaStream(ctx, sctx context.Context, guard *provider.
 // Pricing — local inference is free.
 func (p *Provider) Pricing(modelID string) (float64, float64) { return 0, 0 }
 func (p *Provider) PricingSource() string                     { return "local" }
+
+func (p *Provider) OutputTokenLimit(modelID string) int {
+	return p.ContextWindow(modelID)
+}
 
 // ContextWindow returns the effective budget for the context meter and
 // automatic compaction: configured num_ctx, or the automatic sizing ceiling,

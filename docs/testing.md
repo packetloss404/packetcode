@@ -309,6 +309,28 @@ snippets and absent credentials. Repository map tests use temporary trees
 with tracked and nested ignores, symlinks, small budgets and missing Git.
 These checks verify local contracts. They make no paid requests.
 
+## Local tool and provider checks
+
+```text
+go test -race -count=1 ./internal/session ./internal/tools ./internal/computers ./internal/doctor ./cmd/packetcode
+go test -race -count=1 ./internal/app ./internal/agent ./internal/provider/...
+```
+
+- Test exact backup capacity, a fresh session, existing snapshots and
+  over-budget edits. Verify the original stays intact and undo remains
+  available. Check result limits at the cap and one entry beyond it.
+- Run native path tests on Windows and Unix. Cover parent aliases, links
+  that leave and re-enter a project, dangling links, replaced directories
+  and non-regular files. Unix fixtures include a FIFO.
+- Compare the model-facing `doctor` report with the CLI. Only the CLI
+  probes the host. Try synthetic credentials, malformed URLs and private
+  paths. Check for both redaction and absence of unintended writes.
+- `TestEmbeddedCatalogBoundaries` replays every snapshot row and both
+  sides of each context tier. Use local fixtures for model settings and a
+  stub daemon for pulls, interrupted streams, cancellation and removal.
+  Change an installed tag or select it while the removal recheck is pending.
+  Neither case should issue a DELETE. Live compatibility checks remain opt-in.
+
 ## Workflow, transcript and stop checks
 
 ```text

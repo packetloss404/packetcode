@@ -2,8 +2,10 @@ package computers
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 type LocalBackend struct {
 	root         string
 	realRoot     string
+	rootInfo     os.FileInfo
 	shellProfile sandbox.Profile
 }
 
@@ -39,16 +42,21 @@ func NewLocalBackend(root string) (*LocalBackend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("local backend: resolve root symlinks: %w", err)
 	}
-	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
-		if err != nil {
-			return nil, fmt.Errorf("local backend: inspect root: %w", err)
-		}
-		return nil, fmt.Errorf("local backend: root is not a directory: %s", root)
+	// Stat through a handle. On Windows an ordinary path-based Stat may
+	// defer obtaining the file ID until the first SameFile comparison.
+	dir, err := os.OpenRoot(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("local backend: open root: %w", err)
+	}
+	defer dir.Close()
+	info, err := dir.Stat(".")
+	if err != nil {
+		return nil, fmt.Errorf("local backend: inspect root: %w", err)
 	}
 	// Preserve the caller's lexical spelling (notably Windows short paths)
 	// for backups and user-facing results. Individual resolutions still use
 	// EvalSymlinks before trusting a path.
-	return &LocalBackend{root: filepath.Clean(abs), realRoot: filepath.Clean(resolved)}, nil
+	return &LocalBackend{root: filepath.Clean(abs), realRoot: filepath.Clean(resolved), rootInfo: info}, nil
 }
 
 func (b *LocalBackend) ComputerID() string { return "local" }
@@ -56,92 +64,112 @@ func (b *LocalBackend) Kind() Kind         { return KindLocal }
 func (b *LocalBackend) Root() string       { return b.root }
 func (b *LocalBackend) Close() error       { return nil }
 
-func (b *LocalBackend) Resolve(_ context.Context, name string, forWrite bool) (string, error) {
-	if forWrite {
-		return b.resolveWrite(name)
+func (b *LocalBackend) Resolve(ctx context.Context, name string, forWrite bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-	return b.resolveExisting(name)
+	p, err := b.resolve(name, forWrite)
+	if err != nil {
+		return "", err
+	}
+	if forWrite {
+		return p.logical, nil
+	}
+	return p.real, nil
 }
 
 func (b *LocalBackend) resolveExisting(name string) (string, error) {
-	candidate, err := localCandidate(b.root, name)
-	if err != nil {
-		return "", err
-	}
-	resolved, err := filepath.EvalSymlinks(candidate)
-	if err != nil {
-		return "", err
-	}
-	if !localPathWithin(b.realRoot, resolved) {
-		return "", fmt.Errorf("path %q resolves outside project root", name)
-	}
-	return resolved, nil
+	p, err := b.resolve(name, false)
+	return p.real, err
 }
 
-func (b *LocalBackend) resolveWrite(name string) (string, error) {
-	candidate, err := localCandidate(b.root, name)
-	if err != nil {
-		return "", err
-	}
-	parent := filepath.Dir(candidate)
-	if info, statErr := os.Stat(parent); statErr == nil && !info.IsDir() {
-		return "", fmt.Errorf("parent is not a directory: %s", parent)
-	} else if statErr != nil && !os.IsNotExist(statErr) {
-		return "", statErr
-	}
-	if resolved, statErr := filepath.EvalSymlinks(candidate); statErr == nil {
-		if !localPathWithin(b.realRoot, resolved) {
-			return "", fmt.Errorf("path %q resolves outside project root", name)
-		}
-		return candidate, nil
-	} else if !os.IsNotExist(statErr) {
-		return "", statErr
-	}
-
-	ancestor := parent
-	for {
-		resolved, statErr := filepath.EvalSymlinks(ancestor)
-		if statErr == nil {
-			if info, infoErr := os.Stat(ancestor); infoErr == nil && !info.IsDir() {
-				return "", fmt.Errorf("parent is not a directory: %s", ancestor)
-			}
-			if !localPathWithin(b.realRoot, resolved) {
-				return "", fmt.Errorf("path %q has an ancestor outside project root", name)
-			}
-			return candidate, nil
-		}
-		if !os.IsNotExist(statErr) {
-			return "", statErr
-		}
-		parent := filepath.Dir(ancestor)
-		if parent == ancestor {
-			return "", fmt.Errorf("path %q has no existing ancestor", name)
-		}
-		ancestor = parent
-	}
+type localPath struct {
+	logical string // user spelling, retained for backups and stale-write tracking
+	real    string // canonical name for opening relative to realRoot
 }
 
-func localCandidate(root, name string) (string, error) {
+// Resolve each existing component before descending. Checking just the
+// final target misses an outside parent that links back into the project.
+// Lstat distinguishes a missing write target from a dangling link.
+func (b *LocalBackend) resolve(name string, forWrite bool) (localPath, error) {
 	if strings.TrimSpace(name) == "" {
-		name = "."
+		return localPath{}, fmt.Errorf("path is empty")
 	}
-	candidate := name
+	candidate := filepath.Clean(name)
 	if !filepath.IsAbs(candidate) {
-		candidate = filepath.Join(root, candidate)
+		if !filepath.IsLocal(candidate) {
+			return localPath{}, fmt.Errorf("path outside project root: %s", name)
+		}
+		candidate = filepath.Join(b.root, candidate)
 	}
-	candidate = filepath.Clean(candidate)
-	if !localPathWithin(root, candidate) {
-		return "", fmt.Errorf("path outside project root: %s", name)
+	rel, err := filepath.Rel(b.root, candidate)
+	if err != nil || !filepath.IsLocal(rel) {
+		return localPath{}, fmt.Errorf("path outside project root: %s", name)
 	}
-	return candidate, nil
+	if st, err := os.Stat(b.root); err != nil || !os.SameFile(b.rootInfo, st) {
+		return localPath{}, fmt.Errorf("project root changed")
+	}
+	real := b.realRoot
+	for {
+		part, rest, more := strings.Cut(rel, string(filepath.Separator))
+		next := filepath.Join(real, part)
+		info, err := os.Lstat(next)
+		if err != nil {
+			if forWrite && os.IsNotExist(err) {
+				return localPath{candidate, filepath.Join(real, rel)}, nil
+			}
+			return localPath{}, err
+		}
+		link := info.Mode()&os.ModeSymlink != 0
+		// EvalSymlinks also expands Windows short names. Keep checking the
+		// canonical leaf so aliases cannot bypass secret filename filters.
+		if link || (!more && runtime.GOOS == "windows") {
+			next, err = filepath.EvalSymlinks(next)
+			if err != nil {
+				return localPath{}, err
+			}
+			if !LocalPathWithin(b.realRoot, next) {
+				return localPath{}, fmt.Errorf("path %q resolves outside project root", name)
+			}
+			if link && !more && forWrite {
+				return localPath{}, fmt.Errorf("cannot replace a symlink")
+			}
+			info, err = os.Stat(next)
+			if err != nil {
+				return localPath{}, err
+			}
+		}
+		if !more {
+			if !info.Mode().IsRegular() && (forWrite || !info.IsDir()) {
+				return localPath{}, fmt.Errorf("local path requires a regular file")
+			}
+			return localPath{candidate, next}, nil
+		}
+		if !info.IsDir() {
+			return localPath{}, fmt.Errorf("parent is not a directory: %s", next)
+		}
+		real, rel = next, rest
+	}
 }
 
-func localPathWithin(root, target string) bool {
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
+// LocalPathWithin is lexical only. Use LocalBackend.Resolve before trusting
+// a workspace path that may contain symlinks.
+func LocalPathWithin(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// OpenRoot pins the workspace directory for a complete scan or operation.
+func (b *LocalBackend) OpenRoot() (*os.Root, error) {
+	dir, err := os.OpenRoot(b.realRoot)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	return rel == "." || (rel != ".." && !filepath.IsAbs(rel) && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	if st, err := dir.Stat("."); err != nil || !os.SameFile(b.rootInfo, st) {
+		_ = dir.Close()
+		return nil, fmt.Errorf("project root changed")
+	}
+	return dir, nil
 }
 
 func (b *LocalBackend) ReadFile(ctx context.Context, name string) ([]byte, error) {
@@ -152,33 +180,18 @@ func (b *LocalBackend) ReadFile(ctx context.Context, name string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	// Inspect before opening: opening a FIFO can block before a context can
-	// be checked. Inspect the opened handle again for replacement/growth.
-	info, err := os.Stat(resolved)
+	rel, err := filepath.Rel(b.realRoot, resolved)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkLocalReadFile(info); err != nil {
-		return nil, err
-	}
-	f, err := os.Open(resolved)
+	root, err := b.OpenRoot()
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	info, err = f.Stat()
+	defer root.Close()
+	data, err := ReadLocalFile(root, rel, maxReadFileBytes)
 	if err != nil {
 		return nil, err
-	}
-	if err := checkLocalReadFile(info); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxReadFileBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxReadFileBytes {
-		return nil, fmt.Errorf("local file exceeds %d-byte read limit", maxReadFileBytes)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -186,12 +199,52 @@ func (b *LocalBackend) ReadFile(ctx context.Context, name string) ([]byte, error
 	return data, nil
 }
 
-func checkLocalReadFile(info os.FileInfo) error {
+// ReadLocalFile reads a root-relative regular file. Workspace scans pass a
+// smaller limit than read_file and reuse the root for the entire walk.
+func ReadLocalFile(root *os.Root, name string, limit int64) ([]byte, error) {
+	if limit < 0 || limit > maxReadFileBytes {
+		return nil, fmt.Errorf("invalid local read limit")
+	}
+	// Inspect before opening: opening a FIFO can block before a context can
+	// be checked. Inspect the opened handle again for replacement/growth.
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkLocalReadFile(info, limit); err != nil {
+		return nil, err
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(info, opened) {
+		return nil, fmt.Errorf("local file changed during open")
+	}
+	if err := checkLocalReadFile(opened, limit); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("local file exceeds %d-byte read limit", limit)
+	}
+	return data, nil
+}
+
+func checkLocalReadFile(info os.FileInfo, limit int64) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("local read requires a regular file")
 	}
-	if info.Size() > maxReadFileBytes {
-		return fmt.Errorf("local file exceeds %d-byte read limit", maxReadFileBytes)
+	if info.Size() > limit {
+		return fmt.Errorf("local file exceeds %d-byte read limit", limit)
 	}
 	return nil
 }
@@ -206,53 +259,77 @@ func (b *LocalBackend) WriteFileChecked(ctx context.Context, name string, data [
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	resolved, err := b.resolveWrite(name)
+	p, err := b.resolve(name, true)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(resolved)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	root, err := b.OpenRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	parent, err := filepath.Rel(root.Name(), filepath.Dir(p.real))
+	if err != nil {
+		return err
+	}
+	if err := root.MkdirAll(parent, 0755); err != nil {
 		return fmt.Errorf("create parent dir: %w", err)
 	}
-	// Re-resolve after mkdir so a concurrently introduced symlink cannot turn
-	// directory creation into a write outside the root.
-	resolved, err = b.resolveWrite(name)
+	dir, err := root.OpenRoot(parent)
 	if err != nil {
 		return err
 	}
-	mode := os.FileMode(0o644)
-	if info, statErr := os.Stat(resolved); statErr == nil {
+	defer dir.Close()
+	leaf := filepath.Base(p.real)
+	mode := os.FileMode(0644)
+	if info, statErr := dir.Lstat(leaf); statErr == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("local write requires a regular file")
+		}
 		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(statErr) {
+		return statErr
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(resolved), ".write.*.tmp")
+	tmpName := ".write." + rand.Text() + ".tmp"
+	tmp, err := dir.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return fmt.Errorf("create temp: %w", err)
 	}
-	tmpPath := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}
+	defer func() { _ = dir.Remove(tmpName) }()
 	if err := tmp.Chmod(mode); err != nil {
-		cleanup()
+		_ = tmp.Close()
 		return fmt.Errorf("chmod temp: %w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
-		cleanup()
+		_ = tmp.Close()
 		return fmt.Errorf("write temp: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("close temp: %w", err)
 	}
 	if check != nil {
 		if err := check(); err != nil {
-			_ = os.Remove(tmpPath)
 			return err
 		}
 	}
-	if err := os.Rename(tmpPath, resolved); err != nil {
-		_ = os.Remove(tmpPath)
+	// Keep the commit and cleanup on the pinned directory, even if an
+	// ancestor was changed while writing or during a stale-write check.
+	latest, err := b.resolve(name, true)
+	if err != nil {
+		return err
+	}
+	parentInfo, err := dir.Stat(".")
+	if err != nil {
+		return err
+	}
+	current, err := root.Stat(parent)
+	if err != nil || !os.SameFile(parentInfo, current) || latest.real != p.real {
+		return fmt.Errorf("write target changed")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := dir.Rename(tmpName, leaf); err != nil {
 		return fmt.Errorf("rename: %w", err)
 	}
 	return nil
@@ -266,14 +343,23 @@ func (b *LocalBackend) ReadDir(ctx context.Context, name string) ([]FileEntry, e
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(resolved)
+	root, err := b.OpenRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	rel, err := filepath.Rel(root.Name(), resolved)
+	if err != nil {
+		return nil, err
+	}
+	info, err := root.Stat(rel)
 	if err != nil {
 		return nil, err
 	}
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", name)
 	}
-	entries, err := os.ReadDir(resolved)
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(rel))
 	if err != nil {
 		return nil, err
 	}
@@ -289,16 +375,12 @@ func (b *LocalBackend) ReadDir(ctx context.Context, name string) ([]FileEntry, e
 }
 
 func (b *LocalBackend) Execute(ctx context.Context, command, cwd string, output io.Writer) (ExecResult, error) {
-	resolved := b.root
-	if b.shellProfile.Enabled() {
-		resolved = b.realRoot
+	if strings.TrimSpace(cwd) == "" {
+		cwd = "."
 	}
-	var err error
-	if strings.TrimSpace(cwd) != "" && cwd != "." {
-		resolved, err = b.resolveExisting(cwd)
-		if err != nil {
-			return ExecResult{}, err
-		}
+	resolved, err := b.resolveExisting(cwd)
+	if err != nil {
+		return ExecResult{}, err
 	}
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
