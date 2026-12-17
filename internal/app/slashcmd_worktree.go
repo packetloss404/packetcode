@@ -84,6 +84,10 @@ func (a *App) handleWorktree(args []string) (tea.Model, tea.Cmd) {
 				return reject("preview first with /worktree " + action + " " + terminaltext.Clean(id))
 			}
 			hash = p.hash
+			if action == "apply" || action == "merge" {
+				// A failed Git operation can still leave partial changes.
+				a.invalidatePlanEvidence()
+			}
 		}
 	default:
 		return reject(worktreeUsage)

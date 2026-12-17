@@ -42,9 +42,10 @@ const (
 	EventToolCallExecuted           // tool finished, result available
 	EventUsageUpdate                // usage tokens recorded
 	EventUsageUnconfirmed
-	EventSteered // user correction saved between complete tool groups
-	EventDone    // turn complete (no more tool calls)
-	EventError   // unrecoverable error; channel about to close
+	EventSteered  // user correction saved between complete tool groups
+	EventDone     // turn complete (no more tool calls)
+	EventError    // unrecoverable error; channel about to close
+	EventQuestion // a validated ask_user request awaits a human reply
 )
 
 // AgentEvent is the unified message the agent emits to the TUI.
@@ -506,10 +507,24 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	}
 
 	observed := make([]toolObservation, 0, len(calls))
-	for _, call := range calls {
+	for i, call := range calls {
 		obs, err := a.handleToolCall(ctx, call, events, shadow)
 		if err != nil {
 			return false, err
+		}
+		if call.Name == "ask_user" && obs.failed {
+			// A timeout or skip must release this worker immediately. Fill
+			// the remaining result slots without executing dependent actions.
+			for _, pending := range calls[i+1:] {
+				if _, err := a.rejected(pending, json.RawMessage(pending.Arguments), "not run because a question went unanswered"); err != nil {
+					return false, err
+				}
+			}
+			reason, _, _ := strings.Cut(obs.content, "\n")
+			if !strings.HasPrefix(reason, "ask_user: ") {
+				reason = "ask_user: no answer received"
+			}
+			return false, errors.New(reason)
 		}
 		observed = append(observed, obs)
 	}
@@ -581,10 +596,16 @@ func unsupportedToolsMessage(providerName, modelID string) string {
 func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, events chan<- AgentEvent, shadow *conduitShadowState) (toolObservation, error) {
 	events <- AgentEvent{Type: EventToolCallProposed, ToolCall: call}
 
-	tool, ok := a.toolRegistry.Get(call.Name)
-	if !ok {
+	var tool tools.Tool
+	if a.toolRegistry != nil {
+		tool, _ = a.toolRegistry.Get(call.Name)
+	}
+	if tool == nil {
 		// Unknown tool — feed the error back to the LLM and continue.
 		unknown := fmt.Sprintf("unknown tool: %s", call.Name)
+		if call.Name == "ask_user" {
+			unknown = tools.ErrQuestionUnavailable.Error()
+		}
 		events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: call, ToolResult: tools.ToolResult{
 			Content: unknown,
 			IsError: true,
@@ -637,7 +658,10 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 			return a.rejected(call, params, rejection)
 		}
 	}
-	if policyResult.Decision == permissions.DecisionAsk {
+	// A clarification always requires an explicit answer. Even an ask rule
+	// cannot convert it into a tool grant. Explicit denies applied above.
+	_, question := tool.(*tools.AskUserTool)
+	if policyResult.Decision == permissions.DecisionAsk && !question {
 		decision := a.currentApprover().Approve(ctx, ApprovalRequest{
 			Tool:     tool,
 			ToolCall: call,
@@ -760,6 +784,11 @@ func (a *Agent) rejected(call provider.ToolCall, params json.RawMessage, reason 
 // identical behavior. The returned ToolResult is the bounded, model-facing
 // result in both cases.
 func (a *Agent) executeTool(ctx context.Context, tool tools.Tool, callID string, params json.RawMessage, events chan<- AgentEvent) (tools.ToolResult, error) {
+	if question, ok := tool.(*tools.AskUserTool); ok {
+		return question.ExecuteQuestion(ctx, params, func(q tools.Question) {
+			events <- AgentEvent{Type: EventQuestion, CallID: callID, Text: q.Text}
+		})
+	}
 	if st, ok := tool.(tools.StreamingTool); ok {
 		sink := &chunkSink{events: events, callID: callID}
 		return st.ExecuteStreaming(ctx, params, sink)

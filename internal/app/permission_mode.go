@@ -99,6 +99,9 @@ func (a *App) applyPermMode(target permMode) {
 	if target == a.currentPermMode() {
 		return
 	}
+	if a.streaming {
+		a.invalidatePlanTurn()
+	}
 	wasPlan := a.planMode
 	// Leaving plan mode: drop the flag before repointing the profile.
 	if a.planMode && target != modePlan {

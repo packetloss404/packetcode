@@ -301,12 +301,8 @@ type Snapshot struct {
 // AwaitingApproval, AwaitingAnswer and Blocked split the one "this job is
 // waiting on a human" bit into the two things it can actually mean.
 //
-// A pending tool approval sets NeedsApproval alone; NeedsInput is reserved for
-// "the agent asked you something", which is the signal the background-question
-// feature needs a place for. AwaitingAnswer is deliberately the *residue*: it
-// becomes true the moment a writer sets NeedsInput without NeedsApproval, and
-// stays false until one does, so no caller has to be updated when that happens.
-// (Until audit patch P05 every writer set both, so it was never true.)
+// A pending tool approval sets NeedsApproval alone. Only a validated
+// ask_user request sets NeedsInput while it waits for a reply.
 func (s Snapshot) AwaitingApproval() bool { return s.NeedsApproval }
 
 // AwaitingAnswer reports a job blocked on something other than a tool

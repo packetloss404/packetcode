@@ -3,9 +3,26 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+// These arguments can include private text and single-use confirmations.
+// Neither file completion nor Up/Down recall applies to them.
+func literalCommandInput(cmd string, args []string) bool {
+	// A rejected interval command must not leak its body into recall either.
+	for cmd == "loop" && len(args) > 0 {
+		if _, err := time.ParseDuration(args[0]); err == nil {
+			args = args[1:]
+		}
+		if len(args) == 0 || !strings.HasPrefix(args[0], "/") {
+			return false
+		}
+		cmd, args = strings.TrimPrefix(args[0], "/"), args[1:]
+	}
+	return cmd == "answer" || (cmd == "plan" && len(args) > 0 && args[0] == "verify")
+}
 
 // handleSlashCommand dispatches a parsed slash command from the input
 // line. Returns the tea.Model / tea.Cmd pair so the caller can thread
@@ -75,7 +92,9 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	case "resume":
 		return a.handleResumeCommand(args)
 	case "queue":
-		return a.handleQueueCommand(args)
+		return a.handleQueueCommand(args, original)
+	case "answer":
+		return a.handleAnswerCommand(slashCommandArguments(original, cmd))
 	case "rewind":
 		return a.handleRewind(args)
 	case "undo":
@@ -105,7 +124,7 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	case "ollama":
 		return a.handleOllamaCommand(args)
 	case "plan":
-		return a.handlePlanCommand(args)
+		return a.handlePlanCommand(args, original)
 	case "loop":
 		return a.handleLoopCommand(args)
 	case "workflows", "workflow":
@@ -122,16 +141,24 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	return a, nil
 }
 
-// startCustomCommand runs a markdown command or a skill.
-//
+func (a *App) startCustomCommand(custom SlashCommand, original, cmd string) (tea.Model, tea.Cmd) {
+	opt := a.prepareCustomCommand(custom, original, cmd)
+	if a.streaming {
+		a.queueTurn(opt)
+		return a, nil
+	}
+	return a.startTurnWith(opt)
+}
+
+// prepareCustomCommand is shared by direct submissions and queue edits.
 // A markdown command body is a prompt the user wrote: @-mentions in it
 // resolve, and the transcript shows the expansion. A skill body is up to
 // MaxBodyBytes and, for a project skill, untrusted repository content, so it
 // is marked authored-elsewhere and only the arguments the user typed are
 // scanned for mentions. Both pass the typed arguments through to the turn.
-func (a *App) startCustomCommand(custom SlashCommand, original, cmd string) (tea.Model, tea.Cmd) {
+func (a *App) prepareCustomCommand(custom SlashCommand, original, cmd string) turnOptions {
 	args := slashCommandArguments(original, cmd)
-	opt := turnOptions{emitUser: true}
+	opt := turnOptions{emitUser: true, invocation: original}
 	if custom.Skill {
 		opt.authored = true
 		// Mentions resolve over the arguments alone. expandFileMentions
@@ -158,11 +185,7 @@ func (a *App) startCustomCommand(custom SlashCommand, original, cmd string) (tea
 			opt.skillGrant = &s
 		}
 	}
-	if a.streaming {
-		a.queueTurn(opt)
-		return a, nil
-	}
-	return a.startTurnWith(opt)
+	return opt
 }
 
 func (a *App) slashRegistry() *SlashCommandRegistry {

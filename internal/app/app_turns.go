@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +23,9 @@ func (a *App) startTurn(text string, emitUser bool) (tea.Model, tea.Cmd) {
 
 // turnOptions describes one turn's two texts and where its text came from.
 type turnOptions struct {
-	goal *goalState
+	goal       *goalState
+	plan       *planPrompt
+	invocation string
 	// display is the transcript line; text is what the model receives.
 	display  string
 	text     string
@@ -63,6 +67,10 @@ func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
 // and a skill expansion (up to MaxBodyBytes) is sent without being echoed
 // into the conversation pane.
 func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
+	if !a.validPlanTurn(opt) {
+		a.pauseQueuedInputs()
+		return a, nil
+	}
 	if opt.goal == nil && a.goal.running() {
 		// A queued goal may have been dropped during compaction. Never
 		// interpret an unrelated prompt's reply as a goal decision.
@@ -97,7 +105,7 @@ func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 		turnText = planModeInstruction + turnText
 	}
 
-	if opt.emitUser {
+	if opt.emitUser && opt.sourceLoopID == "" {
 		a.input.Reset()
 	}
 	if !opt.skipAutoCompact {
@@ -109,6 +117,10 @@ func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, compact bool) (tea.Model, tea.Cmd) {
+	if !a.validPlanTurn(opt) {
+		a.pauseQueuedInputs()
+		return a, nil
+	}
 	if compact {
 		// Requeued whole. The compaction path re-runs this turn later, and
 		// dropping any of these would make the same command behave one way
@@ -132,6 +144,7 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	a.streaming = true
 	// Compaction can defer or fail before this turn starts. Claim ownership
 	// only now, and clear any previous owner for an ordinary prompt.
+	a.beginPlanTurn(opt)
 	a.markTurn()
 	a.activeLoopID = opt.loopID
 	a.skillTurnID++
@@ -228,16 +241,17 @@ func (a *App) queueInput(text string) {
 // queueTurn defers a turn, keeping every fact the turn would have used so the
 // deferred run is identical to the immediate one.
 func (a *App) queueTurn(opt turnOptions) {
-	a.input.Reset()
+	if opt.sourceLoopID == "" && opt.goal == nil {
+		a.input.Reset()
+	}
 	a.enqueueTurn(opt, false)
 }
 
-func (a *App) enqueueTurn(opt turnOptions, front bool) {
-	if strings.TrimSpace(opt.text) == "" {
-		return
-	}
-	q := queuedInput{
+func (opt turnOptions) queued() queuedInput {
+	return queuedInput{
 		goal:         opt.goal,
+		plan:         opt.plan,
+		Invocation:   opt.invocation,
 		Text:         opt.text,
 		Display:      opt.display,
 		Authored:     opt.authored,
@@ -247,6 +261,13 @@ func (a *App) enqueueTurn(opt turnOptions, front bool) {
 		SkillGrant:   opt.skillGrant,
 		At:           time.Now(),
 	}
+}
+
+func (a *App) enqueueTurn(opt turnOptions, front bool) {
+	if strings.TrimSpace(opt.text) == "" {
+		return
+	}
+	q := opt.queued()
 	if front {
 		if cur := a.deps.Sessions.Current(); cur != nil {
 			q.CompactSessionID = cur.ID
@@ -270,7 +291,9 @@ func (a *App) clearQueuedInputs() int {
 		return 0
 	}
 	n := len(a.queuedInputs)
+	removed := a.queuedInputs
 	a.queuedInputs = nil
+	a.stopQueuedProducers(removed)
 	a.refreshTopBar()
 	a.conversation.AppendSystem(fmt.Sprintf("cleared %d queued %s", n, plural(n, "prompt", "prompts")))
 	return n
@@ -285,8 +308,18 @@ func (a *App) startNextQueuedInput() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	next := a.queuedInputs[0]
-	copy(a.queuedInputs, a.queuedInputs[1:])
-	a.queuedInputs = a.queuedInputs[:len(a.queuedInputs)-1]
+	if next.SkillGrant != nil && next.Invocation != "" {
+		// A paused draft may outlive /skills revoke or a registry reload.
+		// Neither its saved body nor a stale grant can bypass that change.
+		skill, ok := a.skillsRegistry().Lookup(next.SkillGrant.Name)
+		cmd, active := a.slashRegistry().Lookup(next.SkillGrant.Name)
+		if !ok || !active || !cmd.Skill || skill.NeedsApproval || !reflect.DeepEqual(skill, *next.SkillGrant) {
+			a.conversation.AppendSystem("queue: the queued skill changed or was disabled. Use /queue take 1 to review its command or /queue drop 1.")
+			a.pauseQueuedInputs()
+			return a, nil
+		}
+	}
+	a.queuedInputs = slices.Delete(a.queuedInputs, 0, 1)
 	// Every field, not just Text. Dropping Display here sent the framed skill
 	// body back through the auto-compact branch, which re-queues by display --
 	// so a /deploy that happened to cross the compaction threshold pasted its
@@ -297,6 +330,8 @@ func (a *App) startNextQueuedInput() (tea.Model, tea.Cmd) {
 		skipAutoCompact: cur != nil && next.CompactSessionID == cur.ID,
 		display:         next.Label(),
 		goal:            next.goal,
+		plan:            next.plan,
+		invocation:      next.Invocation,
 		text:            next.Text,
 		emitUser:        false,
 		authored:        next.Authored,
@@ -428,7 +463,11 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		a.spinner.Stop()
 		// Carry the provider call id so streamed output chunks
 		// (EventToolOutputChunk) can be routed to this exact pending block.
-		a.conversation.AppendToolCallWithID(ev.ToolCall.Name, ev.ToolCall.Arguments, ev.ToolCall.ID)
+		// The question inbox renders validated text and a labelled reply
+		// command. Keep the raw arguments and answers out of tool previews.
+		if ev.ToolCall.Name != "ask_user" {
+			a.conversation.AppendToolCallWithID(ev.ToolCall.Name, ev.ToolCall.Arguments, ev.ToolCall.ID)
+		}
 
 	case agent.EventToolOutputChunk:
 		// Incremental stdout/stderr from a running command (Part 1
@@ -445,14 +484,18 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 		// committed result is the single copy).
 		a.discardBufferedToolOutput()
 		a.activity.record(ev.ToolCall.Name, ev.ToolResult)
-		a.conversation.CompleteToolCall(ev.ToolCall.Name, ev.ToolResult)
+		if ev.ToolCall.Name != "ask_user" {
+			a.conversation.CompleteToolCall(ev.ToolCall.Name, ev.ToolResult)
+		}
 
 	case agent.EventToolCallRejected:
 		reason := ev.Text
 		if reason == "" {
 			reason = "user rejected the proposed action"
 		}
-		a.conversation.CompleteToolCall(ev.ToolCall.Name, tools.ToolResult{Content: reason, IsError: true})
+		if ev.ToolCall.Name != "ask_user" {
+			a.conversation.CompleteToolCall(ev.ToolCall.Name, tools.ToolResult{Content: reason, IsError: true})
+		}
 		a.conversation.AppendSystem(fmt.Sprintf("✗ rejected %s", ev.ToolCall.Name))
 
 	case agent.EventUsageUnconfirmed:

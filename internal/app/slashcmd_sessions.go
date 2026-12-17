@@ -199,14 +199,13 @@ func (a *App) activateFreshSession(previous, next *session.Session) {
 // A nil previous session means it was deleted or there was no active chat.
 func (a *App) resetChatState(previous *session.Session, nextID string) {
 	a.clearInstructions()
+	a.plan = planState{}
 	if len(a.loops) > 0 {
 		a.stopLoop(nil)
 	}
 	a.activeLoopID = ""
 	a.goal = nil
-	drafts := slices.DeleteFunc(a.queuedInputs, func(q queuedInput) bool {
-		return q.goal != nil || q.SourceLoopID != "" || q.LoopID != ""
-	})
+	drafts := slices.DeleteFunc(a.queuedInputs, queuedInput.generated)
 	if previous != nil && len(drafts) > 0 {
 		if a.parkedInputs == nil {
 			a.parkedInputs = make(map[string][]queuedInput)

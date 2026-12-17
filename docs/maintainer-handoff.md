@@ -140,9 +140,14 @@ run. Local full tests, race tests, vet, and module verification also passed.
 This documentation update follows that behavior baseline; inspect Git for the
 current tip rather than treating the hash as permanently current.
 
-- Failures in a foreground turn or compaction pause and retain queued prompts.
-  New prompts join the paused queue. `/queue resume` continues while idle;
-  `/queue clear` discards pending work and clears the pause.
+- Failure or cancellation pauses unsent foreground drafts. Review, edit,
+  move or take drafts before `/queue resume`. Automatic entries are protected.
+- `ask_user` waits up to five minutes for a reply through `/answer` or
+  Agent View, including in read-only jobs. Questions have their own IDs
+  and never acquire a tool grant. Headless runs have no question inbox.
+- Plan review and approval are revision-specific and stay in the active
+  chat. Verification needs a separate single-use confirmation. Keep the
+  [integrated tests](testing.md#interactive-prompts-and-plans) passing.
 - Ctrl+C prevents self-paced continuation even with buffered success. Stopping
   a loop removes queued iterations. Loop ownership is claimed after compaction,
   only when the actual agent turn starts.
@@ -510,9 +515,9 @@ For documentation changes, check:
 ## Recommended Next Work
 
 Follow [the agreed backlog order](backlog.md#agreed-implementation-order).
-The first six items and the parallel SSH cancellation work are implemented
-in source. The next three are editable queues, interactive agent questions,
-then plan review and verification. Keep the following checks and dependencies
+The first nine items and the parallel SSH cancellation work are implemented
+in source. The next three are image attachments, native web search and a
+repository map with a token budget. Keep the following checks and dependencies
 in view as that work progresses.
 
 1. Run the [OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees)
@@ -527,7 +532,7 @@ in view as that work progresses.
 4. Update provider catalogue metadata, add opt-in live contract tests and
    review count caps for search and directory results.
 5. Implement Streamable HTTP MCP only against `packetcode-mcp-http-trust-v1`.
-   Other open work includes workflow pipeline stages, queue editing and
+   Other open work includes workflow pipeline stages and
    cross-line transcript search.
 6. Continue the PacketADE/BridgeCode ledger from
    [docs/bridgecode-feature-truth-2026-07-27.md](bridgecode-feature-truth-2026-07-27.md)

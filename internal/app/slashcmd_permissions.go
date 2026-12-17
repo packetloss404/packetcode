@@ -27,6 +27,7 @@ func (a *App) handlePermissionsCommand(args []string) (tea.Model, tea.Cmd) {
 		if policy == nil {
 			policy = permissions.DefaultPolicy()
 		}
+		a.invalidatePlanTurn()
 		a.planMode = false
 		a.preTrustPolicy = nil
 		a.activeSkillGrant = nil
@@ -59,6 +60,7 @@ func (a *App) handlePermissionsCommand(args []string) (tea.Model, tea.Cmd) {
 		} else {
 			a.preTrustPolicy = nil
 		}
+		a.invalidatePlanTurn()
 		a.planMode = false
 		policy := base.WithProfile(profile)
 		a.setSessionPermissionPolicy(policy)

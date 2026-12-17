@@ -90,8 +90,13 @@ func (a *App) handleLoopCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	if mode == loopSelfPaced {
-		if _, _, command := a.slashRegistry().Parse(body); command {
+	if cmd, tail, command := a.slashRegistry().Parse(body); command {
+		// Refuse before echoing a reply or a shell command as a loop body.
+		if cmd == "queue" || cmd == "plan" || literalCommandInput(cmd, tail) {
+			a.conversation.AppendSystem("loop: use /" + cmd + " directly")
+			return a, nil
+		}
+		if mode == loopSelfPaced {
 			a.conversation.AppendSystem("loop: slash commands require an interval, e.g. /loop 5m /cost")
 			return a, nil
 		}
@@ -148,9 +153,20 @@ func (a *App) runLoopBody(ls *loopState) tea.Cmd {
 
 	// Command bodies have no turn completion callback. The interval drives them.
 	if cmd, cargs, ok := a.slashRegistry().Parse(body); ok {
+		if cmd == "queue" || cmd == "plan" || cmd == "answer" {
+			a.finishLoop(ls, "use /"+cmd+" directly")
+			return nil
+		}
 		if cmd == "instructions" {
 			a.finishLoop(ls, "review and approve project instructions directly")
 			return nil
+		}
+		if custom, found := a.slashRegistry().Lookup(cmd); found && !custom.Builtin {
+			// Set provenance before preflight or plan capture. Tagging only
+			// the drafts already in the queue would miss deferred work.
+			opt := a.prepareCustomCommand(custom, body, cmd)
+			opt.sourceLoopID = ls.id
+			return a.runLoopTurn(opt)
 		}
 		before := len(a.queuedInputs)
 		_, teacmd := a.handleSlashCommand(cmd, cargs, body)
@@ -178,7 +194,10 @@ func (a *App) runLoopBody(ls *loopState) tea.Cmd {
 	// The transcript shows the body the user asked to loop, not the body plus
 	// the machine-readable stop protocol appended to it.
 	opt.display = body
+	return a.runLoopTurn(opt)
+}
 
+func (a *App) runLoopTurn(opt turnOptions) tea.Cmd {
 	if a.streaming {
 		a.queueTurn(opt)
 		return nil

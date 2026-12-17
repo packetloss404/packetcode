@@ -28,6 +28,7 @@ func (a *App) handleTrustCommand(args []string) (tea.Model, tea.Cmd) {
 		restore := a.sessionPermissionPolicy()
 		if a.planMode {
 			restore = restore.WithProfile(a.planPrevProfile)
+			a.invalidatePlanTurn()
 			a.planMode = false
 		}
 		if restore.Profile() != permissions.ProfileFull {

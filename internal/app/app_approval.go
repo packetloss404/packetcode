@@ -13,6 +13,7 @@ import (
 // called on every approvalPendingMsg and on the top bar tick, so an approval
 // that dies while it is displayed cannot hold the screen.
 func (a *App) showPendingApproval() {
+	a.announceQuestions()
 	if a.approval.Visible() {
 		// approvalID == 0 means the modal was raised outside the approver
 		// (the --tui-fixture screens do this). There is no envelope to check

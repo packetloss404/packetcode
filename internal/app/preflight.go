@@ -21,6 +21,7 @@ type pendingPreflight struct {
 	sessionID, slug, model string
 	updated                time.Time
 	ctx                    context.Context
+	parked                 bool // cancellation may be repeated before the reply drains
 }
 
 type preflightDoneMsg struct {
@@ -91,7 +92,7 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 		if turn.opt.goal != nil {
 			a.finishGoal("token count cancelled")
 		}
-		a.conversation.AppendSystem("Token count cancelled. Prompt discarded.")
+		a.conversation.AppendSystem("Token count cancelled. No generation started.")
 		a.pauseQueuedInputs()
 		return a, nil
 	}

@@ -457,7 +457,7 @@ func TestApp_QueueInputPreservesWhitespace(t *testing.T) {
 	}
 }
 
-func TestApp_CtrlC_ClearsMultipleQueuedPromptsAndDoesNotRunThem(t *testing.T) {
+func TestApp_CtrlC_ParksMultipleQueuedPromptsAndDoesNotRunThem(t *testing.T) {
 	r := newTestApp(t)
 	prov := &releaseProvider{release: make(chan struct{})}
 	wireAgent(r, prov)
@@ -485,10 +485,10 @@ func TestApp_CtrlC_ClearsMultipleQueuedPromptsAndDoesNotRunThem(t *testing.T) {
 	}
 
 	_, _ = a.handleKey(tea.KeyMsg{Type: tea.KeyCtrlC})
-	if got := len(a.queuedInputs); got != 0 {
-		t.Fatalf("queuedInputs after Ctrl+C = %d, want 0", got)
+	if got := len(a.queuedInputs); got != 2 || !a.queuePaused {
+		t.Fatalf("queuedInputs after Ctrl+C = %d, want 2 paused", got)
 	}
-	convContains(t, a, "cleared 2 queued prompts")
+	convContains(t, a, "paused 2 queued prompts")
 
 	pump.RunUntil(2*time.Second, func() bool { return !a.streaming })
 	if atomic.LoadInt32(&prov.started) != 1 {
@@ -496,6 +496,9 @@ func TestApp_CtrlC_ClearsMultipleQueuedPromptsAndDoesNotRunThem(t *testing.T) {
 	}
 	if strings.Contains(convText(a), "second done") {
 		t.Fatalf("queued turn output rendered after cancellation:\n%s", convText(a))
+	}
+	if len(a.queuedInputs) != 2 || a.queuedInputs[0].Text != "second prompt" || a.queuedInputs[1].Text != "third prompt" || !a.queuePaused {
+		t.Fatalf("cancelled queue changed after drain: %+v", a.queuedInputs)
 	}
 }
 

@@ -223,7 +223,11 @@ func TestFailedLoopCompactionDoesNotOwnNextOrdinaryTurn(t *testing.T) {
 			require.Len(t, r.app.queuedInputs, 1)
 			r.app.handleCompactDone(compactDoneMsg{sessionID: r.sessions.Current().ID, err: errors.New("provider unavailable")})
 			require.Empty(t, r.app.activeLoopID, "failed compaction never began the loop's agent turn")
+			loop := r.app.loops["loop1"]
+			require.NotNil(t, loop)
 			r.app.handleQueueCommand(discard)
+			require.True(t, loop.stopped)
+			require.Empty(t, r.app.loops, "a discarded iteration must not leave a dangling loop")
 			require.False(t, r.app.queuePaused)
 			require.Empty(t, r.app.queuedInputs)
 			require.NoError(t, r.sessions.SetContextTokens(1))
@@ -239,7 +243,7 @@ func TestFailedLoopCompactionDoesNotOwnNextOrdinaryTurn(t *testing.T) {
 			pump.RunUntil(2*time.Second, func() bool { return !r.app.streaming })
 			require.False(t, r.app.streaming)
 			require.EqualValues(t, 1, atomic.LoadInt32(&r.prov.turnIdx), "ordinary completion must not restart the discarded loop")
-			require.Equal(t, 1, r.app.loops["loop1"].iterations)
+			require.Equal(t, 1, loop.iterations)
 		})
 	}
 }

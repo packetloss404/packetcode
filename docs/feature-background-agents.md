@@ -185,6 +185,20 @@ Cancellation is cascading and race-safe: registered children are cancelled, sibl
 Explicit pipeline stages beyond the current ordered phases/steps remain in the
 [BACKLOG](backlog.md).
 
+## Clarification questions
+
+Foreground agents and interactive jobs, including read-only jobs, can use
+`ask_user`. Pending questions appear separately from tool approvals. Press
+`a` in Agent View or list the questions with `/answer`. Reply with the
+displayed ID, for example `/answer q1 --choice 1` or `/answer q1 Use Go`.
+The requesting agent receives the reply as a tool result. Its transcript,
+provider and configured post-tool hooks can see the answer. Keep secrets
+out of replies.
+
+Each unanswered question holds a worker slot for at most five minutes.
+`/answer q1 --skip` ends the requesting turn or job immediately. Cancellation
+also releases the wait. Headless runs have no interactive question tool.
+
 ## Loops
 
 `/loop [interval] <prompt|/command>` repeats normal foreground work:
@@ -223,6 +237,5 @@ Loop bodies can spawn agents or invoke workflows.
   Detached descendants, unsupported hosts and transport loss still require
   inspection. Job status alone cannot prove that all side effects stopped.
 - Sub-agent transcript output is not streamed into foreground conversation.
-- Background agents cannot yet ask arbitrary user clarification questions.
 - Explicit workflow pipeline stages beyond ordered phases/steps are deferred.
 - Managed local transfers require explicit `/worktree` confirmation. Use Git directly for remote checkouts or conflicts.

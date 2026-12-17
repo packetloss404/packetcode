@@ -264,17 +264,56 @@ Submitting a prompt during an active turn or compaction queues it instead of int
 
 ```text
 /queue
+/queue pause
+/queue move 2 1
+/queue edit 1
+/queue edit 1 Include the Windows tests too
+/queue take 2
 /queue drop 2
 /queue resume
 /queue clear
 ```
 
-Queued prompts run in order. `/queue` displays up to the first 20 with one-based indexes.
-If a turn or compaction fails, pending prompts pause for review. New prompts
-join the paused queue. Use `/queue resume` when idle to continue, `/queue drop N`
-to remove an entry, or `/queue clear` to discard pending work and start fresh.
+Choose an operation using the numbers in `/queue`. Use `/queue list 2`
+for the next 20 entries. Moving a prompt changes the numbering.
+
+- `/queue pause` holds unsent prompts while the current turn finishes.
+- `/queue edit 1` pauses the queue and fills the input with an edit command.
+  Change the text after the number and press Enter to save. The original stays
+  queued until then. Supply replacement text directly to edit in one step.
+  For a skill or custom command, keep the same command name.
+- `/queue take 2` removes the second prompt, puts the original text in the
+  input bar and pauses any remaining entries. Edit or clear the draft there.
+- You can drop automatic loop, goal and plan entries. They cannot be edited,
+  reclaimed or moved. You cannot move other prompts across them.
+
+Failure or cancellation pauses unsent drafts in memory. Cancelling a token
+count keeps the prompt being counted. An interrupted agent turn might have
+changed files, so PacketCode never replays it automatically. New prompts
+join the paused queue. Use `/queue resume` when idle to continue or
+`/queue clear` to discard the queue. Drafts expire when PacketCode exits.
 After a failed automatic summary, resuming skips that summary once for the
 affected prompt. To free space first, run `/compact --keep 4`.
+
+### Answer an agent's question
+
+An interactive agent can ask for clarification with `ask_user`. This also
+works for read-only jobs. Each question shows its ID, source and up to eight
+choices. List pending questions with `/answer`. For the displayed ID `q1`,
+choose one of these replies.
+
+```text
+/answer q1 Keep the existing names
+/answer q1 --choice 2
+/answer q1 --skip
+```
+
+Text is literal, including `@file` references. Use `/answer q1 -- --keep 4`
+for a reply starting with `--`. Replies stay out of Up/Down recall but the
+requesting transcript, provider and configured post-tool hooks can see them.
+Never include secrets. A reply grants no tool
+permissions. Skipping or waiting five minutes ends the requesting turn or
+job. Use `Ctrl+C` to cancel a foreground turn or `/cancel <id>` to stop a job.
 
 ### Steer an active turn
 
@@ -437,18 +476,43 @@ cannot authorize a mutating tool until Plan is exited.
 
 ### Plan before editing
 
-Use Plan mode for a read-only investigation:
+Start a read-only investigation and inspect the draft.
 
 ```text
 /plan on
 Plan the migration and identify every affected file.
+/plan review
+/plan revise Include a rollback step
+/plan review
+/plan approve <revision>
 /plan off
-Implement the plan.
+/plan implement
 ```
 
 Bare `/plan` toggles the mode. Finish or cancel the foreground turn first.
-`/plan off` restores the previous permission profile. Send a separate prompt
-when you want the agent to proceed. Existing approvals still apply.
+Use the revision ID shown by `/plan review`. Revising the plan requires a new
+review and approval. Approving records your decision without changing tool
+permissions or starting work. `/plan off` restores your previous permission
+profile. Review it before starting implementation, especially after bypass.
+
+To verify a change, enter a local command. Read the exact command and
+directory in the preview, then substitute the displayed single-use code
+within two minutes. Even test commands can change files.
+
+```text
+/plan verify go test ./...
+/plan verify --run <code>
+/plan review
+```
+
+Plan approval never confirms a shell command. Each check requires its own
+confirmation and remains subject to deny rules and hooks. Checks run only
+in a writable local workspace. `Ctrl+C` cancels a check. Review shows
+the six most recent distinct commands, their exit status and up to 2 KiB
+of sanitized output each. Exit zero means that command passed. A nonzero
+exit means it failed. Missing, interrupted and stale results are unverified.
+Recheck after outside changes. Switching chats or exiting clears the plan,
+approval and check history. The chat transcript remains available.
 
 ## 4. Providers, Models, and Reasoning Effort
 
@@ -513,7 +577,9 @@ Open the model picker portably with `/model` (`Alt+M` also works when Alt is rep
 
 `/models` is an alias that opens the picker. Type an exact model ID to highlight it ahead of longer matches. `Ctrl+R` refreshes the catalog and keeps your selection if it is still available.
 
-A direct switch may need to fetch the provider’s catalog. While the lookup is running, `Esc` cancels it and pauses queued prompts. Use `/queue` to review them and `/queue resume` to continue. `Ctrl+C` cancels the lookup and clears the queue.
+A direct switch may need to fetch the provider’s catalog. During lookup,
+`Esc` or `Ctrl+C` cancels it and pauses queued drafts. Use `/queue` to
+review them and `/queue resume` to continue.
 
 Use `/model --session` to open the picker for this chat only, or
 `/model --session <id>` to try a specific model. In the picker, `Ctrl+T`
@@ -836,6 +902,7 @@ with the job so an abandoned run still records what it was doing.
 | `Enter` or `o` | Open the selected transcript. |
 | `c` | Cancel an active agent. |
 | `i` | Inject a completed result into foreground context. |
+| `a` | Open the selected job's question in chat and prefill its ID when the input is empty. |
 | `x` or `d` | Ignore a completed result. |
 | `Esc` | Clear a composer draft, return to the list, or return to chat. |
 
@@ -1298,7 +1365,9 @@ Before destructive or broad work, a safe rhythm is:
 | `/computers ssh <name> <user@host> <root> --fingerprint <SHA256:...>` | Register a pinned SSH computer. |
 | `/workflows [run [--computer name] <name>\|validate <name>\|list\|stop [id\|all]\|<id>]` | Validate, run, or inspect local or remote workflows. |
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop [id\|all]`. |
-| `/queue [drop <n>\|resume\|clear]` | Inspect, resume, or clear queued foreground prompts. |
+| `/queue [list [page]\|pause\|resume\|clear]` | Inspect or control queued prompts. |
+| `/queue edit <n> [text]`, `/queue move <from> <to>`, `/queue take <n>`, `/queue drop <n>` | Edit, reorder, reclaim or drop a draft. |
+| `/answer [id <text>\|id --choice N\|id --skip]` | List, answer or skip agent questions. |
 | `/new`, `/resume [id\|--legacy]` | Start a chat or search saved sessions. |
 | `/instructions [review [dir]\|allow <code>\|refresh\|off]` | Inspect or enable local project guidance. |
 | `/sessions` | List sessions. |
@@ -1309,7 +1378,9 @@ Before destructive or broad work, a safe rhythm is:
 | `/compact [--preview] [--keep N]`, `/compact --restore` | Preview, summarize or recover history. |
 | `/undo` | Restore the latest native file backup. |
 | `/cost [reset [--yes]]` | Show or reset tracked API cost. |
-| `/plan [on\|off]` | Toggle read-only planning mode. |
+| `/plan [on\|off]`, `/plan review`, `/plan revise <feedback>` | Draft and review a plan read-only. |
+| `/plan approve <revision>`, `/plan implement` | Record approval and start work separately. |
+| `/plan verify <command>`, `/plan verify --run <code>` | Preview and separately confirm a local check. |
 | `/permissions` | Inspect the active tool policy. |
 | `/permissions profiles` | List permission profiles. |
 | `/permissions profile <name>` | Change the session profile. |

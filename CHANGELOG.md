@@ -7,6 +7,14 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Pause, edit, reorder and reclaim queued prompts with `/queue`. Cancelling
+  keeps unsent user drafts paused in memory, including during token counting.
+- Answer a foreground or background agent's `ask_user` question with
+  `/answer` or select a waiting job in Agent View and press `a`. Read-only
+  jobs can ask questions. Answers never grant tool access.
+- Review, revise and approve a specific plan before asking for implementation.
+  Preview a local check with `/plan verify` and confirm it separately.
+  `/plan review` shows the exit status and a bounded excerpt of the output.
 - Start a separate chat with `/new`, search the current workspace with
   `/resume` and reopen its latest nonempty chat with `--continue`, including
   in `packetcode run`. Browse unbound local history with `/resume --legacy`.

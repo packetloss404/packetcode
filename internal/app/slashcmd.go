@@ -44,11 +44,11 @@ func slashCommandText(text string) bool {
 }
 
 func escapedSlashPrompt(text string) (string, bool) {
-	trimmed := strings.TrimSpace(text)
+	trimmed := strings.TrimLeftFunc(text, unicode.IsSpace)
 	if !strings.HasPrefix(trimmed, "//") {
 		return "", false
 	}
-	return strings.TrimPrefix(trimmed, "/"), true
+	return text[:len(text)-len(trimmed)] + trimmed[1:], true
 }
 
 func slashCommandArguments(text, cmd string) string {
@@ -212,25 +212,33 @@ func parseQueueArgs(args []string) (sub string, index int, err error) {
 		return "", 0, nil
 	}
 	switch args[0] {
-	case "clear", "resume":
+	case "clear", "pause", "resume":
 		if len(args) > 1 {
 			return "", 0, fmt.Errorf("unexpected argument %q", args[1])
 		}
 		return args[0], 0, nil
-	case "drop":
-		if len(args) < 2 {
-			return "", 0, fmt.Errorf("drop: missing queue index")
+	case "list":
+		if len(args) == 1 {
+			return "list", 1, nil
 		}
-		if len(args) > 2 {
+		fallthrough
+	case "drop", "take", "edit", "move":
+		if len(args) < 2 {
+			return "", 0, fmt.Errorf("%s: missing queue index", args[0])
+		}
+		if args[0] == "move" && len(args) != 3 {
+			return "", 0, errors.New("use /queue move <from> <to>")
+		}
+		if len(args) > 2 && args[0] != "edit" && args[0] != "move" {
 			return "", 0, fmt.Errorf("unexpected argument %q", args[2])
 		}
 		n, convErr := strconv.Atoi(args[1])
 		if convErr != nil || n <= 0 {
-			return "", 0, fmt.Errorf("drop index must be a positive integer")
+			return "", 0, fmt.Errorf("%s index must be a positive integer", args[0])
 		}
-		return "drop", n, nil
+		return args[0], n, nil
 	default:
-		return "", 0, fmt.Errorf("unknown subcommand %q (want \"clear\", \"drop\", or \"resume\")", args[0])
+		return "", 0, fmt.Errorf("unknown subcommand %q (use list, pause, resume, edit, move, take, drop or clear)", args[0])
 	}
 }
 

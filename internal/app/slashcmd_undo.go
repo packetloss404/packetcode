@@ -28,6 +28,7 @@ func (a *App) handleUndoCommand(_ []string) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem("nothing to undo")
 		return a, nil
 	}
+	a.invalidatePlanEvidence()
 	a.conversation.AppendSystem(fmt.Sprintf("restored %s (depth now: %d)", path, a.backups.Depth()))
 	return a, nil
 }

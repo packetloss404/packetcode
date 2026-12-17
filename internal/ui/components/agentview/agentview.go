@@ -81,6 +81,9 @@ type CancelMsg struct{ JobID string }
 // foreground conversation context.
 type InjectMsg struct{ JobID string }
 
+// AnswerMsg opens the selected job's pending question for a direct response.
+type AnswerMsg struct{ JobID string }
+
 // IgnoreMsg is emitted when the user dismisses a terminal job result without
 // injecting it into the foreground conversation.
 type IgnoreMsg struct{ JobID string }
@@ -283,6 +286,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case "p", "P":
 		return m, m.emitForSelection(func(id string) tea.Msg { return PeekMsg{JobID: id} })
+	case "a", "A":
+		if job, ok := m.selectedJob(); ok && job.NeedsInput {
+			return m, emit(AnswerMsg{JobID: job.ID})
+		}
+		return m, nil
 	case "enter", "o", "O":
 		return m, m.emitForSelection(func(id string) tea.Msg { return OpenMsg{JobID: id} })
 	case "c", "C":
@@ -344,6 +352,9 @@ func (m Model) groupCounts() (waiting, working, completed int) {
 func (m Model) footerText() string {
 	parts := []string{"↑/↓ move", "p peek", "enter open", "n new task"}
 	if job, ok := m.selectedJob(); ok {
+		if job.NeedsInput {
+			parts = append([]string{"a answer"}, parts...)
+		}
 		if canCancel(job) {
 			parts = append(parts, "c cancel")
 		}

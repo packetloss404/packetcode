@@ -44,7 +44,10 @@ runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 | Usage | `/stats 7`, `/limits`, `/limits budget 25 80` |
 | Local shells | `/shell`, `/shell output <id>`, `/shell stop <id> --yes` |
 | Worktrees | `/worktree list`, `/worktree apply <id>`, `/worktree merge <id>`, `/worktree cleanup <id>`. Repeat with `--yes` after preview. |
-| Pending prompts | `/queue`, `/queue drop <n>`, `/queue resume`, `/queue clear` |
+| Pending prompts | `/queue`, `/queue pause`, `/queue edit 1`, `/queue move 2 1`, `/queue take 2`, `/queue drop 1`, `/queue resume`, `/queue clear` |
+| Questions | `/answer`, `/answer q1 <text>`, `/answer q1 --choice 2`, `/answer q1 --skip` |
+| Plan review | `/plan review`, `/plan revise <feedback>`, `/plan approve <revision>`, `/plan off`, `/plan implement` |
+| Local checks | `/plan verify <command>`, `/plan verify --run <code>`, `/plan review` |
 | Sessions | `/new`, `/resume`, `/resume --legacy`, `/sessions`, `/sessions resume <id>`, `/sessions rename <name>` |
 | Project guidance | `/instructions review [dir]`, `/instructions allow <code>`, `/instructions refresh`, `/instructions off` |
 | Context | `/context`, `/compact --preview`, `/compact --keep 10`, `/compact --restore` |

@@ -254,6 +254,22 @@ redirect refusal, rate limits and stalled response bodies. The
 of disagreement with the local estimate, prompt hooks, queue order,
 timeouts, Ctrl+C and stale replies after switching models or sessions.
 
+## Interactive prompts and plans
+
+```text
+go test -race -run 'Queue|Question|AskUser|Answer|Plan|InteractiveCommands' ./internal/app ./internal/agent ./internal/jobs ./internal/tools
+```
+
+The [combined flow](../internal/app/interactive_commands_test.go) uses
+the terminal app's tool registry and a fake provider. A question during
+read-only planning must reach the intended request while an edited follow-up
+remains paused. Queue tests cover cancellation, literal slashes, protected
+automatic entries, custom commands and skill grants. Question tests cover
+concurrent IDs, read-only jobs, skipped answers, timeouts and shutdown.
+[Plan checks](../internal/app/plan_review_test.go) use local processes in
+temporary directories to verify one-use consent, denied checks, exit status,
+redaction and stale revisions. No provider credentials are needed.
+
 ## Local editing, recovery and shell jobs
 
 Use a disposable local Git repository. These focused checks use temporary

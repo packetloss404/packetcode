@@ -12,6 +12,8 @@ not instructions to reapply old patches.
 | TUI model, keys and layout | `internal/app/app.go` (model, `Update`, key handling, autocomplete, `View`), `app_status.go`, `app_pickers.go` | `app_autocomplete_test.go`, `app_picker_test.go`, TUI goldens |
 | Slash commands | `internal/app/slash_dispatch.go`, `slash_registry.go`, `slashcmd*.go` | `slash_dispatch_test.go` (reads the dispatch `switch` from the package source), `slash_registry_test.go`, `slashcmd_test.go` |
 | Foreground turns and queue | `internal/app/app_turns.go`, `slashcmd_queue.go`, `slashcmd_compact.go`, `slashcmd_loop.go` | `turn_recovery_test.go`, `app_cancel_test.go`, `slashcmd_loop_test.go` |
+| Agent questions | `internal/tools/ask_user.go`, `internal/app/slashcmd_answer.go`, `internal/jobs/worker.go` | `ask_user_test.go`, `slashcmd_answer_test.go`, `question_test.go` |
+| Plan review and verification | `internal/app/slashcmd_plan.go`, `plan_check.go` | `plan_review_test.go`, `interactive_commands_test.go` |
 | Steering, goals and side questions | `internal/app/app_turns.go`, `slashcmd_goal.go`, `slashcmd_btw.go`, `internal/agent/continuation.go` | `goal_test.go`, `side_fork_test.go`, `continuation_test.go` |
 | Diff, review and session forks | `internal/app/slashcmd_diff.go`, `slashcmd_review.go`, `slashcmd_fork.go`, `internal/git` | `coding_features_test.go`, `side_fork_test.go` |
 | Local budgets, daily stats and provider headers | `internal/app/slashcmd_stats.go`, `internal/cost/history.go`, `internal/provider/rate_limit.go` | `stats_test.go`, `history_test.go`, `limits_test.go` |
@@ -48,9 +50,13 @@ Test filenames are relative to the owning package. See
 - The Bubble Tea update loop owns foreground state. Drain a cancelled turn
   before starting another. Record cancellation immediately, since provider
   success may already be buffered.
-- A failed turn or compaction retains and pauses pending prompts. New prompts
-  join that queue until explicit `/queue resume`, or `/queue clear` discards
-  them. Display clearing and session switching do not resume the queue.
+- Failure and cancellation retain unsent human drafts in a paused queue.
+  Never replay a partially executed turn. Preserve command provenance on
+  edits and exclude automatic work from draft recovery on a chat switch.
+- Keep question IDs separate from tool approvals. Answers must go only to
+  the requesting agent. Expiry, cancellation and shutdown release waiters.
+- Plan approval identifies one reviewed revision. Never extract a command
+  from model output. Check the local root and policy again at confirmation.
 - Claim loop ownership only when the agent turn actually begins, after the
   compaction guard. Ordinary turns clear old ownership; stopping a loop removes
   its queued iterations without dropping unrelated prompts.

@@ -85,7 +85,7 @@ On Windows without WSL, [testing](testing.md) describes a Docker route.
 
 ## Keep recovery simple
 
-- A foreground failure pauses queued prompts. Inspect `/queue`, remove unwanted
+- Failure or cancellation pauses unsent drafts. Inspect `/queue`, remove unwanted
   entries with `/queue drop N`, and use `/queue resume` while idle. New prompts
   join the paused queue; `/queue clear` lets you start fresh.
 - A failed headless run prints its session ID and an interactive resume command

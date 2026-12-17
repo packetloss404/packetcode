@@ -23,11 +23,11 @@ decision or an external dependency. This is the local engineering backlog.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Reliability and daily use | P1 · implemented, unreleased | Items 1–6 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Continue with items 7–9 in order. |
+| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–9 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Next are image attachments, native web search and a bounded repository map. |
 | Remote workspaces | P1 · implemented for supervised groups | [OpenSSH and worktree checks](testing.md#openssh-and-git-worktrees) cover remote child termination and transport reuse. Detached descendants remain outside the guarantee. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
-| Features | P2 · planned | Cover queue edits and workflow pipelines with explicit confirmation and recovery tests. |
+| Features | P2 · planned | Cover workflow pipelines with explicit confirmation and recovery tests. |
 | Testing and docs | P2 · planned | Exercise first-run through session resume and refresh the manual from those verified interactions. Use disposable accounts or offline fixtures. |
 | Technical debt | P2 · planned | Compare both filesystem confinement implementations on symlinks and non-regular files before consolidating. Upgrade Go after compatible lint tooling is available. |
 | Future integrations | P3 · deferred | HTTP MCP has an approved trust contract. Daemon work and durable handoff have separate cross-project dependencies. |
@@ -36,7 +36,7 @@ decision or an external dependency. This is the local engineering backlog.
 
 The December 16 review compared Codex CLI, Claude Code, Gemini CLI, GitHub
 Copilot CLI, OpenCode, Crush and Aider against PacketCode. This ordering takes
-precedence across the topic sections below. Items 1–6 and the parallel SSH
+precedence across the topic sections below. Items 1–9 and the parallel SSH
 P1 are implemented in [Unreleased](../CHANGELOG.md#unreleased). See
 [test coverage](testing.md#workspace-and-context-regressions) and the limits
 under [Packet Computers](#packet-computers). The release gate still applies.
@@ -49,9 +49,9 @@ under [Packet Computers](#packet-computers). The release gate still applies.
 | 4 | P1 | **Project-aware sessions.** Add `/new`, `--continue` and searchable, project-aware `/resume`. Separate worktrees and SSH targets. Exclude empty, job and unbound histories from automatic selection. Preserve explicit legacy access and the view-only `/clear`. |
 | 5 | P1 | **Trusted project guidance.** Discover root and nested `AGENTS.md` in scope. Inspect sources, refresh and disable through `/instructions`. Review changes before activation. Keep trust independent of permission bypass and compare existing project skills, commands and workflows. |
 | 6 | P1 | **Understand and recover context.** Show local estimates by category alongside available provider counts in `/context`. Preview compaction and retain a bounded per-session recovery copy. Restore without replaying tools or duplicating usage. |
-| 7 | P2 | **Editable queue.** Edit, reorder and reclaim drafts. Park cancelled prompts safely, require explicit resume and protect loop and goal metadata. |
-| 8 | P2 | **Interactive questions.** Add `ask_user` with choices, free text, cancellation and timeouts for foreground and background agents, including read-only jobs. Keep questions independent of approvals. |
-| 9 | P2 | **Plan review and verification.** Review, revise and approve plans separately from shell authority. Report approved local checks, exit status and evidence as passed, failed or unverified. The `/plan off` message now correctly describes restoring the previous profile. |
+| 7 | P2 | **Editable queue.** `/queue` edits, reorders and reclaims drafts. Cancellation pauses unsent drafts until explicit resume. Generated loop, goal and plan entries remain protected. |
+| 8 | P2 | **Interactive questions.** `ask_user` and `/answer` support choices, free text, skipping, cancellation and five-minute timeouts for foreground and background agents, including read-only jobs. Answers grant no tool permissions. |
+| 9 | P2 | **Plan review and verification.** Review, revise and approve a revision before explicit implementation. Confirm each local shell command separately. Inspect exit status and evidence for passed, failed and unverified checks. |
 
 ### Following the first nine
 
@@ -163,7 +163,6 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 - Evaluate matching across wrapped lines in transcript search. Current
   results are per visible line. Keep the displayed position stable during
   resize and streaming updates before widening the matching scope.
-- Follow item 7 for queue editing and recovery. List, drop and clear already ship.
 - Improve visibility when cancellation is draining a provider or child process that has not exited yet.
 - Add golden coverage for very tall approval/tool blocks.
 - Continue comparing lifecycle states against Claude Code while preserving packetcode provider colors and multi-provider controls.
@@ -192,22 +191,6 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
   interrupted job is now carried by the `abandoned` state under Packet
   Computers, promoted from PCMP9 precondition to the primary terminal state and
   shipped 2026-08-14 as PCMP10.
-- Let background agents request user clarification through Agent View. Routing
-  half-exists: `jobApprover` already forwards to `uiApprover.PromptApproval`.
-  **Two of the four obstacles were cleared 2026-09-03.** The approver is now a
-  priority queue of id-bound envelopes rather than one slot, so a question can
-  no longer head-of-line-block every approval from every job; and
-  `Snapshot.AwaitingApproval`/`AwaitingAnswer`/`Blocked` give Agent View and
-  the workflow view a distinct signal, rendered distinctly today.
-  Two remain, and both are policy decisions rather than plumbing. Read-only
-  jobs are still refused before reaching the parent approver, which is correct
-  for a *tool* approval and wrong for a *question* — a read-only job is
-  precisely the one that should be able to ask. And there is still no timeout,
-  so a blocked question holds a slot out of `background_max_concurrent`
-  indefinitely; the queue now drops an envelope whose context expires, so
-  adding one is mechanical once someone picks the duration. `NeedsInput` and
-  `NeedsApproval` are already set independently in `internal/jobs/worker.go`;
-  a real question path must set `NeedsInput`, which nothing does yet.
 - Add optional live sub-agent transcript streaming without injecting it into foreground model context.
 
 ## Tools, Execution, and Code Intelligence

@@ -84,9 +84,10 @@ The job fails closed rather than editing the foreground checkout. Inspect succes
 
 ## Prompts Stay Queued After an Error
 
-A failed turn or compaction pauses pending prompts so dependent work cannot
+Failure or cancellation pauses unsent drafts so dependent work cannot
 start after a failed prerequisite. New prompts join the paused queue. Run
-`/queue` to inspect it, `/queue drop N` to remove an entry, and `/queue resume`
+`/queue` to inspect it, `/queue edit N` to change a draft, `/queue take N`
+to return it to the input or `/queue drop N` to remove it. Use `/queue resume`
 while idle to continue. `/queue clear` discards pending work and lets you start
 fresh. `/clear` only clears the display and does not resume or discard the queue.
 

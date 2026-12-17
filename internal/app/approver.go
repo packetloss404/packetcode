@@ -24,6 +24,7 @@ import (
 // than the oldest, remove a request whose context died before anyone answered
 // it, and count what is still live.
 type uiApprover struct {
+	questions questionInbox
 	mu        sync.Mutex
 	autoTrust bool // when true, every Approve returns Approved without prompting
 	policy    *permissions.Policy

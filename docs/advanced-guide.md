@@ -334,7 +334,11 @@ Live transcript refresh preserves your scroll position unless you were already a
 
 When the foreground handles a terminal completion notification, it marks that result seen; merely opening a transcript is not the transition. Injecting adds a bounded handoff to the foreground, explicit parent collection marks it consumed, and ignoring marks it ignored. Artifact manifests summarize changed files, commands/tests, searches, child jobs, worktree metadata, bounded previews, and errors. They are pointers and summariesâ€”not replacements for the full job transcript or worktree.
 
-**Limits:** jobs active during an unclean exit recover as cancelled rather than resuming. Arbitrary sub-agent clarification questions are not implemented. Agent output remains in its transcript rather than streaming into foreground chat.
+Jobs can ask for clarification, including while read-only. Use `/answer` or
+press `a` on a waiting job in Agent View. Replies grant no tool permissions.
+Questions expire after five minutes. After an unclean exit, interrupted running
+jobs recover as abandoned and jobs that never started as cancelled. Live
+agent output stays in the job transcript.
 
 See [Background Agents, Loops, and Workflows](feature-background-agents.md) and [Agent View](feature-agent-view.md).
 
@@ -529,7 +533,8 @@ enabled, a supported provider's input count decides whether to compact
 before the initial interactive prompt.
 If the local estimate would have led to a different decision, the terminal
 shows both counts. An error or three-second timeout falls back to the local
-check. Ctrl+C discards the pending turn even if a reply is already buffered.
+check. Ctrl+C parks the unsent prompt for explicit `/queue resume` even if a
+count reply is already buffered.
 
 The additional request is skipped for short histories, unknown window
 sizes, prompts with submission hooks, unattended loops and the prompt
@@ -663,10 +668,10 @@ The input is a bounded multiline editor. `max_input_rows` controls its displayed
 | `Ctrl+D` | Quit from an empty prompt. |
 | `Ctrl+L` or `/clear` | Clear visible output without deleting the session. |
 
-Prompt submission during a foreground turn or compaction queues the text. Manage
-it with `/queue`, `/queue drop <n>`, `/queue resume`, and `/queue clear`. A failed
-turn or compaction pauses pending prompts; new prompts join that paused queue.
-Review it before resuming while idle, or clear it to start fresh.
+Prompt submission during a foreground turn or compaction queues the text. Use
+`/queue pause`, `/queue edit <n>`, `/queue move <from> <to>` or `/queue take <n>`
+to manage drafts. Failure or cancellation pauses unsent drafts. Review with
+`/queue`, then `/queue resume` while idle or `/queue clear` to start fresh.
 
 Type `/` for command completion. Use `//` when the intended prompt literally begins with `/`. Type `@` at a token boundary for project-file completion. On submit, selected `@path` mentions expand into bounded, root-scoped file context; the model receives the file contents as part of that turn.
 
@@ -772,9 +777,12 @@ Collect only after completing your own local pass. This reduces idle time and av
 2. Fan out read-only investigation.
 3. Inject the useful results.
 4. Ask the foreground agent for one reconciled design.
-5. Switch to Accept Edits or Auto.
-6. Implement in one checkout, or assign disjoint write jobs.
-7. Run a fresh read-only verification fan-out.
+5. Use `/plan review` and `/plan revise <feedback>` as needed. Approve
+   the reviewed revision, use `/plan off` and confirm your permission profile.
+6. Use `/plan implement` in one checkout, or assign disjoint write jobs.
+7. Preview the relevant checks with `/plan verify <command>`, confirm each
+   separately and inspect the exit codes and evidence with `/plan review`.
+8. Run a fresh read-only verification fan-out.
 
 This separates evidence gathering from mutation and makes permission transitions explicit.
 
@@ -802,7 +810,7 @@ Ask agents for conclusions, evidence paths, commands run, and unresolved risksâ€
 | Area | Shipped | Not yet shipped |
 | --- | --- | --- |
 | Automation | `packetcode run` one-turn execution, session resume, fail-closed approval, versioned JSON with total elapsed time and usage. | Optional provider/tool/approval phase timing for benchmark attribution. |
-| Agents | Bounded concurrent jobs, nested depth, persistence, cancellation, live transcripts, result lifecycle. | Resuming active execution after restart; arbitrary clarification questions. |
+| Agents | Bounded concurrent jobs, nested depth, persistence, cancellation, live transcripts, interactive questions and result lifecycle. | Resuming active execution after restart. |
 | Write isolation | Dedicated worktree from committed `HEAD` with confirmed local apply, fast-forward and cleanup. | Automatic transfers, conflict resolution, dirty-checkout cloning. |
 | Workflows | Versioned schema, offline validation, sequential phases, single/parallel steps, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets. | Explicit pipeline stages and a broader versioned example library. |
 | Terminal | Native scrollback, bounded live region, sanitized output, multiline fallbacks. | Uniform true Shift+Enter reporting across terminals. |

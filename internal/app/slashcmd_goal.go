@@ -196,7 +196,7 @@ func (a *App) goalDone() tea.Cmd {
 	key := strings.ToLower(reason)
 	switch {
 	case stop:
-		a.finishGoal(reason)
+		a.finishGoal("model report · unverified · " + reason)
 	case g.seen[key]:
 		a.finishGoal("no new progress · " + reason)
 	case len(a.queuedInputs) > 0:

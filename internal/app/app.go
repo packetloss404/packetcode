@@ -91,6 +91,10 @@ type statusLineMsg struct {
 
 type queuedInput struct {
 	goal *goalState
+	plan *planPrompt
+	// Invocation retains only the command line the user typed. Restore this
+	// when editing a skill or Markdown command, never the expanded body.
+	Invocation string
 	// Text is what the model receives. Display is what the transcript shows
 	// and what /queue lists; they differ for a skill expansion, where Text is
 	// the framed body and Display is the command the user typed.
@@ -246,6 +250,7 @@ type App struct {
 	// forced to read_only and turns carry a "propose a plan" instruction;
 	// planPrevProfile is the profile to restore when plan mode exits.
 	planMode        bool
+	plan            planState
 	planPrevProfile permissions.Profile
 
 	// Prompt history for Up/Down recall in the input bar. promptHistory is
@@ -313,7 +318,7 @@ type App struct {
 	operationStarted time.Time
 	queuedInputs     []queuedInput
 	parkedInputs     map[string][]queuedInput // manual drafts by inactive session, in memory only
-	queuePaused      bool                     // failures retain pending prompts until /queue resume
+	queuePaused      bool                     // only an explicit /queue resume drains paused prompts
 	preflight        *pendingPreflight
 
 	// /loop state. loops holds active loops by id; activeLoopID names the loop
@@ -397,6 +402,7 @@ func New(deps Deps) (*App, error) {
 	}
 	approver := newUIApprover()
 	approver.SetPermissionPolicy(policy)
+	deps.Tools.Register(tools.NewAskUserTool(approver, "", deps.Config.OutputFilter()))
 
 	// Context manager threshold comes from config; fall back to the
 	// library default (80%) when no config is wired (tests).
@@ -628,8 +634,14 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.worktreeBusy {
 			return a, nil
 		}
-		// Record every submission for Up/Down recall before it is dispatched.
-		a.recordHistory(msg.Text)
+		cmd, args, command := a.slashRegistry().Parse(msg.Text)
+		// Replies and one-use shell confirmations belong to a single request.
+		// Keep both out of prompt recall, including unsuccessful attempts.
+		if literalCommandInput(cmd, args) {
+			a.historyIdx, a.historyDraft = len(a.promptHistory), ""
+		} else {
+			a.recordHistory(msg.Text)
+		}
 		// Force-close the autocomplete popup at the start of the submit
 		// path so it doesn't linger across a send (the buffer is about
 		// to be reset anyway, but be explicit — cheaper than audit).
@@ -637,7 +649,7 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Slash commands are UI-side concerns: they don't hit the LLM.
 		// Intercept them before startTurn so /spawn, /jobs, /cancel etc.
 		// take effect immediately without invoking agent.Run.
-		if cmd, args, ok := a.slashRegistry().Parse(msg.Text); ok {
+		if command {
 			return a.handleSlashCommand(cmd, args, msg.Text)
 		}
 		if slashCommandText(msg.Text) {
@@ -702,6 +714,7 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.spinner.Stop()
 		a.flushGoalText()
 		a.conversation.FinaliseAgent()
+		a.finishPlanTurn()
 		if !a.turnFailed && !a.conversation.Verbose() {
 			if summary := a.activity.summary(); summary != "" {
 				a.conversation.AppendSystem(summary)
@@ -762,13 +775,17 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !ok || ls.stopped || ls.mode != loopInterval {
 			return a, nil // loop stopped or gone → stop ticking
 		}
-		if a.streaming || a.queuePaused {
+		if a.streaming || a.queuePaused || (slashCommandText(ls.body) && a.input.Value() != "") {
 			// The previous body is still running. Queueing another copy on
 			// every tick grew the queue without bound when the body outlasts
-			// the interval; skip this tick and try again on the next one.
+			// the interval. Also avoid overwriting a reclaimed draft with
+			// an automatic slash command.
 			return a, loopTick(ls.id, ls.interval)
 		}
 		return a, tea.Batch(a.runLoopBody(ls), loopTick(ls.id, ls.interval))
+
+	case planCheckDone:
+		return a.finishPlanCheck(msg)
 
 	case preflightDoneMsg:
 		return a.handlePreflightDone(msg)
@@ -901,6 +918,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case agentview.CancelMsg:
 		return a.handleAgentCancel(msg.JobID)
+
+	case agentview.AnswerMsg:
+		return a.handleAgentAnswer(msg.JobID)
 
 	case agentview.InjectMsg:
 		return a.handleAgentInject(msg.JobID)
@@ -1082,11 +1102,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if a.catalogSwitch != nil && (shortcut == "ctrl+c" || shortcut == "esc" && !a.modalOwnsKeyboard()) {
 		a.finishCatalogSwitch()
 		a.conversation.AppendSystem("model lookup cancelled")
-		if shortcut == "ctrl+c" {
-			a.clearQueuedInputs()
-		} else {
-			a.pauseQueuedInputs()
-		}
+		a.parkCancelledQueue()
 		return a, nil
 	}
 
@@ -1130,7 +1146,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if a.approval.Visible() && a.approvalOrigin == originForeground {
 				a.rejectVisibleApproval("cancelled")
 			}
-			a.clearQueuedInputs()
+			a.parkCancelledQueue()
 			a.showPendingApproval()
 			return a, nil
 		}
@@ -1356,6 +1372,11 @@ func (a *App) refreshAutocomplete() {
 		return
 	}
 
+	// Answers and verification commands are literal input, even with @.
+	if cmd, args, _ := parseSlashCommandFields(text); literalCommandInput(cmd, args) {
+		a.autocomplete.Close()
+		return
+	}
 	// File-mention completer: the token ending at the caret is "@query".
 	start, end, query, ok := activeMentionTokenAtCursor(text, a.input.CursorByteOffset())
 	if !ok {
@@ -1585,8 +1606,15 @@ func agentLoopDetection(cfg *config.Config) agent.LoopDetectionConfig {
 	)
 }
 
-// CancelPendingRequests closes independent UI operations after the event loop exits.
+// CancelPendingRequests stops foreground work and releases any interactive
+// waiters after the event loop exits, including a running local plan check.
 func (a *App) CancelPendingRequests() {
+	if a.cancelTurn != nil {
+		a.cancelTurn()
+	}
+	if a.approver != nil {
+		a.approver.closeQuestions()
+	}
 	if a.worktreeCancel != nil {
 		a.worktreeCancel()
 	}

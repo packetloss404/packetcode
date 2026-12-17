@@ -197,6 +197,9 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	// is below MaxDepth-1 (so its children would still be inside the
 	// cap). The SpawnAgentTool factory is threaded through extraTools.
 	var extraTools []tools.Tool
+	if asker, ok := parentApprover.(tools.Questioner); ok {
+		extraTools = append(extraTools, tools.NewAskUserTool(asker, j.ID, m.cfg.OutputFilter))
+	}
 	if spawnToolFactory != nil && j.Depth < maxDepth-1 {
 		if t := spawnToolFactory(j.ID, j.Depth, j.AllowWrite); t != nil {
 			extraTools = append(extraTools, t)
@@ -292,7 +295,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			m.updateActivity(j, "responding", inflightAssistant.String(), false, false)
 		case agent.EventToolCallProposed:
 			reasoningActive = false
-			needsApproval := j.AllowWrite
+			needsApproval := j.AllowWrite && ev.ToolCall.Name != "ask_user"
 			activity := "tool proposed"
 			if needsApproval {
 				activity = "needs approval"
@@ -302,6 +305,8 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			// Snapshot.AwaitingAnswer true for every pending approval and drew
 			// the question icon in Agent View for a plain y/n prompt.
 			m.updateActivity(j, activity, ev.ToolCall.Name, false, needsApproval)
+		case agent.EventQuestion:
+			m.updateActivity(j, "needs input", ev.Text, true, false)
 		case agent.EventToolCallApproved:
 			m.updateActivity(j, "tool approved", ev.ToolCall.Name, false, false)
 		case agent.EventToolCallRejected:
@@ -315,8 +320,18 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			if msg == "" {
 				msg = ev.ToolCall.Name
 			}
-			m.updateActivity(j, "tool executed", msg, false, false)
-			artifacts = appendToolArtifact(filter, artifacts, ev.ToolCall, ev.ToolResult, time.Now().UTC())
+			if ev.ToolCall.Name == "ask_user" {
+				// Keep answers in the requesting transcript, out of previews,
+				// activity snapshots and transferable job artifacts.
+				activity := "question answered"
+				if ev.ToolResult.IsError {
+					activity = "question unanswered"
+				}
+				m.updateActivity(j, activity, "", false, false)
+			} else {
+				m.updateActivity(j, "tool executed", msg, false, false)
+				artifacts = appendToolArtifact(filter, artifacts, ev.ToolCall, ev.ToolResult, time.Now().UTC())
+			}
 			inflightAssistant.Reset()
 		case agent.EventUsageUpdate:
 			if err := m.applyUsage(j, ev.Usage); err != nil {

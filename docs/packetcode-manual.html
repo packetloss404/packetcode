@@ -537,10 +537,21 @@ packetcode sugar login</code></pre>
         <h3 id="prompt-queue">Queue prompts while work is active</h3>
         <p>Submitting during an active foreground turn or compaction queues the prompt instead of interrupting it:</p>
         <pre><code>/queue
+/queue pause
+/queue move 2 1
+/queue edit 1
+/queue take 2
 /queue drop 2
 /queue resume
 /queue clear</code></pre>
-        <p>A failed turn or compaction pauses pending prompts. New prompts join the paused queue. Review it, then use <code>/queue resume</code> while idle, drop individual entries, or clear the queue to start fresh.</p>
+        <p>Use the numbers in <code>/queue</code>. Each page holds 20 entries. Use <code>/queue list 2</code> for the next page. Move a draft by giving its current and new positions. Edit fills the input with a command you can change and submit. Take puts the original prompt back in the input and removes it from the queue. Both pause any remaining drafts. To replace text directly, use <code>/queue edit 1 New text</code>. Automatic loop, goal and plan entries cannot be edited, taken or reordered.</p>
+        <p>A failed turn, failed compaction or cancellation pauses unsent drafts in memory until you resume or discard them. Cancelling token counting retains the original prompt. PacketCode never automatically replays an interrupted agent turn. New prompts join the paused queue. Review with <code>/queue</code> and use <code>/queue resume</code> while idle. Exiting clears drafts.</p>
+        <h3 id="answer-agent-questions">Answer an agent's question</h3>
+        <p>Interactive agents, including read-only jobs, can ask for clarification. Use <code>/answer</code> to list pending questions. Substitute the displayed ID and choose one reply.</p>
+        <pre><code>/answer q1 Keep the existing names
+/answer q1 --choice 2
+/answer q1 --skip</code></pre>
+        <p>Replies are literal text. They go to the requesting agent's transcript and provider. Never include secrets. Replying grants no tool permissions. Skipping or waiting five minutes ends the requesting turn or job.</p>
         <h3 id="side-questions-and-forks">Side questions and forks</h3>
         <p><code>/btw What does that error mean?</code> sends a separate, potentially billable question to the active model with up to eight recent chat excerpts. It has no tools. The answer and usage appear separately and stay out of the main chat history. Use <code>/btw --cancel</code> to cancel. The timeout is two minutes.</p>
         <p><code>/fork</code> continues a copy of the current conversation. Give a saved session ID to copy a different chat. Switching into or out of a fork clears session approvals and bypass mode. <code>/fork --worktree</code> keeps the original active and creates a local branch from committed HEAD. Uncommitted changes stay in the original checkout. Run the displayed resume command in the printed directory.</p>
@@ -662,6 +673,21 @@ supports_tools = true</code></pre>
 /trust off</code></pre>
         <p>Session policy commands do not rewrite the saved configuration. The approval menu offers Allow once, Allow exact command this session (or Allow this tool this session), and Reject this request. A remembered shell approval matches exact command text in any working directory; other remembered approvals cover all arguments and paths for that tool. Running jobs keep their existing policy, and explicit denies still apply. <code>/permissions reset</code> revokes session rules, exits temporary Plan or Bypass state, and restores the startup policy.</p>
 
+        <h3 id="plan-review-and-verification">Review and verify a plan</h3>
+        <pre><code>/plan on
+Plan the migration and identify affected files.
+/plan review
+/plan revise Include a rollback step
+/plan review
+/plan approve &lt;revision&gt;
+/plan off
+/plan implement</code></pre>
+        <p>Use the revision ID from the latest review. Approval records your decision. It grants no tool permissions and starts no work. Check the restored permission profile after <code>/plan off</code> before asking for implementation.</p>
+        <pre><code>/plan verify go test ./...
+/plan verify --run &lt;code&gt;
+/plan review</code></pre>
+        <p>Read the exact local shell command and directory, then use the single-use confirmation code within two minutes. Even a test can change files. Deny rules and hooks apply. Review lists the six most recent distinct checks with exit status and up to 2 KiB of sanitized output each. Each result applies to the command at run time. Missing, interrupted and stale results are unverified. Recheck after external changes. Changing chats or exiting clears the plan and evidence.</p>
+
         <h3 id="permission-rules">Persistent policy rules</h3>
         <pre><code>[permissions]
 profile = "accept_edits"
@@ -769,6 +795,7 @@ action = "ask"</code></pre>
               <tr><td><kbd>P</kbd></td><td>Peek at output.</td></tr>
               <tr><td><kbd>Enter</kbd> or <kbd>O</kbd></td><td>Open the transcript.</td></tr>
               <tr><td><kbd>C</kbd></td><td>Cancel an active agent.</td></tr>
+              <tr><td><kbd>A</kbd></td><td>Open the selected job's question in chat.</td></tr>
               <tr><td><kbd>I</kbd></td><td>Inject a terminal result into foreground context.</td></tr>
               <tr><td><kbd>X</kbd> or <kbd>D</kbd></td><td>Ignore a completed result.</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>Clear a draft, return to the list, or close Agent View.</td></tr>
@@ -799,7 +826,7 @@ git cherry-pick &lt;commit&gt;</code></pre>
         </div>
 
         <h3 id="agent-limits">Limits and persistence</h3>
-        <p>Defaults are four concurrent jobs, nesting depth two, and 32 jobs per process run. Job snapshots persist under <code>~/.packetcode/jobs/</code>. Jobs active during an unclean exit recover as cancelled rather than resuming, and can be explicitly re-run with <code>/jobs resubmit</code>. Remote jobs are process-lifetime execution: there is no daemon or SSH reconnect-and-continue loop, and detached remote descendants may require operator cleanup. Arbitrary sub-agent clarification questions and foreground streaming of sub-agent output are not implemented.</p>
+        <p>Defaults are four concurrent jobs, nesting depth two, and 32 jobs per process run. Job snapshots persist under <code>~/.packetcode/jobs/</code>. After an unclean exit, interrupted running jobs recover as abandoned and jobs that never started as cancelled. Use <code>/jobs resubmit</code> for eligible jobs. Remote jobs run only during this process. Detached remote descendants may require operator cleanup. Live output stays in the job transcript.</p>
       </section>
 
       <section id="workflows" aria-labelledby="workflows-title">
@@ -1118,7 +1145,7 @@ packetcode doctor --check project,state.worktrees</code></pre>
             <thead><tr><th>Area</th><th>Shipped</th><th>Not yet shipped</th></tr></thead>
             <tbody>
               <tr><td>Automation</td><td><code>packetcode run</code>, session resume, fail-closed approval, versioned JSON with total elapsed time and usage.</td><td>Optional provider/tool/approval phase timing for benchmark attribution.</td></tr>
-              <tr><td>Agents</td><td>Bounded concurrent jobs, nesting, persistence, cancellation, live transcripts, result lifecycle.</td><td>Resume execution after restart; arbitrary clarification questions.</td></tr>
+              <tr><td>Agents</td><td>Bounded concurrent jobs, nesting, persistence, cancellation, live transcripts, questions and result lifecycle.</td><td>Resume execution after restart.</td></tr>
               <tr><td>Write isolation</td><td>Dedicated worktree/branch from committed <code>HEAD</code>.</td><td>Automatic apply/merge, cleanup, conflict resolution, dirty-checkout cloning.</td></tr>
               <tr><td>Workflows</td><td>Versioned schema, offline validation, sequential phases, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets.</td><td>Explicit pipeline stages and a broader example library.</td></tr>
               <tr><td>Terminal</td><td>Native scrollback, bounded live region, sanitized output, multiline fallbacks.</td><td>Uniform true Shift+Enter across terminals.</td></tr>
@@ -1172,7 +1199,8 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td>Computers</td><td><code>/computers</code>, <code>/computers ssh ...</code>, <code>packetcode --computer production</code></td></tr>
               <tr><td>Workflow</td><td><code>/workflows validate &lt;name&gt;</code>, <code>/workflows run --computer production review</code>, <code>/workflows list</code>, <code>/workflows stop all</code></td></tr>
               <tr><td>Repeat work</td><td><code>/loop Continue until complete</code>, <code>/loop 10m /workflows run review</code>, <code>/loop list</code>, <code>/loop stop all</code></td></tr>
-              <tr><td>Pending prompts</td><td><code>/queue</code>, <code>/queue drop &lt;n&gt;</code>, <code>/queue resume</code>, <code>/queue clear</code></td></tr>
+              <tr><td>Pending prompts</td><td><code>/queue</code>, <code>/queue pause</code>, <code>/queue edit 1</code>, <code>/queue move 2 1</code>, <code>/queue take 2</code>, <code>/queue resume</code></td></tr>
+              <tr><td>Questions and plans</td><td><code>/answer</code>, <code>/plan review</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code>, <code>/plan verify &lt;command&gt;</code></td></tr>
               <tr><td>Sessions/context</td><td><code>/sessions</code>, <code>/sessions resume &lt;id&gt;</code>, <code>/sessions rename &lt;name&gt;</code>, <code>/compact --keep 10</code></td></tr>
               <tr><td>Usage/recovery</td><td><code>/cost</code>, <code>/cost reset --yes</code>, <code>/undo</code>, <code>/transcript</code></td></tr>
               <tr><td>Ollama</td><td><code>/ollama status</code>, <code>/ollama models</code>, <code>/ollama ps</code>, <code>/ollama pull &lt;model&gt;</code></td></tr>
@@ -1209,12 +1237,16 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/computers [status &lt;name&gt;|ssh ...|remove ...]</code></td><td>Manage Packet Computers; use <code>packetcode --computer &lt;name&gt;</code> for a foreground SSH workspace.</td></tr>
               <tr><td><code>/workflows [run [--computer name] &lt;name&gt;|validate &lt;name&gt;|list|stop [id|all]|&lt;id&gt;]</code></td><td>Validate, run, or inspect local or remote workflows.</td></tr>
               <tr><td><code>/loop [interval] &lt;prompt|/command&gt;</code></td><td>Repeat work; use <code>list</code> or <code>stop</code>.</td></tr>
-              <tr><td><code>/queue [drop &lt;n&gt;|resume|clear]</code></td><td>Inspect, resume, or clear queued foreground prompts.</td></tr>
+              <tr><td><code>/queue [list [page]|pause|resume|clear]</code></td><td>Inspect or control queued prompts.</td></tr>
+              <tr><td><code>/queue edit &lt;n&gt; [text]</code>, <code>/queue move &lt;from&gt; &lt;to&gt;</code>, <code>/queue take &lt;n&gt;</code>, <code>/queue drop &lt;n&gt;</code></td><td>Edit, reorder, reclaim or drop a draft.</td></tr>
+              <tr><td><code>/answer [id &lt;text&gt;|id --choice N|id --skip]</code></td><td>List, answer or skip questions.</td></tr>
               <tr><td><code>/sessions</code>, <code>resume</code>, <code>rename</code>, <code>delete &lt;id&gt; --yes</code></td><td>Manage saved sessions.</td></tr>
               <tr><td><code>/new</code>, <code>/resume</code>, <code>/instructions</code></td><td>Start or select a chat and inspect project guidance.</td></tr>
               <tr><td><code>/context</code>, <code>/compact [--preview] [--keep N]</code>, <code>/compact --restore</code></td><td>Check token counts, preview, compact or recover history.</td></tr>
               <tr><td><code>/cost [reset [--yes]]</code>, <code>/undo</code></td><td>Manage usage and latest native backup.</td></tr>
               <tr><td><code>/plan [on|off]</code>, <code>/permissions ...</code>, <code>/trust [on|off]</code></td><td>Control session policy.</td></tr>
+              <tr><td><code>/plan review</code>, <code>/plan revise &lt;feedback&gt;</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code></td><td>Review a plan and start it separately.</td></tr>
+              <tr><td><code>/plan verify &lt;command&gt;</code>, <code>/plan verify --run &lt;code&gt;</code></td><td>Preview and confirm a local check.</td></tr>
               <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;]</code></td><td>Inspect or manage Ollama.</td></tr>
               <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect, or restart stdio MCP servers.</td></tr>
               <tr><td><code>/statusline [refresh]</code>, <code>/transcript</code>, <code>/clear</code>, <code>/help</code></td><td>Inspect or control the interface.</td></tr>

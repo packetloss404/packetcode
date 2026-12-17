@@ -240,8 +240,13 @@ func TestPreflightCancelInFlight(t *testing.T) {
 	}
 	r.app.Update(input.SubmitMsg{Text: "second"})
 	r.app.handleKey(tea.KeyMsg{Type: tea.KeyCtrlC})
+	r.app.handleKey(tea.KeyMsg{Type: tea.KeyCtrlC})
 	require.True(t, r.app.streaming)
-	require.Empty(t, r.app.queuedInputs)
+	require.True(t, r.app.queuePaused)
+	require.Len(t, r.app.queuedInputs, 2)
+	require.Equal(t, "first", r.app.queuedInputs[0].Text)
+	require.Empty(t, r.app.queuedInputs[0].CompactSessionID)
+	require.Equal(t, "second", r.app.queuedInputs[1].Text)
 	deadline := time.After(testwait.Timeout(time.Second))
 	for {
 		select {
@@ -249,6 +254,8 @@ func TestPreflightCancelInFlight(t *testing.T) {
 			if reply, ok := msg.(preflightDoneMsg); ok {
 				r.app.Update(reply)
 				require.False(t, r.app.streaming)
+				require.Len(t, r.app.queuedInputs, 2)
+				require.True(t, r.app.queuePaused)
 				require.Empty(t, p.generated)
 				require.Empty(t, r.sessions.Current().ContextSamples)
 				return

@@ -32,11 +32,21 @@ Jobs are grouped into Needs Input, Working, Completed, Failed, and Cancelled. Ro
 | `p` | Peek at current/completed output. |
 | Enter or `o` | Open transcript. |
 | `c` | Cancel an active job. |
+| `a` | Return to chat to answer the selected job's question. |
 | `i` | Inject a completed result into foreground context. |
 | `x` | Ignore a completed result. |
 | Esc | Clear draft or return to chat. |
 
 Live snapshots use monotonic sequence numbers so stale asynchronous updates do not overwrite newer activity. Each job owns a bounded `todo_write` list; its row shows completed/total items and the current in-progress (or next pending) item. The list persists with the job record, so an abandoned run retains the plan it was working through.
+
+## Questions
+
+Read-only and write jobs can ask questions. Press `a` on a waiting job to
+open the question and prefill `/answer <id>` when the input is empty. Use
+`/answer` to see all pending questions. Replies use question IDs, even if a
+job asks again. An answer goes to the requesting transcript and provider.
+Tool permissions remain unchanged. Skipping a question or waiting five
+minutes ends the job.
 
 ## Result Lifecycle
 
@@ -54,7 +64,6 @@ Artifact manifests summarize file changes, commands/tests, searches, child jobs,
   **abandoned** — its outcome was never observed — and a job that was only
   queued recovers as cancelled, because it provably never started. Neither is
   resumed; `/jobs resubmit` starts a new job instead.
-- Arbitrary clarification questions from a sub-agent are not implemented.
 - Live sub-agent output stays in its transcript instead of foreground chat.
 - Renaming, pinning, and grouping by future Packet Computer are deferred.
 

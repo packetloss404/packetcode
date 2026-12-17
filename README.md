@@ -426,12 +426,26 @@ Type a prompt and press `Enter`; use `Ctrl+J` or `\` then `Enter` for a portable
 | `Ctrl+D` | Quit from an empty prompt. |
 | `Ctrl+L` | Clear the visible transcript without deleting the session. |
 
-Prompts submitted during an active turn or compaction queue in order. A failed
-turn or compaction pauses pending prompts, and new prompts join that paused
-queue. Use `/queue` to review, `/queue drop <n>` to remove an entry,
-`/queue resume` while idle to continue, or `/queue clear` to start fresh.
+Prompts submitted during an active turn or compaction queue in order. Use
+`/queue pause` to hold them, `/queue edit 2` to revise the second draft,
+`/queue move 2 1` to put it first or `/queue take 2` to return it to the
+input bar. Failure or cancellation pauses unsent drafts in memory. Review
+them with `/queue` and use `/queue resume` while idle or `/queue clear`.
 After an automatic summary fails, resuming sends the affected prompt once
 without repeating that summary. Run `/compact --keep 4` first if space is tight.
+
+An agent can ask for clarification while it works. Use `/answer` to list
+questions, then `/answer q1 --choice 2`, `/answer q1 your reply` or
+`/answer q1 --skip` with the displayed ID. Replies go to the requesting
+agent's transcript and provider. Leave secrets out. Each question expires
+after five minutes. Tool approvals are separate.
+
+To plan a change, use `/plan on` and describe the task. Inspect the draft
+with `/plan review`, request changes with `/plan revise <feedback>` or
+approve its revision. Use `/plan off` to restore your previous permissions,
+then `/plan implement` to start work. For [verification](docs/manual.md#plan-before-editing),
+preview a local command with `/plan verify go test ./...` and confirm it
+separately. Review the outcome with `/plan review`.
 
 Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Type `/` for command completion, or `//model` to send `/model` as prompt text.
 
@@ -623,8 +637,11 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/computers remove <name> --yes` | Remove a computer record. |
 | `/workflows [run [--computer <name>] <name>\|validate <name>\|list\|stop [id\|all]\|<id>]` | Validate, run, and inspect local or remote workflows. |
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop`. |
-| `/plan [on\|off]` | Toggle read-only planning mode. |
-| `/queue [drop <n>\|resume\|clear]` | Inspect, resume, or clear queued prompts. |
+| `/plan [on\|off]`, `/plan review`, `/plan revise <feedback>` | Draft and review a plan read-only. |
+| `/plan approve <revision>`, `/plan implement`, `/plan verify <command>` | Approve, implement and check a plan in separate steps. |
+| `/queue [list [page]\|pause\|resume\|clear]` | Inspect or control queued prompts. |
+| `/queue edit <n> [text]`, `/queue move <from> <to>`, `/queue take <n>`, `/queue drop <n>` | Edit, reorder, reclaim or remove a draft. |
+| `/answer [id <text>\|id --choice N\|id --skip]` | List or answer questions from foreground and background agents. |
 | `/sessions` | List, resume, rename, or delete sessions. |
 | `/new`, `/resume [id\|--legacy]` | Start a fresh chat or find a previous one. |
 | `/instructions [review [dir]\|allow <code>\|refresh\|off]` | Review and enable local AGENTS.md guidance. |

@@ -37,10 +37,16 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/sessions resume <id>` | Resume by full ID or unique prefix. |
 | `/sessions rename <name>` | Rename current session. |
 | `/sessions delete <id> --yes` | Delete a session. |
-| `/queue` | List queued prompts. |
+| `/queue`, `/queue list [page]` | List 20 prompts per page with one-based positions. |
+| `/queue pause` | Hold pending prompts after the current turn. |
+| `/queue edit <n> [new text]` | Replace the text directly or pause and prefill the edit command. |
+| `/queue move <from> <to>` | Move a draft to a new position. |
+| `/queue take <n>` | Put the original draft in the input and pause remaining entries. |
 | `/queue drop <n>` | Drop one queued prompt. |
 | `/queue resume` | Continue a paused queue while idle. |
 | `/queue clear` | Clear queued prompts. |
+| `/answer` | List questions with source, ID and choices. |
+| `/answer <id> <text>`, `/answer <id> --choice N`, `/answer <id> --skip` | Reply to one requesting agent or stop that request. |
 | `/context` | Show estimated context by category and the latest recorded request counts. |
 | `/compact [--preview] [--keep N]` | Preview the retained tail locally or request a summary. |
 | `/compact --restore` | Restore the last saved pre-compaction transcript, keeping subsequent turns. |
@@ -49,9 +55,11 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/transcript` | Open the saved transcript. |
 | `/clear` | Clear visible output only. |
 
-Failed turns and compaction pause pending prompts. New prompts join the paused
-queue; `/queue clear` or dropping the last entry clears the pause. Clearing
-the display or switching sessions does not resume queued work.
+Failure or cancellation pauses unsent prompts. New prompts join the paused
+queue. `/queue clear` or dropping the last entry clears the pause. Drafts
+stay in memory until exit and belong to their chat. Automatic loop, goal and
+plan entries cannot be edited, moved or reclaimed. Use `/queue`, `/answer`
+and `/plan` directly. Loops cannot run those commands.
 
 ## Agents and Orchestration
 
@@ -80,6 +88,9 @@ the display or switching sessions does not resume queued work.
 | Command | Action |
 | --- | --- |
 | `/plan [on\|off]` | Toggle read-only planning. |
+| `/plan review`, `/plan revise <feedback>` | Inspect the current draft and local results or request a replacement. |
+| `/plan approve <revision>`, `/plan implement` | Record approval. After leaving plan mode, start a turn under the current policy. |
+| `/plan verify <command>`, `/plan verify --run <code>` | Preview a local shell check and confirm it within two minutes. |
 | `/trust [on\|off]` | Show/set Bypass Permissions. |
 | `/permissions` | Show current policy. |
 | `/permissions profile <name>` | Change session profile. |
