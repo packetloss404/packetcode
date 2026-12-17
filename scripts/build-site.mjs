@@ -24,12 +24,15 @@ const references = [
 ];
 const captures = ['chat', 'approval', 'agents', 'models'];
 
-// The manual links to Markdown that uses paths relative to the full checkout.
-// Retain local references and use the repository for omitted documents/tools.
-function siteMarkdown(source, text) {
+// Keep links local in the offline manual. Only the published copies need
+// repository URLs for documents outside the site's public file list.
+function siteReference(source, text) {
   const repo = 'https://github.com/packetloss404/packetcode/blob/main/';
   const base = new URL(source, repo);
-  return text.replace(/(\]\(|\b(?:href|src)=["'])([^\s)"']+)/g, (match, start, href) => {
+  const links = source.endsWith('.html')
+    ? /(<a\b[^>]*?\bhref=["'])([^"']+)/gi
+    : /(\]\(|\b(?:href|src)=["'])([^\s)"']+)/g;
+  return text.replace(links, (match, start, href) => {
     if (/^(?:[a-z]+:|#|\/)/i.test(href)) return match;
     const url = new URL(href, base);
     const path = url.href.slice(repo.length).split(/[?#]/)[0];
@@ -50,8 +53,8 @@ async function publishFile(source, destination) {
   }
   const target = join(output, destination);
   await mkdir(dirname(target), { recursive: true });
-  if (source.endsWith('.md')) {
-    await writeFile(target, siteMarkdown(source, await readFile(input, 'utf8')));
+  if (source.endsWith('.md') || source === 'docs/packetcode-manual.html') {
+    await writeFile(target, siteReference(source, await readFile(input, 'utf8')));
   } else {
     await copyFile(input, target);
   }

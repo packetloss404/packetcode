@@ -177,8 +177,8 @@ Before extracting a manual download, [verify the signature and archive
 checksum](docs/releases.md#verifying-a-download). The release signing key
 fingerprint is `SHA256:FKdVNbsgpwbn4DWKWv2YLVIqbeU2HTUJJLPWMDDV0ls`.
 
-The checksum file is signed, but the binaries themselves are not: packetcode
-publishes no Apple Developer ID or Authenticode certificate yet. A macOS
+The OpenSSH signature covers the archive checksums. PacketCode does not
+yet ship Apple Developer ID or Windows Authenticode signatures. A macOS
 download from a browser therefore arrives quarantined and Gatekeeper will
 refuse to run it until you clear the flag with
 `xattr -d com.apple.quarantine ./packetcode`, and Windows shows a SmartScreen

@@ -63,6 +63,10 @@ test('static build includes only public references and the four release images',
   ]);
   await page.locator('a[href="docs/packetcode-manual.html#architecture"]').click();
   await expect(page.locator('#architecture')).toBeVisible();
+  const repoDocs = 'https://github.com/packetloss404/packetcode/blob/main/docs/';
+  for (const target of ['security.md#local-shell-sandbox', 'mcp.md#streamable-http']) {
+    await expect(page.locator(`a[href="${repoDocs}${target}"]`).first()).toBeAttached();
+  }
   const linked = await page.locator('a[href]:not([href^="#"])').evaluateAll(links => links
     .map(link => new URL(link.href)).filter(url => url.origin === location.origin).map(url => url.href));
   for (const url of new Set(linked)) expect((await request.get(url)).ok(), url).toBe(true);

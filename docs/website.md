@@ -24,7 +24,8 @@ offline HTML manual. It generates `.nojekyll` and leaves other files
 in `dist/`, including compiled release artifacts, intact. Generated output is
 ignored by Git and is rebuilt for every deployment.
 
-The build rewrites links in the published Markdown copies. Screenshots use
+The build rewrites links in the published manual and Markdown copies. The
+offline manual retains its relative links within the checkout. Screenshots use
 the site's shared image directory. Links to documents omitted from the
 public file list open the corresponding source on GitHub.
 
