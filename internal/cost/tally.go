@@ -32,6 +32,7 @@ import (
 
 // Tally is the on-disk root document.
 type Tally struct {
+	Recent       []Receipt               `json:"recent_receipts,omitempty"`
 	Daily        map[string][]DailyUsage `json:"daily,omitempty"`
 	HistorySince int64                   `json:"history_since,omitempty"`
 	Sessions     map[string]SessionCost  `json:"sessions"`
@@ -47,7 +48,7 @@ type SessionCost struct {
 	Output int `json:"output"`
 	// CacheCreation and CacheRead are the cached-input subsets of Input, not
 	// additions to it — every provider that reports them counts them inside
-	// its prompt total. priced() bills them at the cache rates rather than
+	// its prompt total. price() bills them at the cache rates rather than
 	// the fresh input rate, and never adds them on top. Omitted when zero so
 	// tallies written before cache plumbing keep their original shape, and
 	// so absent fields decode to zero rather than to a wrong number.
@@ -62,12 +63,15 @@ type SessionCost struct {
 // Legacy tallies have no shares; their existing usage remains attributed to
 // the label they stored, since earlier model switches cannot be recovered.
 type ModelUsage struct {
-	Input         int    `json:"input"`
-	Output        int    `json:"output"`
-	CacheCreation int    `json:"cache_creation,omitempty"`
-	CacheRead     int    `json:"cache_read,omitempty"`
-	Provider      string `json:"provider"`
-	Model         string `json:"model"`
+	// Quoted is the subset that has an immutable request-time estimate.
+	// A legacy model bucket can contain usage from both sides of an upgrade.
+	Quoted        *QuotedUsage `json:"quoted,omitempty"`
+	Input         int          `json:"input"`
+	Output        int          `json:"output"`
+	CacheCreation int          `json:"cache_creation,omitempty"`
+	CacheRead     int          `json:"cache_read,omitempty"`
+	Provider      string       `json:"provider"`
+	Model         string       `json:"model"`
 }
 
 // Empty returns a fresh tally rooted at the current time.
@@ -114,9 +118,8 @@ func (t *Tally) Save(path string) error {
 	return atomicfile.Write(path, data, 0o600, ".tally.*.json.tmp")
 }
 
-// PricingFunc returns USD per 1M tokens for (provider, model). Callers (the
-// agent or app shell) supply this lookup so the tally can be re-priced
-// against whichever provider is active now.
+// PricingFunc looks up USD per 1M tokens for legacy totals that lack a
+// captured rate. New receipts retain their original per-request estimate.
 type PricingFunc func(providerSlug, modelID string) (inputPer1M, outputPer1M float64)
 
 // CacheRateFunc returns the multipliers on the input rate for tokens served
@@ -161,7 +164,7 @@ func (t *Tracker) RecordUsage(sessionID, providerSlug, modelID string, input, ou
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	cur := t.tally.Sessions[sessionID]
-	return t.recordUsageLocked(sessionID, providerSlug, modelID, input, output, cur.CacheCreation, cur.CacheRead)
+	return t.recordUsageLocked(sessionID, providerSlug, modelID, input, output, cur.CacheCreation, cur.CacheRead, nil)
 }
 
 // RecordUsageWithCache applies the high-water-mark rule for the given
@@ -175,7 +178,7 @@ func (t *Tracker) RecordUsage(sessionID, providerSlug, modelID string, input, ou
 func (t *Tracker) RecordUsageWithCache(sessionID, providerSlug, modelID string, input, output, cacheCreation, cacheRead int) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.recordUsageLocked(sessionID, providerSlug, modelID, input, output, cacheCreation, cacheRead)
+	return t.recordUsageLocked(sessionID, providerSlug, modelID, input, output, cacheCreation, cacheRead, nil)
 }
 
 // RecordReceipt adds only this request. A resumed session can have older
@@ -183,11 +186,11 @@ func (t *Tracker) RecordUsageWithCache(sessionID, providerSlug, modelID string, 
 func (t *Tracker) RecordReceipt(sessionID, slug, model string, input, output, creation, read int) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	cur := t.tally.Sessions[sessionID]
-	return t.recordUsageLocked(sessionID, slug, model, cur.Input+input, cur.Output+output, cur.CacheCreation+creation, cur.CacheRead+read)
+	delta := ModelUsage{Provider: slug, Model: model, Input: input, Output: output, CacheCreation: creation, CacheRead: read}
+	return t.recordQuoteLocked(sessionID, delta, 0, t.legacyQuote(delta))
 }
 
-func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, input, output, cacheCreation, cacheRead int) error {
+func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, input, output, cacheCreation, cacheRead int, receipt *Receipt) error {
 	cur := t.tally.Sessions[sessionID]
 	if len(cur.UsageByModel) == 0 && (cur.Input > 0 || cur.Output > 0 || cur.CacheCreation > 0 || cur.CacheRead > 0) {
 		cur.UsageByModel = []ModelUsage{{
@@ -200,8 +203,13 @@ func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, inp
 		CacheCreation: max(0, cacheCreation-cur.CacheCreation), CacheRead: max(0, cacheRead-cur.CacheRead),
 		Provider: providerSlug, Model: modelID,
 	}
-	if delta.Input > 0 || delta.Output > 0 || delta.CacheCreation > 0 || delta.CacheRead > 0 {
-		t.recordDay(time.Now(), delta)
+	if receipt != nil || delta.Input > 0 || delta.Output > 0 || delta.CacheCreation > 0 || delta.CacheRead > 0 {
+		if receipt != nil {
+			t.appendReceipt(*receipt)
+			t.addDay(receipt.At, delta, receipt.Quote)
+		} else {
+			t.recordDay(time.Now(), delta)
+		}
 		index := -1
 		for i, usage := range cur.UsageByModel {
 			if usage.Provider == providerSlug && usage.Model == modelID {
@@ -210,6 +218,7 @@ func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, inp
 			}
 		}
 		if index < 0 {
+			index = len(cur.UsageByModel)
 			cur.UsageByModel = append(cur.UsageByModel, delta)
 		} else {
 			usage := &cur.UsageByModel[index]
@@ -217,6 +226,13 @@ func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, inp
 			usage.Output += delta.Output
 			usage.CacheCreation += delta.CacheCreation
 			usage.CacheRead += delta.CacheRead
+		}
+		if receipt != nil {
+			share := &cur.UsageByModel[index]
+			if share.Quoted == nil {
+				share.Quoted = &QuotedUsage{}
+			}
+			share.Quoted.add(*receipt)
 		}
 	}
 	if input > cur.Input {
@@ -242,18 +258,18 @@ func (t *Tracker) SessionCost(sessionID string) float64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	sc := t.tally.Sessions[sessionID]
-	return t.priced(sc)
+	usd, _ := t.price(sc)
+	return usd
 }
 
-// TotalCost sums every session's cost using the current pricing function.
-// Pricing changes propagate immediately — historical token counts stay,
-// but their dollar value is computed at read time.
+// TotalCost sums recorded quotes. Only legacy totals use the current rates.
 func (t *Tracker) TotalCost() float64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var total float64
 	for _, sc := range t.tally.Sessions {
-		total += t.priced(sc)
+		usd, _ := t.price(sc)
+		total += usd
 	}
 	return total
 }
@@ -270,7 +286,8 @@ func (t *Tracker) SessionCostsForIDs(ids []string) float64 {
 		if !ok {
 			continue
 		}
-		total += t.priced(sc)
+		usd, _ := t.price(sc)
+		total += usd
 	}
 	return total
 }
@@ -310,6 +327,7 @@ func (t *Tracker) Breakdown() []Entry {
 			// label without adding a bucket. Label the actual usage instead.
 			providerSlug, modelID = sc.UsageByModel[0].Provider, sc.UsageByModel[0].Model
 		}
+		usd, unpriced := t.price(sc)
 		out = append(out, Entry{
 			SessionID:     id,
 			Input:         sc.Input,
@@ -319,7 +337,8 @@ func (t *Tracker) Breakdown() []Entry {
 			Provider:      providerSlug,
 			Model:         modelID,
 			ModelCount:    len(sc.UsageByModel),
-			USD:           t.priced(sc),
+			USD:           usd,
+			Unpriced:      unpriced,
 		})
 	}
 	return out
@@ -338,35 +357,46 @@ type Entry struct {
 	Model         string
 	ModelCount    int
 	USD           float64
+	Unpriced      bool
 }
 
-func (t *Tracker) priced(sc SessionCost) float64 {
-	if len(sc.UsageByModel) > 0 {
-		var total float64
-		for _, usage := range sc.UsageByModel {
-			total += t.pricedUsage(usage)
-		}
-		return total
+func (t *Tracker) price(sc SessionCost) (total float64, unpriced bool) {
+	if len(sc.UsageByModel) == 0 {
+		sc.UsageByModel = []ModelUsage{{Input: sc.Input, Output: sc.Output, CacheCreation: sc.CacheCreation,
+			CacheRead: sc.CacheRead, Provider: sc.Provider, Model: sc.Model}}
 	}
-	return t.pricedUsage(ModelUsage{
-		Input: sc.Input, Output: sc.Output, CacheCreation: sc.CacheCreation, CacheRead: sc.CacheRead,
-		Provider: sc.Provider, Model: sc.Model,
-	})
+	for _, u := range sc.UsageByModel {
+		if q := u.Quoted; q != nil {
+			total += q.USD
+			unpriced = unpriced || q.Unpriced
+			u.Input = max(0, u.Input-q.Input)
+			u.Output = max(0, u.Output-q.Output)
+			u.CacheRead = max(0, u.CacheRead-q.CacheRead)
+			u.CacheCreation = max(0, u.CacheCreation-q.CacheCreation)
+		}
+		if u.Input > 0 || u.Output > 0 {
+			q := t.legacyQuote(u)
+			total += q.USD
+			unpriced = unpriced || !q.Known
+		}
+	}
+	return total, unpriced
 }
 
-func (t *Tracker) pricedUsage(sc ModelUsage) float64 {
+func (t *Tracker) legacyQuote(sc ModelUsage) provider.Quote {
 	if t.pricing == nil {
-		return 0
+		return provider.Quote{Source: "unknown"}
 	}
 	in, out := t.pricing(sc.Provider, sc.Model)
-	// Cached input is a subset of Input billed at a fraction of the fresh
-	// rate. The session and job tallies were corrected to use
-	// provider.EstimateCost; this tally carried the old formula, so /cost and
-	// the statusline showed a different dollar figure from the session for
-	// the same tokens -- roughly 6x on a cache-heavy run.
+	// Legacy aggregates preserve cache counts but have no tier boundaries.
 	read, write := provider.CacheReadMultiplier, provider.CacheWriteMultiplier
 	if t.cacheRates != nil {
 		read, write = t.cacheRates(sc.Provider, sc.Model)
 	}
-	return provider.EstimateCost(sc.Input, sc.Output, sc.CacheRead, sc.CacheCreation, in, out, read, write)
+	return provider.Quote{
+		Source: "legacy", Tier: "standard",
+		Known:      (in > 0 || sc.Input == 0) && (out > 0 || sc.Output == 0),
+		InputPer1M: in, OutputPer1M: out, CacheReadPer1M: in * read, CacheWritePer1M: in * write,
+		USD: provider.EstimateCost(sc.Input, sc.Output, sc.CacheRead, sc.CacheCreation, in, out, read, write),
+	}
 }

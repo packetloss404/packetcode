@@ -103,6 +103,7 @@ func (a *App) statusLineSnapshot() statusline.Snapshot {
 		// Keep the estimate paired with this transcript across /resume.
 		// The shared /cost tally also contains other chats and background jobs.
 		chatCost.TotalCostUSD = cur.Cost.TotalUSD
+		chatCost.Unpriced = cur.Cost.Unpriced
 		// Current context occupancy (see refreshTopBar) — matches the top
 		// bar so the two gauges never disagree.
 		used = cur.TokenUsage.ContextTokens

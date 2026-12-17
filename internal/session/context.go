@@ -13,8 +13,9 @@ const contextSampleLimit = 32
 // RequestContext carries the active window and optional local estimates.
 // Estimates never enter provider.Usage, the cost tracker or job budgets.
 type RequestContext struct {
-	Measured        bool // Inclusive totals present, including a real zero.
-	Unconfirmed     bool // Dispatched without a trustworthy final receipt.
+	Quote           *provider.Quote // Captured for this request only, never an extrapolation from the context gauge.
+	Measured        bool            // Inclusive totals present, including a real zero.
+	Unconfirmed     bool            // Dispatched without a trustworthy final receipt.
 	Window          int
 	EstimatedInput  int
 	EstimatedOutput int

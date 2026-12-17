@@ -39,7 +39,7 @@ func subcommands() []subcommand {
 		{
 			name:    "run",
 			args:    "[flags] <prompt...>",
-			summary: "run one non-interactive agent turn and print the final response",
+			summary: "run one non-interactive turn with text, --json or --jsonl progress",
 			run:     func(a []string, o, e io.Writer) int { return runRunCommand(a, o, e) },
 		},
 		{

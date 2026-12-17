@@ -29,8 +29,8 @@ func TestProvider_PricingKnownAndUnknown(t *testing.T) {
 	assert.Equal(t, 30.00, out)
 
 	in, out = p.Pricing("totally-made-up")
-	assert.Equal(t, 3.00, in, "unknown models should hit conservative fallback")
-	assert.Equal(t, 15.00, out)
+	assert.Zero(t, in)
+	assert.Zero(t, out)
 }
 
 func TestProvider_ContextWindowAndSupportsTools(t *testing.T) {

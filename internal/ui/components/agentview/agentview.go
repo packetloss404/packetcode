@@ -51,9 +51,10 @@ type Job struct {
 	CreatedAt, UpdatedAt, FinishedAt time.Time
 	// Tokens are cumulative API usage across all turns of this background
 	// job. They are billing totals, not foreground context-window occupancy.
-	Tokens  struct{ Input, Output int }
-	CostUSD float64
-	Depth   int
+	Tokens       struct{ Input, Output int }
+	CostUSD      float64
+	CostUnpriced bool
+	Depth        int
 	// NeedsApproval and NeedsInput are mutually exclusive here, unlike the
 	// jobs.Snapshot fields they come from: a job blocked on a tool approval
 	// sets both there, which left the view with no way to say "this agent
@@ -217,6 +218,7 @@ func fromSnapshot(s jobspkg.Snapshot) Job {
 		UpdatedAt:      s.UpdatedAt,
 		FinishedAt:     s.FinishedAt,
 		CostUSD:        s.CostUSD,
+		CostUnpriced:   s.CostUnpriced,
 		Depth:          s.Depth,
 		NeedsInput:     s.AwaitingAnswer(),
 		NeedsApproval:  s.AwaitingApproval(),
@@ -656,7 +658,7 @@ func (m Model) renderJobRow(j Job, selected bool, w int) string {
 	lead := cursor + iconStyle.Render(icon) + " " + theme.StyleAccent.Render(j.ID) + "  " + theme.StylePrimary.Render(prompt)
 	space := max(1, w-lipgloss.Width(lead)-lipgloss.Width(age))
 	line := truncate(lead+strings.Repeat(" ", space)+theme.StyleDim.Render(age), w)
-	details := fmt.Sprintf("    %s · %s · %s · api %d/%d · %s", targetLabel(j), providerLabel(j), statusBadge(j), j.Tokens.Input, j.Tokens.Output, cost.FormatUSD(j.CostUSD))
+	details := fmt.Sprintf("    %s · %s · %s · api %d/%d · %s", targetLabel(j), providerLabel(j), statusBadge(j), j.Tokens.Input, j.Tokens.Output, cost.FormatEstimate(j.CostUSD, j.CostUnpriced))
 	line += "\n" + theme.StyleDim.Render(truncate(details, w))
 	// The agent's own plan, when it kept one. This is the only place a
 	// background job can say what it is part-way through, so it belongs

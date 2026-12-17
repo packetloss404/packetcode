@@ -519,7 +519,7 @@ func (m Model) renderAgentRow(r row, selected bool, w int) string {
 	// Background tokens are cumulative input/output API usage, not the
 	// foreground conversation's context-window occupancy.
 	tokens := fmt.Sprintf("api %d/%d", j.Tokens.Input, j.Tokens.Output)
-	usd := cost.FormatUSD(j.CostUSD)
+	usd := cost.FormatEstimate(j.CostUSD, j.CostUnpriced)
 
 	fixedW := lipgloss.Width(cursor) + len(indent) + 8 + 1 + 10 + 1 + 20 + 1 + 11 + 1 + 8 + 1
 	msgW := w - fixedW

@@ -135,6 +135,8 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 	return p.client.ChatCompletion(ctx, req)
 }
 
+func (p *Provider) PricingSource() string { return "config" }
+
 func (p *Provider) Pricing(modelID string) (float64, float64) {
 	for _, m := range p.staticModels {
 		if m.ID == modelID {

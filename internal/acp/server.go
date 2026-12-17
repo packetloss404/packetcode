@@ -134,6 +134,7 @@ type SessionSummary struct {
 	WorkingDir   string    `json:"workingDir,omitempty"`
 	MessageCount int       `json:"messageCount"`
 	CostUSD      float64   `json:"costUsd"`
+	CostUnpriced bool      `json:"costUnpriced,omitempty"`
 }
 
 // SessionLister supplies persisted session history for the
@@ -160,9 +161,10 @@ type SessionUsage struct {
 	// recent turn (prompt + completion), not a cumulative total.
 	ContextTokens int `json:"contextTokens"`
 	// TotalInput and TotalOutput are cumulative across the whole session.
-	TotalInput  int     `json:"totalInput"`
-	TotalOutput int     `json:"totalOutput"`
-	CostUSD     float64 `json:"costUsd"`
+	TotalInput   int     `json:"totalInput"`
+	TotalOutput  int     `json:"totalOutput"`
+	CostUSD      float64 `json:"costUsd"`
+	CostUnpriced bool    `json:"costUnpriced,omitempty"`
 }
 
 // UsageReader supplies per-session token/cost usage for the

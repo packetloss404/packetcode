@@ -7,6 +7,13 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Page through long approvals and check a complete shell command with
+  `/permissions explain execute_command …` before running it.
+- Inspect per-request token counts, cache rates and pricing tiers with
+  `/cost receipts`. Check offline metadata with `/cost catalog` or fetch a
+  process-local update with `/cost refresh`.
+- Follow headless progress with `packetcode run --jsonl`. Scripts receive
+  ordered activity, usage and a terminal result with sanitized errors.
 - Stage local PNG or JPEG screenshots with `/image`. Explicitly send them
   for one turn on supported Codex, OpenAI, Claude and Gemini models.
 - Enable the foreground `web_search` tool with `PACKETCODE_BRAVE_SEARCH_API_KEY`.

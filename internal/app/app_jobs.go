@@ -154,10 +154,10 @@ func formatJobOutcome(snap jobs.Snapshot, full bool) string {
 		target = snap.ComputerName
 	}
 	head := fmt.Sprintf("[job:%s — %s · %s · %s · %s · %s]",
-		snap.ID, label, roundedDuration(dur), target, prov, cost.FormatUSD(snap.CostUSD))
+		snap.ID, label, roundedDuration(dur), target, prov, cost.FormatEstimate(snap.CostUSD, snap.CostUnpriced))
 	if !full {
 		head = fmt.Sprintf("[job:%s — %s · %s · %s]",
-			snap.ID, label, roundedDuration(dur), cost.FormatUSD(snap.CostUSD))
+			snap.ID, label, roundedDuration(dur), cost.FormatEstimate(snap.CostUSD, snap.CostUnpriced))
 	}
 	body := strings.TrimSpace(snap.Summary)
 	if hasErrorDetail(snap) {
@@ -545,7 +545,7 @@ func (a *App) handleTranscriptCommand(args []string) (tea.Model, tea.Cmd) {
 			prov = cur.Model
 		}
 	}
-	meta := fmt.Sprintf("%s · %d messages · %s", prov, len(cur.Messages), cost.FormatUSD(cur.Cost.TotalUSD))
+	meta := fmt.Sprintf("%s · %d messages · %s", prov, len(cur.Messages), cost.FormatEstimate(cur.Cost.TotalUSD, cur.Cost.Unpriced))
 	a.jobsPanel.ShowSession(title, meta, cur.Messages)
 	return a, nil
 }

@@ -319,6 +319,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 
 // Pricing reports $0 — a ChatGPT subscription bills a flat rate, not per token.
 func (p *Provider) Pricing(string) (float64, float64) { return 0, 0 }
+func (p *Provider) PricingSource() string             { return "subscription" }
 
 func (p *Provider) ContextWindow(modelID string) int {
 	p.mu.RLock()

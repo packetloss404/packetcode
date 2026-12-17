@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -40,6 +42,7 @@ type runCommandOptions struct {
 	ResumeID       string
 	ContinueLast   bool
 	JSON           bool
+	Progress       *runProgress
 	Prompt         string
 }
 
@@ -77,13 +80,29 @@ func runRunCommand(args []string, stdout, stderr io.Writer) int {
 	resumeFlag := fs.String("resume", "", "resume a saved session by ID")
 	continueFlag := fs.Bool("continue", false, "resume the latest nonempty chat in this workspace")
 	jsonFlag := fs.Bool("json", false, "write one machine-readable JSON result")
+	jsonlFlag := fs.Bool("jsonl", false, "stream versioned JSON Lines progress and one final result")
 	// stdout is the answer stream for automation, so usage goes there only
 	// when it was asked for; a flag error prints it to stderr.
 	fs.Usage = func() { printRunUsage(fs.Output()) }
-	if err := parseCommandFlags(fs, args, stdout, stderr); err != nil {
+	var parseErrors bytes.Buffer
+	if err := parseCommandFlags(fs, args, stdout, &parseErrors); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
+		// The flag package can echo arbitrary rejected values, including
+		// the value of --jsonl itself when it is an invalid boolean.
+		if slices.ContainsFunc(args, func(arg string) bool {
+			name, _, _ := strings.Cut(arg, "=")
+			return name == "--jsonl" || name == "-jsonl"
+		}) {
+			fmt.Fprintln(stderr, "packetcode run: invalid arguments. See packetcode run --help.")
+		} else {
+			_, _ = io.Copy(stderr, &parseErrors)
+		}
+		return runExitUsage
+	}
+	if *jsonFlag && *jsonlFlag {
+		fmt.Fprintln(stderr, "packetcode run: choose either --json or --jsonl")
 		return runExitUsage
 	}
 	if *continueFlag && *resumeFlag != "" {
@@ -92,12 +111,16 @@ func runRunCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	if fs.NArg() == 0 || strings.TrimSpace(strings.Join(fs.Args(), " ")) == "" {
 		fmt.Fprintln(stderr, "packetcode run: prompt is required")
-		fmt.Fprintln(stderr, "usage: packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>")
+		fmt.Fprintln(stderr, "usage: packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json | --jsonl] <prompt...>")
 		return runExitUsage
 	}
 	if *permissionFlag != "" {
 		if _, err := permissions.ParseProfile(*permissionFlag); err != nil {
-			fmt.Fprintf(stderr, "packetcode run: %v\n", err)
+			if *jsonlFlag {
+				fmt.Fprintln(stderr, "packetcode run: invalid permission mode")
+			} else {
+				fmt.Fprintf(stderr, "packetcode run: %v\n", err)
+			}
 			return runExitUsage
 		}
 	}
@@ -113,6 +136,9 @@ func runRunCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *jsonlFlag {
+		return runJSONLines(ctx, opts, stdout, stderr)
+	}
 	started := time.Now()
 	result, err := executeRunCommand(ctx, opts, stderr)
 	if result.Usage.UnconfirmedRequests > 0 {
@@ -172,7 +198,7 @@ func writeRunFailure(w io.Writer, result runResult, err error) {
 
 func printRunUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>
+  packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json | --jsonl] <prompt...>
 
 Run one agent turn without the interactive interface. If the permission policy
 requires a user decision, the action is rejected and the command exits 3.
@@ -184,6 +210,7 @@ Flags:
   --resume ID              resume a saved session by ID
   --continue               resume the latest nonempty chat in this workspace
   --json                   write one machine-readable JSON result
+  --jsonl                  stream JSON Lines v1 progress, usage and a final result
 `)
 }
 
@@ -204,6 +231,9 @@ func executeRunWithRuntime(ctx context.Context, opts runCommandOptions, stderr i
 	cfg, err := config.Load()
 	if err != nil {
 		return result, fmt.Errorf("load config: %w", err)
+	}
+	if opts.Progress != nil {
+		opts.Progress.filter = cfg.OutputFilter()
 	}
 	for _, problem := range cfg.DotEnvProblems() {
 		fmt.Fprintf(stderr, "packetcode run: .env %s\n", problem)
@@ -277,8 +307,13 @@ func executeRunWithRuntime(ctx context.Context, opts runCommandOptions, stderr i
 	result.SessionID = runtime.SessionID
 	result.Provider = runtime.Provider
 	result.Model = runtime.Model
+	if opts.Progress != nil {
+		if err := opts.Progress.session(result); err != nil {
+			return result, err
+		}
+	}
 	approver := &nonInteractiveApprover{}
-	result.Output, result.Usage, err = collectRunEvents(ctx, runtime.NewAgent(approver).Run(ctx, opts.Prompt))
+	result.Output, result.Usage, err = collectRunProgress(ctx, runtime.NewAgent(approver).Run(ctx, opts.Prompt), opts.Progress)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return result, ctxErr
 	}
@@ -303,6 +338,10 @@ func writeRunMCPReports(w io.Writer, reports []mcp.StartupReport) {
 }
 
 func collectRunEvents(ctx context.Context, events <-chan agent.AgentEvent) (string, runUsage, error) {
+	return collectRunProgress(ctx, events, nil)
+}
+
+func collectRunProgress(ctx context.Context, events <-chan agent.AgentEvent, progress *runProgress) (string, runUsage, error) {
 	var output strings.Builder
 	var usage runUsage
 	done := ctx.Done()
@@ -318,6 +357,11 @@ func collectRunEvents(ctx context.Context, events <-chan agent.AgentEvent) (stri
 		case event, ok := <-events:
 			if !ok {
 				return output.String(), usage, errors.New("agent event stream ended without a terminal event")
+			}
+			if progress != nil {
+				// A failed write cancels ctx. Continue to drain the agent so
+				// pending usage and tool cleanup can finish before runtime.Close.
+				progress.observe(event)
 			}
 			switch event.Type {
 			case agent.EventTextDelta:

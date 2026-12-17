@@ -245,9 +245,8 @@ type ProviderConfig struct {
 	Temperature *float64 `toml:"temperature,omitempty"` // nil = leave to the model
 }
 
-// ProviderModelConfig is an optional static model entry for custom
-// OpenAI-compatible providers whose /models endpoint is unavailable or
-// incomplete.
+// ProviderModelConfig defines a static custom model or overrides the
+// metadata for an existing ID on a catalog-enabled built-in provider.
 type ProviderModelConfig struct {
 	ID            string  `toml:"id"`
 	DisplayName   string  `toml:"display_name,omitempty"`

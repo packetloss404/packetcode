@@ -149,6 +149,7 @@ type JobWaitResult struct {
 	InputTokens    int
 	OutputTokens   int
 	CostUSD        float64
+	CostUnpriced   bool
 	Artifacts      []JobArtifact
 	WorktreePath   string
 	WorktreeBranch string

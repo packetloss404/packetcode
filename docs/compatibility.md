@@ -193,9 +193,11 @@ described below:
   New records include additive `usage_by_model` buckets while retaining the
   aggregate token counts and latest provider/model fields. Legacy records seed
   one bucket from their stored label on the next update; any attribution lost
-  before that update cannot be recovered. This format remains unversioned:
-  older binaries ignore and can discard the buckets when saving, so downgrading
-  loses accurate mixed-model attribution.
+  before that update cannot be recovered. Per-model `quoted` totals preserve
+  new estimates even after requests leave the 128-entry `recent_receipts`
+  list. Legacy counts without an estimate still use current standard rates.
+  Older writers may discard receipts, estimates and model buckets. Back up
+  the tally before downgrading. A confirmed cost reset clears these records.
 - `.env` — read, never written by packetcode. Problems are reported at startup.
 
 New formats whose fields cannot be reconstructed should carry a version and a

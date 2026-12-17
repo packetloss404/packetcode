@@ -10,7 +10,18 @@ import (
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/cost"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/session"
 )
+
+func TestStatusLineFlagsPartialCost(t *testing.T) {
+	r := newTestApp(t)
+	r.prov.pricing = func(string) (float64, float64) { return 1, 0 }
+	require.NoError(t, agent.RecordReceipt(r.sessions, r.sessions.Current().ID, r.tracker,
+		r.prov, "fake-model", provider.Usage{InputTokens: 1000, OutputTokens: 10}, session.RequestContext{}))
+	snap := r.app.statusLineSnapshot()
+	require.True(t, snap.Cost.Unpriced)
+	require.InDelta(t, .001, snap.Cost.TotalCostUSD, 1e-10)
+}
 
 func TestStatusLineTracksOnlyCurrentChat(t *testing.T) {
 	r := newTestApp(t)

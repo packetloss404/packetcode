@@ -108,6 +108,7 @@ func TestCLIEndToEnd(t *testing.T) {
 			{"--color=invalid"},
 			{"--continue", "--resume", "deadbeef"},
 			{"run", "--continue", "--resume", "deadbeef", "skip"},
+			{"run", "--jsonl", "--json", "skip"},
 			{"--permission-mode", "read-only", "run", "should not execute"},
 			{"run"}, {"run", "--unknown"}, {"doctor", "unexpected"},
 			{"skills", "list", "unexpected"}, {"skills", "path", "unexpected"},
@@ -192,6 +193,48 @@ func TestCLIEndToEnd(t *testing.T) {
 		}
 		if _, err := os.Stat(artifact); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unapproved write occurred: %v", err)
+		}
+	})
+
+	t.Run("headless_jsonl_tool_and_approval", func(t *testing.T) {
+		artifact := filepath.Join(workspace, "e2e-proof.txt")
+		for _, test := range []struct {
+			mode   string
+			code   int
+			action string
+		}{
+			{"ask", 3, "tool.rejected"},
+			{"accept-edits", 0, "tool.completed"},
+		} {
+			stdout, stderr := run(t, test.code, "run", "--jsonl", "--permission-mode", test.mode, "E2E_WRITE")
+			rows := decodeRunProgress(t, stdout)
+			if len(rows) != 8 || rows[1].Type != "session.started" || rows[1].SessionID == "" ||
+				rows[2].Type != "usage" || rows[2].Quote == nil || rows[3].Type != "tool.proposed" || rows[3].Tool != "write_file" ||
+				rows[4].Type != test.action || rows[4].ToolIndex != 1 || rows[5].Type != "response.started" ||
+				rows[6].Type != "usage" || rows[6].Quote == nil || rows[7].SessionID != rows[1].SessionID || *rows[7].ExitCode != test.code ||
+				rows[7].Usage.InputTokens != 22 || rows[7].Usage.OutputTokens != 14 {
+				t.Fatalf("unexpected JSONL progress: %s", stdout)
+			}
+			for _, forbidden := range []string{"E2E_WRITE", "e2e-proof.txt", "written by actual CLI", "e2e-token", "e2e-write"} {
+				if strings.Contains(stdout, forbidden) {
+					t.Fatalf("unexpected tool detail %q in progress", forbidden)
+				}
+			}
+			if test.code == 3 {
+				if rows[7].ErrorKind != "approval_required" || rows[7].Output != nil || !strings.Contains(stderr, rows[1].SessionID) {
+					t.Fatalf("unexpected failed result: %s / %s", stdout, stderr)
+				}
+				if _, err := os.Stat(artifact); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("unapproved write occurred: %v", err)
+				}
+			} else {
+				if rows[7].Output == nil || *rows[7].Output != "e2e tool complete" || rows[4].OK == nil || !*rows[4].OK {
+					t.Fatalf("missing final answer or successful tool result: %s", stdout)
+				}
+				if err := os.Remove(artifact); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	})
 

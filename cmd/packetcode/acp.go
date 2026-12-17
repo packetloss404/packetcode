@@ -266,6 +266,11 @@ func (c *packetModelCatalog) ListModels() ([]acp.ModelOption, error) {
 	for _, slug := range slugs {
 		pc := c.cfg.Providers[slug]
 		add(slug, providerDefaultModel(c.cfg, slug))
+		if !pc.IsOpenAICompatible() {
+			// Native model entries override metadata only. Listing them here
+			// could offer a model the provider never advertised.
+			continue
+		}
 		for _, m := range pc.Models {
 			add(slug, m.ID)
 		}
@@ -295,6 +300,7 @@ func (l *packetSessionLister) ListSessions() ([]acp.SessionSummary, error) {
 			WorkingDir:   s.WorkingDir,
 			MessageCount: s.MessageCount,
 			CostUSD:      s.Cost.TotalUSD,
+			CostUnpriced: s.Cost.Unpriced,
 		})
 	}
 	return out, nil
@@ -370,6 +376,7 @@ func (r *packetUsageReader) ReadUsage(sessionID string) (acp.SessionUsage, error
 		TotalInput:    loaded.TokenUsage.TotalInput,
 		TotalOutput:   loaded.TokenUsage.TotalOutput,
 		CostUSD:       loaded.Cost.TotalUSD,
+		CostUnpriced:  loaded.Cost.Unpriced,
 	}, nil
 }
 

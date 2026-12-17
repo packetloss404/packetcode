@@ -334,7 +334,7 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 			}
 			inflightAssistant.Reset()
 		case agent.EventUsageUpdate:
-			if err := m.applyUsage(j, ev.Usage); err != nil {
+			if err := m.applyUsage(j, ev.Usage, ev.Quote); err != nil {
 				lastErr = errors.Join(lastErr, fmt.Errorf("persist job usage: %w", err))
 			}
 		case agent.EventUsageUnconfirmed:
@@ -448,13 +448,9 @@ func (m *Manager) classifyCancelledWithCause(j *Job, fallback AbandonCause) (Sta
 	}
 }
 
-// applyUsage records a usage delta from a stream completion against the
-// job's running totals and the shared cost tracker. The job's per-token
-// counts are running highs (we accumulate deltas), since per-stream
-// usage in this codebase is typically a per-stream total — see
-// agent.run's lastUsage behaviour. We mirror what session.Manager does
-// internally.
-func (m *Manager) applyUsage(j *Job, usage provider.Usage) error {
+// The agent already wrote the session and shared ledger. Mirror only the
+// current request here, since aggregate counts can cross a pricing tier.
+func (m *Manager) applyUsage(j *Job, usage provider.Usage, quote *provider.Quote) error {
 	m.mu.Lock()
 	if j.State.IsTerminal() {
 		m.mu.Unlock()
@@ -465,20 +461,19 @@ func (m *Manager) applyUsage(j *Job, usage provider.Usage) error {
 	// Subsets of InputTokens, not addends -- see provider.EstimateCost.
 	j.CacheReadTokens += usage.CacheReadInputTokens
 	j.CacheCreationTokens += usage.CacheCreationInputTokens
-	if m.cfg.PricingFor != nil {
+	if quote != nil {
+		j.CostUSD += quote.USD
+		j.CostUnpriced = j.CostUnpriced || !quote.Known
+	} else if m.cfg.PricingFor != nil {
 		in, out := m.cfg.PricingFor(j.Provider, j.Model)
-		// Same correction as internal/session: cached input is a subset of
-		// InputTokens and is billed at a fraction of the fresh rate. Jobs
-		// carried an independent copy of the same wrong formula, so fixing one
-		// would have left background agents still overstating.
-		//
 		read, write := provider.CacheReadMultiplier, provider.CacheWriteMultiplier
 		if m.cfg.CacheRatesFor != nil {
 			read, write = m.cfg.CacheRatesFor(j.Provider, j.Model)
 		}
-		j.CostUSD = provider.EstimateCost(
-			j.InputTokens, j.OutputTokens, j.CacheReadTokens, j.CacheCreationTokens,
+		j.CostUSD += provider.EstimateCost(
+			usage.InputTokens, usage.OutputTokens, usage.CacheReadInputTokens, usage.CacheCreationInputTokens,
 			in, out, read, write)
+		j.CostUnpriced = j.CostUnpriced || in == 0 && out == 0
 	}
 	m.stampSnapshotLocked(j, time.Now().UTC(), "", "", j.NeedsInput, j.NeedsApproval)
 	subs := snapshotCallbacks(m.subscribers)

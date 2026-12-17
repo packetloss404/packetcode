@@ -1,5 +1,7 @@
 package provider
 
+import "math"
+
 // Cost estimation, and the one thing it must not do: charge for work the
 // provider gave away.
 //
@@ -47,13 +49,34 @@ type CacheRated interface {
 // that can be driven downward by a bad value is worse than one that is merely
 // approximate.
 func CacheMultipliersFor(p Provider, modelID string) (read, write float64) {
+	read, write = defaultCacheRates(p, modelID)
+	// Legacy tallies lack request boundaries. Use standard rates rather
+	// than choosing a long-context tier from an aggregate token count.
+	if adapter, ok := p.(catalogProvider); ok {
+		o := adapter.metadata().overrides[modelID]
+		if validRate(o.InputPer1M) && validRate(o.OutputPer1M) {
+			return read, write
+		}
+		if row, source := lookupCatalog(p.Slug(), modelID); source != "" {
+			if row.Cost.Read != nil {
+				read = *row.Cost.Read / row.Cost.Input
+			}
+			if row.Cost.Write != nil {
+				write = *row.Cost.Write / row.Cost.Input
+			}
+		}
+	}
+	return read, write
+}
+
+func defaultCacheRates(p Provider, modelID string) (read, write float64) {
 	read, write = CacheReadMultiplier, CacheWriteMultiplier
 	if r, ok := p.(CacheRated); ok {
 		gotRead, gotWrite := r.CacheMultipliers(modelID)
-		if gotRead >= 0 {
+		if gotRead >= 0 && !math.IsInf(gotRead, 0) {
 			read = gotRead
 		}
-		if gotWrite >= 0 {
+		if gotWrite >= 0 && !math.IsInf(gotWrite, 0) {
 			write = gotWrite
 		}
 	}
@@ -73,23 +96,12 @@ func CacheMultipliersFor(p Provider, modelID string) (read, write float64) {
 // produce a negative remainder and a cost below zero, and a wrong number that
 // looks impossible is easier to notice than a wrong number that looks fine.
 func EstimateCost(input, output, cacheRead, cacheCreation int, inputPer1M, outputPer1M, readMultiplier, writeMultiplier float64) float64 {
-	if cacheRead < 0 {
-		cacheRead = 0
-	}
-	if cacheCreation < 0 {
-		cacheCreation = 0
-	}
-	cached := cacheRead + cacheCreation
-	if cached > input {
-		// Trust the smaller, provider-reported split over the total, but do
-		// not let it drive the uncached count negative.
-		cached = input
-		if cacheRead > input {
-			cacheRead = input
-		}
-		cacheCreation = cached - cacheRead
-	}
-	uncached := input - cached
+	input, output = max(0, input), max(0, output)
+	// Clamp each subset before subtracting so oversized counts can't
+	// overflow their sum and leave the uncached remainder negative.
+	cacheRead = min(max(0, cacheRead), input)
+	cacheCreation = min(max(0, cacheCreation), input-cacheRead)
+	uncached := input - cacheRead - cacheCreation
 
 	perToken := inputPer1M / 1_000_000
 	return float64(uncached)*perToken +

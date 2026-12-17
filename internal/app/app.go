@@ -22,6 +22,7 @@ import (
 	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/config"
@@ -184,20 +185,21 @@ type Deps struct {
 }
 
 type App struct {
-	images         imageDraft
-	reading        *localRead
-	instructions   instructionState
-	worktreeBusy   bool
-	worktreeCancel context.CancelFunc
-	transfer       transferPreview
-	reasoningMode  string
-	latestLimits   map[[2]string]provider.RateLimitNotice
-	warnedMonth    string
-	warnedLevel    int
-	goal           *goalState
-	side           *sideQuestion
-	fork           *forkRequest
-	deps           Deps
+	catalogRefreshCancel context.CancelFunc
+	images               imageDraft
+	reading              *localRead
+	instructions         instructionState
+	worktreeBusy         bool
+	worktreeCancel       context.CancelFunc
+	transfer             transferPreview
+	reasoningMode        string
+	latestLimits         map[[2]string]provider.RateLimitNotice
+	warnedMonth          string
+	warnedLevel          int
+	goal                 *goalState
+	side                 *sideQuestion
+	fork                 *forkRequest
+	deps                 Deps
 
 	// UI components.
 	topbar        topbar.Model
@@ -789,6 +791,9 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case localReadDone:
 		return a.finishLocalRead(msg)
+
+	case catalogRefreshDone:
+		return a.finishCatalogRefresh(msg)
 
 	case planCheckDone:
 		return a.finishPlanCheck(msg)
@@ -1533,7 +1538,14 @@ func (a *App) View() string {
 		}
 	}
 
-	return layout.Frame(pending, overlay, aboveInput, in, status)
+	frame := layout.Frame(pending, overlay, aboveInput, in, status)
+	// Bubble Tea clips the top of an oversized inline frame. Hide the
+	// underlying draft and pending output if they would obscure any part
+	// of the approval, including the request identity and first detail.
+	if a.approval.Visible() && (lipgloss.Height(frame) > a.height || lipgloss.Width(frame) > a.width) {
+		return overlay
+	}
+	return frame
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1550,7 +1562,7 @@ func (a *App) resize(w, h int) {
 	a.height = h
 	a.topbar.SetWidth(w)
 	a.input.Resize(w, 0)
-	a.approval.SetWidth(w)
+	a.approval.Resize(w, h)
 	modalH := h - 8
 	if modalH < 8 {
 		modalH = 8
@@ -1615,6 +1627,9 @@ func agentLoopDetection(cfg *config.Config) agent.LoopDetectionConfig {
 // CancelPendingRequests stops foreground work and releases any interactive
 // waiters after the event loop exits, including a running local plan check.
 func (a *App) CancelPendingRequests() {
+	if a.catalogRefreshCancel != nil {
+		a.catalogRefreshCancel()
+	}
 	if a.cancelTurn != nil {
 		a.cancelTurn()
 	}

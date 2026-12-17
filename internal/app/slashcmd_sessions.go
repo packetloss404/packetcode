@@ -419,7 +419,7 @@ func renderSessionsTable(summaries []session.Summary, currentID string) string {
 			padRight(age, 6),
 			padRight(fmt.Sprintf("%d", s.MessageCount), 5),
 			padRight(humanCount(tokens), 11),
-			padRight(cost.FormatUSD(s.Cost.TotalUSD), 9),
+			padRight(cost.FormatEstimate(s.Cost.TotalUSD, s.Cost.Unpriced), 9),
 			padRight(trunc(provModel, 22), 22),
 			padRight(active, 5),
 		)

@@ -19,6 +19,7 @@ import (
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/jobs"
 	"github.com/packetcode/packetcode/internal/permissions"
+	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/provider/codexauth"
 	"github.com/packetcode/packetcode/internal/provider/subq"
 )
@@ -468,6 +469,7 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 		return
 	}
 	addDefaultProviderChecks(r, cfg)
+	r.add("providers.catalog.metadata", "providers", doctorOK, "local model metadata", provider.CatalogStatus(), "", "docs/providers.md")
 
 	reported := map[string]bool{}
 	for _, slug := range builtInProviderSlugs() {
@@ -503,6 +505,11 @@ func addProviderChecks(r *doctorReport, cfg *config.Config) {
 			continue
 		}
 		if isBuiltInProvider(slug) && !usesCustomProvider(cfg, slug) {
+			if provider.HasCatalogMetadata(slug) {
+				if _, issues := modelOverrides(slug, pc.Models); len(issues) > 0 {
+					r.add("providers."+slug+".models", "providers", doctorWarn, "invalid model metadata overrides", strings.Join(issues, ", "), "Check the native model overrides for "+slug, "docs/configuration.md#native-model-overrides")
+				}
+			}
 			if invalid := builtInProviderCustomFields(slug, pc); len(invalid) > 0 {
 				r.add("providers."+slug+".custom_fields", "providers", doctorFail, "built-in provider has custom-provider fields", strings.Join(invalid, ", "), "Remove custom-provider fields from [providers."+slug+"] or choose a new custom slug", "docs/providers.md")
 			}
@@ -569,7 +576,7 @@ func builtInProviderCustomFields(slug string, pc config.ProviderConfig) []string
 	if len(pc.Headers) > 0 {
 		fields = append(fields, "headers")
 	}
-	if len(pc.Models) > 0 {
+	if len(pc.Models) > 0 && !provider.HasCatalogMetadata(slug) {
 		fields = append(fields, "models")
 	}
 	if pc.APIKeyRequired != nil {

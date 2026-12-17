@@ -75,7 +75,7 @@ Search by ID, name, billing, capabilities or use case. The focused row shows the
 use case and any reported Sugar output cap and ZDR option on larger terminals.
 ZDR availability describes an option. Your request and workspace privacy rules
 still apply. A plan-first route may incur metered charges. Sugar handles billing,
-so Packetcode records zero local API cost and shows the service's billing category.
+so PacketCode leaves receipts unpriced and shows the service's billing category.
 Compact terminals keep billing visible alongside the ID. A local model is labeled
 Self-hosted. Setup preserves the default choice even when Featured ranks another
 model first in the picker.

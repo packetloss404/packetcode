@@ -205,6 +205,7 @@ type Result struct {
 	InputTokens       int
 	OutputTokens      int
 	CostUSD           float64
+	CostUnpriced      bool
 	ParentJobID       string
 	Prompt            string
 	Depth             int
@@ -1057,6 +1058,7 @@ func resultFromJob(j *Job) Result {
 		InputTokens:       j.InputTokens,
 		OutputTokens:      j.OutputTokens,
 		CostUSD:           j.CostUSD,
+		CostUnpriced:      j.CostUnpriced,
 		ParentJobID:       j.ParentJobID,
 		Prompt:            j.Prompt,
 		Depth:             j.Depth,

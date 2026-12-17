@@ -217,6 +217,7 @@ type Job struct {
 	CacheReadTokens     int
 	CacheCreationTokens int
 	CostUSD             float64
+	CostUnpriced        bool
 	Depth               int                // 0 for main-spawned, parent.Depth+1 otherwise
 	Transcript          []provider.Message // snapshot taken when state becomes terminal
 	AllowWrite          bool               // tracks whether destructive tools were enabled
@@ -289,6 +290,7 @@ type Snapshot struct {
 	CreatedAt, StartedAt, FinishedAt, UpdatedAt              time.Time
 	Tokens                                                   struct{ Input, Output int }
 	CostUSD                                                  float64
+	CostUnpriced                                             bool
 	Depth                                                    int
 	NeedsInput, NeedsApproval, AllowWrite                    bool
 	Seq                                                      int64
@@ -335,6 +337,7 @@ func snapshotOf(j *Job) Snapshot {
 		FinishedAt:        j.FinishedAt,
 		UpdatedAt:         j.UpdatedAt,
 		CostUSD:           j.CostUSD,
+		CostUnpriced:      j.CostUnpriced,
 		Depth:             j.Depth,
 		LastActivity:      j.LastActivity,
 		LastMessage:       j.LastMessage,

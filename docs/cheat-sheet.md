@@ -20,8 +20,9 @@ packetcode sugar login                          # optional Sugar integration
 ```
 
 Headless form: `packetcode run [--provider NAME] [--model MODEL]
-[--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>`. Approval-required
+[--permission-mode MODE] [--resume ID | --continue] [--json | --jsonl] <prompt...>`. Approval-required
 runs exit 3; cancellation exits 130. Plain stdout is the final response only.
+Choose `--jsonl` for [progress and a terminal result](manual.md#json-lines-progress).
 
 ## Type these in packetcode
 
@@ -30,6 +31,7 @@ runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 | Provider and model | `/provider`, `/provider codex`, `/provider add <slug>`, `/model`, `/model gpt-6.3-astra` |
 | Codex reasoning | `/effort`, `/effort high`, `/effort max`, `/effort default` |
 | Permissions | `/permissions`, `/permissions profiles`, `/permissions profile auto`, `/permissions reset`, `/plan on`, `/trust on` |
+| Check a command | `/permissions explain execute_command git status`. Page through approvals with `PgUp`/`PgDn`, `Home` or `End`. |
 | Include a file | `Review @internal/app/app.go and fix the focus bug` (`@` opens completion) |
 | Read-only agent | `/spawn audit the current diff` |
 | Chosen agent model | `/spawn --provider codex --model gpt-6.3-astra audit auth` |
@@ -54,7 +56,8 @@ runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 | Sessions | `/new`, `/resume`, `/resume --legacy`, `/sessions`, `/sessions resume <id>`, `/sessions rename <name>` |
 | Project guidance | `/instructions review [dir]`, `/instructions allow <code>`, `/instructions refresh`, `/instructions off` |
 | Context | `/context`, `/compact --preview`, `/compact --keep 10`, `/compact --restore` |
-| Usage/recovery | `/cost`, `/cost reset --yes`, `/undo`, `/transcript` |
+| Cost estimates | `/cost`, `/cost receipts 5`, `/cost catalog`, `/cost refresh` |
+| Reset and recovery | `/cost reset --yes`, `/undo`, `/transcript` |
 | Ollama | `/ollama status`, `/ollama models`, `/ollama ps`, `/ollama pull <model>` |
 | MCP | `/mcp`, `/mcp status <name>`, `/mcp tools <name>`, `/mcp logs <name>`, `/mcp restart <name>` (stdio only) |
 | Literal slash | `//not-a-command` sends `/not-a-command` as the prompt |

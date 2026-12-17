@@ -59,6 +59,7 @@ type persistedJob struct {
 	InputTokens       int               `json:"input_tokens"`
 	OutputTokens      int               `json:"output_tokens"`
 	CostUSD           float64           `json:"cost_usd"`
+	CostUnpriced      bool              `json:"cost_unpriced,omitempty"`
 	Depth             int               `json:"depth"`
 	AllowWrite        bool              `json:"allow_write"`
 	ComputerID        string            `json:"computer_id,omitempty"`
@@ -108,6 +109,7 @@ func toPersisted(j *Job) persistedJob {
 		InputTokens:       j.InputTokens,
 		OutputTokens:      j.OutputTokens,
 		CostUSD:           j.CostUSD,
+		CostUnpriced:      j.CostUnpriced,
 		Depth:             j.Depth,
 		AllowWrite:        j.AllowWrite,
 		ComputerID:        j.ComputerID,
@@ -203,6 +205,7 @@ func fromPersisted(p persistedJob) *Job {
 		InputTokens:       p.InputTokens,
 		OutputTokens:      p.OutputTokens,
 		CostUSD:           p.CostUSD,
+		CostUnpriced:      p.CostUnpriced,
 		Depth:             p.Depth,
 		AllowWrite:        p.AllowWrite,
 		ComputerID:        p.ComputerID,

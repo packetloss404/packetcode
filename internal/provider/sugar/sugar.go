@@ -203,6 +203,7 @@ func (p *Provider) SetRuntimeHooks(hooks RuntimeHooks) {
 // Sugar meters upstream usage at the service. Packetcode reports zero local
 // API cost so it never presents a second, misleading bill.
 func (p *Provider) Pricing(string) (float64, float64) { return 0, 0 }
+func (p *Provider) PricingSource() string             { return "service" }
 
 func (p *Provider) ContextWindow(modelID string) int {
 	p.catalogMu.RLock()

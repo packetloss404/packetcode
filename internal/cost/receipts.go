@@ -1,0 +1,89 @@
+package cost
+
+import (
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/packetcode/packetcode/internal/provider"
+)
+
+const ReceiptLimit = 128
+
+// Receipt contains counters and public pricing metadata only. Keep no
+// request or response bodies, HTTP headers or provider credentials.
+type Receipt struct {
+	At        time.Time      `json:"at"`
+	SessionID string         `json:"session_id"`
+	Provider  string         `json:"provider"`
+	Model     string         `json:"model"`
+	Input     int            `json:"input"`
+	Output    int            `json:"output"`
+	Read      int            `json:"cache_read,omitempty"`
+	Created   int            `json:"cache_creation,omitempty"`
+	Reasoning int            `json:"reasoning,omitempty"`
+	Quote     provider.Quote `json:"quote"`
+}
+
+// QuotedUsage outlives the bounded receipt list. It distinguishes historical
+// totals without per-request rates from reported usage priced at capture.
+type QuotedUsage struct {
+	Input         int     `json:"input"`
+	Output        int     `json:"output"`
+	CacheCreation int     `json:"cache_creation,omitempty"`
+	CacheRead     int     `json:"cache_read,omitempty"`
+	USD           float64 `json:"usd"`
+	Unpriced      bool    `json:"unpriced,omitempty"`
+}
+
+func (q *QuotedUsage) add(r Receipt) {
+	q.Input += r.Input
+	q.Output += r.Output
+	q.CacheRead += r.Read
+	q.CacheCreation += r.Created
+	q.USD += r.Quote.USD
+	q.Unpriced = q.Unpriced || !r.Quote.Known
+}
+
+func (t *Tracker) RecordQuote(sessionID, slug, model string, u provider.Usage, quote provider.Quote) error {
+	if !u.Valid() {
+		return errors.New("invalid usage counters")
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	d := ModelUsage{Provider: slug, Model: model, Input: u.InputTokens, Output: u.OutputTokens,
+		CacheRead: u.CacheReadInputTokens, CacheCreation: u.CacheCreationInputTokens}
+	return t.recordQuoteLocked(sessionID, d, u.ReasoningTokens, quote)
+}
+
+func (t *Tracker) recordQuoteLocked(sessionID string, d ModelUsage, reasoning int, quote provider.Quote) error {
+	cur := t.tally.Sessions[sessionID]
+	if d.Input < 0 || d.Output < 0 || d.CacheRead < 0 || d.CacheCreation < 0 || reasoning < 0 ||
+		cur.Input+d.Input < cur.Input || cur.Output+d.Output < cur.Output ||
+		cur.CacheRead+d.CacheRead < cur.CacheRead || cur.CacheCreation+d.CacheCreation < cur.CacheCreation {
+		return errors.New("invalid usage counters")
+	}
+	r := Receipt{At: time.Now().UTC(), SessionID: sessionID, Provider: d.Provider, Model: d.Model,
+		Input: d.Input, Output: d.Output, Read: d.CacheRead, Created: d.CacheCreation, Reasoning: reasoning, Quote: quote}
+	return t.recordUsageLocked(sessionID, d.Provider, d.Model, cur.Input+d.Input, cur.Output+d.Output,
+		cur.CacheCreation+d.CacheCreation, cur.CacheRead+d.CacheRead, &r)
+}
+
+func (t *Tracker) appendReceipt(r Receipt) {
+	rows := t.tally.Recent
+	if len(rows) >= ReceiptLimit {
+		copy(rows, rows[len(rows)-ReceiptLimit+1:])
+		rows = rows[:ReceiptLimit-1]
+	}
+	t.tally.Recent = append(rows, r)
+}
+
+// Receipts returns a newest-first snapshot across chats, jobs and side requests.
+func (t *Tracker) Receipts(limit int) []Receipt {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	rows := t.tally.Recent
+	out := slices.Clone(rows[len(rows)-min(len(rows), ReceiptLimit, max(limit, 0)):])
+	slices.Reverse(out)
+	return out
+}

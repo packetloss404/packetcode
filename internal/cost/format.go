@@ -6,6 +6,17 @@ import (
 	"strings"
 )
 
+// FormatEstimate keeps a known subtotal visible when some rates were missing.
+func FormatEstimate(usd float64, unpriced bool) string {
+	if !unpriced {
+		return FormatUSD(usd)
+	}
+	if usd == 0 {
+		return "unpriced"
+	}
+	return FormatUSD(usd) + " + unpriced"
+}
+
 // FormatUSD renders a dollar amount for display.
 //
 // Cents are enough once a cost reaches one. Below that, a fixed four places

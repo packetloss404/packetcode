@@ -27,9 +27,9 @@ func TestProvider_Identity(t *testing.T) {
 func TestProvider_PricingAndContext(t *testing.T) {
 	p := New("")
 	in, out := p.Pricing("gemini-2.5-pro")
-	assert.Equal(t, 1.25, in)
-	assert.Equal(t, 10.00, out)
-	assert.Equal(t, 2_000_000, p.ContextWindow("gemini-2.5-pro"))
+	assert.Equal(t, 0.75, in)
+	assert.Equal(t, 3.75, out)
+	assert.Equal(t, 1_048_576, p.ContextWindow("gemini-2.5-pro"))
 	assert.True(t, p.SupportsTools("gemini-2.5-flash"))
 	assert.False(t, p.SupportsTools("gemini-1.5-pro"))
 }
@@ -56,6 +56,9 @@ func TestProvider_ListModels_FiltersAndStripsPrefix(t *testing.T) {
 		ids[i] = m.ID
 	}
 	assert.ElementsMatch(t, []string{"gemini-2.5-pro", "gemini-2.5-flash"}, ids)
+	// Authenticated account limits take precedence over public metadata.
+	assert.Equal(t, 2_000_000, p.ContextWindow("gemini-2.5-pro"))
+	assert.Equal(t, 1_000_000, p.ContextWindow("gemini-2.5-flash"))
 }
 
 func TestProvider_ListModels_MetadataMatchesProviderMethods(t *testing.T) {

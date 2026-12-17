@@ -99,6 +99,7 @@ type TokenUsage struct {
 
 type CostInfo struct {
 	TotalUSD float64 `json:"total_usd"`
+	Unpriced bool    `json:"unpriced,omitempty"`
 }
 
 // Summary is a lightweight projection of Session for list views.
@@ -411,10 +412,18 @@ func (m *Manager) UpdateUsage(usage provider.Usage, inputPer1M, outputPer1M floa
 // UpdateRequestUsage saves the request sample alongside the existing usage
 // update. Only counters reported by the provider contribute to billing.
 func (m *Manager) UpdateRequestUsage(usage provider.Usage, inputPer1M, outputPer1M float64, request RequestContext) error {
+	if !usage.Valid() {
+		return fmt.Errorf("update usage: invalid provider counters")
+	}
 	m.mu.Lock()
 	if m.current == nil {
 		m.mu.Unlock()
 		return fmt.Errorf("update usage: no current session")
+	}
+	totals := m.current.TokenUsage
+	if totals.TotalInput+usage.InputTokens < totals.TotalInput || totals.TotalOutput+usage.OutputTokens < totals.TotalOutput {
+		m.mu.Unlock()
+		return fmt.Errorf("update usage: token totals overflow")
 	}
 	m.current.TokenUsage.TotalInput += usage.InputTokens
 	m.current.TokenUsage.TotalOutput += usage.OutputTokens
@@ -426,12 +435,17 @@ func (m *Manager) UpdateRequestUsage(usage provider.Usage, inputPer1M, outputPer
 	m.current.recordContext(usage, request)
 	// Price each request once. A model or provider switch can change both
 	// the token rates and the cache multipliers for subsequent requests.
-	m.current.Cost.TotalUSD += provider.EstimateCost(
-		usage.InputTokens, usage.OutputTokens,
-		usage.CacheReadInputTokens, usage.CacheCreationInputTokens,
-		inputPer1M, outputPer1M,
-		m.cacheReadMultiplier(), m.cacheWriteMultiplier(),
-	)
+	if q := request.Quote; q != nil {
+		m.current.Cost.TotalUSD += q.USD
+		m.current.Cost.Unpriced = m.current.Cost.Unpriced || !q.Known
+	} else {
+		m.current.Cost.TotalUSD += provider.EstimateCost(
+			usage.InputTokens, usage.OutputTokens,
+			usage.CacheReadInputTokens, usage.CacheCreationInputTokens,
+			inputPer1M, outputPer1M,
+			m.cacheReadMultiplier(), m.cacheWriteMultiplier(),
+		)
+	}
 	m.mu.Unlock()
 	return m.Save()
 }

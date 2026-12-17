@@ -1,15 +1,19 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/packetcode/packetcode/internal/permissions"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
-func (a *App) handlePermissionsCommand(args []string) (tea.Model, tea.Cmd) {
+func (a *App) handlePermissionsCommand(args []string, original ...string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
 		a.conversation.AppendSystem(renderPermissionPolicy(a.currentPermissionPolicy(), a.approver.IsTrusted()))
 		return a, nil
@@ -67,11 +71,15 @@ func (a *App) handlePermissionsCommand(args []string) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem("permission profile: " + permissions.ProfileConfigName(profile) + " (session)")
 		return a, nil
 	case "explain":
-		if len(args) != 2 {
-			a.conversation.AppendSystem("permissions: explain requires one tool name")
+		var command string
+		if len(args) > 2 && args[1] == "execute_command" && len(original) > 0 {
+			command = permissionCommandText(original[0])
+		}
+		if len(args) != 2 && strings.TrimSpace(command) == "" {
+			a.conversation.AppendSystem("usage: /permissions explain <tool> or /permissions explain execute_command <command>")
 			return a, nil
 		}
-		a.conversation.AppendSystem(a.explainPermission(args[1]))
+		a.conversation.AppendSystem(a.explainPermission(args[1], command))
 		return a, nil
 	case "rule":
 		if len(args) != 3 {
@@ -153,16 +161,58 @@ func renderPermissionProfiles() string {
 	return strings.Join(lines, "\n")
 }
 
-func (a *App) explainPermission(toolName string) string {
+// Exact command rules are byte-sensitive. Consume just one separator after
+// the tool name. Everything else, including trailing spaces, is shell text.
+func permissionCommandText(text string) string {
+	for _, field := range []string{"/permissions", "explain", "execute_command"} {
+		tail, ok := strings.CutPrefix(strings.TrimLeftFunc(text, unicode.IsSpace), field)
+		r, size := utf8.DecodeRuneInString(tail)
+		if !ok || !unicode.IsSpace(r) {
+			return ""
+		}
+		text = tail[size:]
+	}
+	return text
+}
+
+func (a *App) explainPermission(toolName, command string) string {
 	requiresApproval := true
 	if a.deps.Tools != nil {
 		if tool, ok := a.deps.Tools.Get(toolName); ok {
 			requiresApproval = tool.RequiresApproval()
 		}
 	}
-	result := a.currentPermissionPolicy().Decide(permissions.Request{
+	req := permissions.Request{
 		ToolName:         toolName,
 		RequiresApproval: requiresApproval,
-	})
-	return fmt.Sprintf("permission explain: %s -> %s (%s)", toolName, result.Decision, result.Reason)
+	}
+	if command != "" {
+		req.Params, _ = json.Marshal(map[string]string{"command": command})
+	}
+	result := a.currentPermissionPolicy().Decide(req)
+	// Do not echo a shell program or remembered command into scrollback.
+	reason := result.Reason
+	if rule := result.Rule; rule != nil {
+		if rule.DenyFloor {
+			if result.Decision == permissions.DecisionAsk {
+				reason = "deny floor may apply, approval required"
+			} else {
+				reason += ", deny floor"
+			}
+		}
+		if rule.Command != "" {
+			reason += ", exact command"
+		}
+		if len(rule.CommandPrefix) != 0 {
+			reason += ", command prefix"
+		}
+	}
+	if toolName == "execute_command" {
+		if command == "" {
+			reason += ", tool only, command rules not checked"
+		} else {
+			reason += ", foreground"
+		}
+	}
+	return terminaltext.Clean(fmt.Sprintf("permission explain: %s -> %s (%s)", toolName, result.Decision, reason))
 }

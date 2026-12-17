@@ -25,6 +25,7 @@ const (
 var brandColor = lipgloss.Color("#FA500F")
 
 type Provider struct {
+	provider.CatalogMetadata
 	client *openaicompat.Client
 }
 
@@ -88,24 +89,23 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 }
 
 func (p *Provider) Pricing(modelID string) (float64, float64) {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.Input, entry.Output
-	}
-	return 0.50, 1.50
+	entry := pricingTable[modelID]
+	return p.CatalogPricing(slug, modelID, entry.Input, entry.Output)
 }
 
 func (p *Provider) ContextWindow(modelID string) int {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.ContextWindow
+	fallback := pricingTable[modelID].ContextWindow
+	if fallback <= 0 {
+		fallback = 128_000
 	}
-	return 128_000
+	return p.CatalogWindow(slug, modelID, fallback, 0)
 }
 
 func (p *Provider) SupportsTools(modelID string) bool {
 	if entry, ok := pricingTable[modelID]; ok {
-		return entry.SupportsTools
+		return p.CatalogTools(slug, modelID, entry.SupportsTools)
 	}
-	return true
+	return p.CatalogTools(slug, modelID, true)
 }
 
 func prioritizeDefaultModel(models []provider.Model) []provider.Model {

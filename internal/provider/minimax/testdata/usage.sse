@@ -1,0 +1,7 @@
+data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":512001,"completion_tokens":1000,"total_tokens":513001,"prompt_tokens_details":{"cached_tokens":512000}}}
+
+data: [DONE]

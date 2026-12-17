@@ -75,6 +75,8 @@ func TestEstimateCost_WriteMultiplierIsAppliedSeparately(t *testing.T) {
 // negative bill. A wrong number that looks impossible is easier to catch than
 // a wrong number that looks fine.
 func TestEstimateCost_NeverGoesNegative(t *testing.T) {
+	closeTo(t, EstimateCost(-100, -100, 0, 0, 1, 1, 0.1, 1), 0, "negative totals")
+	closeTo(t, EstimateCost(100, 0, math.MaxInt, math.MaxInt, 1, 1, 0.1, 1), 10.0/1e6, "oversized subsets")
 	for _, tc := range []struct{ input, read, create int }{
 		{100, 500, 0},
 		{100, 0, 500},

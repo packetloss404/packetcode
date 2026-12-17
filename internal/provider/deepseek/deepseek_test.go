@@ -25,8 +25,8 @@ func TestProvider_PricingFallback(t *testing.T) {
 	assert.True(t, p.SupportsTools(DefaultModel))
 
 	in, out = p.Pricing("totally-unknown")
-	assert.Equal(t, 0.28, in)
-	assert.Equal(t, 0.42, out)
+	assert.Zero(t, in)
+	assert.Zero(t, out)
 }
 
 func TestProvider_ListModels_FallbackOnEmpty(t *testing.T) {

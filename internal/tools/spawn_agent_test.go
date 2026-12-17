@@ -135,7 +135,7 @@ func TestSpawnAgentTool_Wait_Completed(t *testing.T) {
 		waitResult: JobWaitResult{
 			JobID: "deadbeef", Provider: "gemini", Model: "flash",
 			Summary: "found 3 call sites", State: "completed",
-			DurationMS: 1234, InputTokens: 100, OutputTokens: 50, CostUSD: 0.001,
+			DurationMS: 1234, InputTokens: 100, OutputTokens: 50, CostUSD: 0.001, CostUnpriced: true,
 			Artifacts: []JobArtifact{{
 				ID:      "A1",
 				Kind:    "search",
@@ -155,6 +155,9 @@ func TestSpawnAgentTool_Wait_Completed(t *testing.T) {
 	}
 	if res.IsError {
 		t.Fatalf("IsError=true unexpected: %+v", res)
+	}
+	if res.Metadata["cost_unpriced"] != true || res.Metadata["cost_usd"] != 0.001 {
+		t.Fatalf("missing partial job cost: %v", res.Metadata)
 	}
 	if !strings.Contains(res.Content, "found 3 call sites") {
 		t.Fatalf("Content %q missing summary", res.Content)

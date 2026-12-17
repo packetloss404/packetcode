@@ -37,6 +37,8 @@ Statusline stdin:
 Use `/statusline` to show the active output and `/statusline refresh` to force a rerender.
 
 `context_window.used` measures current model-request occupancy and can drop after `/compact`. `cost.total_cost_usd` accumulates usage for the current session, including compaction. `cost.has_pricing` is present when the active model has a positive input or output rate.
+When `cost.unpriced` is true, at least one receipt in this chat lacked a rate.
+Display the session amount as a partial estimate, even after switching to a priced model.
 
 ### Claude Code compatibility
 

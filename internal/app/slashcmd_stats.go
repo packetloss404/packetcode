@@ -15,13 +15,7 @@ import (
 )
 
 func usagePrice(u cost.DailyUsage) string {
-	if u.Unpriced {
-		if u.USD == 0 {
-			return "unpriced"
-		}
-		return cost.FormatUSD(u.USD) + " + unpriced"
-	}
-	return cost.FormatUSD(u.USD)
+	return cost.FormatEstimate(u.USD, u.Unpriced)
 }
 
 func (a *App) handleStats(args []string) (tea.Model, tea.Cmd) {

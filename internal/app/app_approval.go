@@ -35,9 +35,11 @@ func (a *App) showPendingApproval() {
 	a.autocomplete.Close()
 	a.approvalID = next.id
 	a.approvalOrigin = next.origin
+	if a.width > 0 && a.height > 0 {
+		a.approval.Resize(a.width, a.height)
+	}
 	a.approval.Show(next.req.Tool, next.req.ToolCall)
 	a.approval.SetRequestID(next.id)
-	a.approval.SetWidth(a.width)
 	a.approval.SetQueueDepth(a.approver.QueueDepth())
 }
 

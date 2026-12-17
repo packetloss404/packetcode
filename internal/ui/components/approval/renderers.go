@@ -55,15 +55,6 @@ func renderWebSearch(ctx RenderContext) string {
 // learn the registry shape by archaeology.
 func Register(toolName string, r BodyRenderer) { renderers[toolName] = r }
 
-// maxApprovalDiffRows caps the height of the diff preview inside the
-// approval modal. The modal has fixed chrome — more than ~40 lines
-// and the buttons fall below the terminal floor.
-const maxApprovalDiffRows = 40
-
-// maxFallbackPreviewLines caps the raw-args preview rendered alongside
-// an error fallback. Same logic as the diff cap, looser ceiling.
-const maxFallbackPreviewLines = 40
-
 type writeDiffPreviewer interface {
 	PreviewDiff(path, content string) (string, bool, error)
 }
@@ -92,7 +83,7 @@ func renderWriteFile(ctx RenderContext) string {
 
 	switch {
 	case newFile:
-		m := diff.NewFile(visibleApprovalText(params.Path), visibleApprovalText(params.Content)).SetWidth(ctx.Width).SetMaxRows(maxApprovalDiffRows)
+		m := diff.NewFile(visibleApprovalText(params.Path), visibleApprovalText(params.Content))
 		return renderDiffWithHeader(m, params.Path+" (new file)")
 	case unified == "":
 		return theme.StyleDim.Render(fmt.Sprintf("%s — no changes (proposed content matches current file)", visibleApprovalText(params.Path)))
@@ -101,7 +92,6 @@ func renderWriteFile(ctx RenderContext) string {
 		if parseErr != nil {
 			return renderDiffErrorFallback(parseErr, params.Content)
 		}
-		m = m.SetWidth(ctx.Width).SetMaxRows(maxApprovalDiffRows)
 		return renderDiffWithHeader(m, params.Path)
 	}
 }
@@ -128,7 +118,6 @@ func renderPatchFile(ctx RenderContext) string {
 	if parseErr != nil {
 		return renderDiffErrorFallback(parseErr, ctx.Arguments)
 	}
-	m = m.SetWidth(ctx.Width).SetMaxRows(maxApprovalDiffRows)
 	return renderDiffWithHeader(m, params.Path)
 }
 
@@ -172,8 +161,8 @@ func renderExecuteCommand(ctx RenderContext) string {
 		note = "This shell continues after the current turn. " + note
 	}
 	lines := []string{
-		theme.StylePrimary.Render("$ " + visibleApprovalText(params.Command)),
-		theme.StyleDim.Render(fmt.Sprintf("cwd: %s · %s · runtime: %s", visibleApprovalText(cwd), lifetime, runtimeName)),
+		renderLines(theme.StylePrimary, "$ "+visibleApprovalText(params.Command)),
+		renderLines(theme.StyleDim, fmt.Sprintf("cwd: %s · %s · runtime: %s", visibleApprovalText(cwd), lifetime, runtimeName)),
 		theme.StyleWarning.Render(note),
 	}
 	return strings.Join(lines, "\n")
@@ -194,23 +183,14 @@ func renderDiffWithHeader(m diff.Model, label string) string {
 	return strings.Join(parts, "\n")
 }
 
-// renderDiffErrorFallback is the "we couldn't diff, but here's the raw
-// content" rescue path. The `!` prefix is styled red so it stands out;
-// the preview is capped so a 10k-line write doesn't blow through the
-// modal.
+// The approval viewport wraps and pages the entire preview, including
+// fallbacks. Omitting the middle of a write could conceal a change.
 func renderDiffErrorFallback(err error, preview string) string {
 	head := theme.StyleError.Render("! could not compute diff: " + visibleApprovalText(err.Error()))
 	if preview == "" {
 		return head
 	}
-	preview = visibleApprovalText(preview)
-	lines := strings.Split(preview, "\n")
-	if len(lines) > maxFallbackPreviewLines {
-		trimmed := lines[:maxFallbackPreviewLines]
-		trimmed = append(trimmed, theme.StyleDim.Render(fmt.Sprintf("\u2026 %d more lines \u2026", len(lines)-maxFallbackPreviewLines)))
-		return head + "\n\n" + strings.Join(trimmed, "\n")
-	}
-	return head + "\n\n" + preview
+	return head + "\n\n" + visibleApprovalText(preview)
 }
 
 // Keep controls visible as escaped text rather than letting them erase or
@@ -220,7 +200,7 @@ func visibleApprovalText(value string) string {
 	value = strings.ReplaceAll(value, "\r\n", "\n")
 	var out strings.Builder
 	for _, r := range value {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		if (unicode.IsControl(r) && r != '\n' && r != '\t') || unicode.Is(unicode.Bidi_Control, r) {
 			quoted := strconv.QuoteRune(r)
 			out.WriteString(quoted[1 : len(quoted)-1])
 		} else {

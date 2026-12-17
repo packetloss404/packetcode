@@ -301,3 +301,22 @@ func TestUsageWithoutCachedTokensDetail(t *testing.T) {
 		t.Fatalf("cache fields = %d/%d, want 0/0", got.CacheCreationInputTokens, got.CacheReadInputTokens)
 	}
 }
+
+func TestDeepSeekReceiptAgreement(t *testing.T) {
+	// https://api-docs.deepseek.com/guides/kv_cache
+	for _, details := range []string{"", `,"prompt_tokens_details":{"cached_tokens":750}`} {
+		got := usageFromStream(t, `{"prompt_tokens":1000,"completion_tokens":42,"prompt_cache_hit_tokens":750,"prompt_cache_miss_tokens":250`+details+`}`)
+		if got.InputTokens != 1000 || got.CacheReadInputTokens != 750 {
+			t.Fatalf("cache hit counted incorrectly: %#v", got)
+		}
+	}
+	for _, details := range []string{`"prompt_cache_miss_tokens":999`, `"prompt_tokens_details":{"cached_tokens":12}`} {
+		var u chatUsage
+		if err := json.Unmarshal([]byte(`{"prompt_tokens":1000,"completion_tokens":42,"prompt_cache_hit_tokens":750,`+details+`}`), &u); err != nil {
+			t.Fatal(err)
+		}
+		if u.receipt() != nil {
+			t.Fatal("accepted contradictory cache subsets")
+		}
+	}
+}

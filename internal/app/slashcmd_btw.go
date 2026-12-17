@@ -131,13 +131,16 @@ func (q *sideQuestion) ask(ctx context.Context, p provider.Provider, req provide
 			case provider.EventToolCallStart, provider.EventToolCallDelta, provider.EventToolCallEnd:
 				result.err = errors.New("tool request refused in side answer")
 			case provider.EventDone, provider.EventError:
-				if u := ev.Usage; u != nil && *u != (provider.Usage{}) {
+				if u := ev.Usage; u != nil && !u.Valid() {
+					result.usage = "usage unconfirmed"
+				} else if u != nil && *u != (provider.Usage{}) {
 					result.usage = fmt.Sprintf("%d in · %d out", u.InputTokens, u.OutputTokens)
 					if tracker != nil {
-						if err := tracker.RecordReceipt(req.SessionID, p.Slug(), req.Model, u.InputTokens, u.OutputTokens, u.CacheCreationInputTokens, u.CacheReadInputTokens); err != nil {
+						quote := provider.QuoteUsage(p, req.Model, *u)
+						if err := tracker.RecordQuote(req.SessionID, p.Slug(), req.Model, *u, quote); err != nil {
 							result.usage += " · could not save cost receipt"
-						} else if usd := tracker.SessionCost(req.SessionID); usd > 0 {
-							result.usage += " · " + cost.FormatUSD(usd)
+						} else {
+							result.usage += " · " + cost.FormatEstimate(quote.USD, !quote.Known)
 						}
 					}
 				}

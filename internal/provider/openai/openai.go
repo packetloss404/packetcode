@@ -36,6 +36,7 @@ var brandColor = lipgloss.Color("#10A37F")
 // uses is decided per model by requiresResponsesAPI, so switching models with
 // /model does not need the provider rebuilt.
 type Provider struct {
+	provider.CatalogMetadata
 	client    *openaicompat.Client
 	responses *responses.Client
 }
@@ -85,20 +86,15 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		if !isChatModel(m.ID) {
 			continue
 		}
-		entry, hasPricing := pricingTable[m.ID]
-		if !hasPricing {
-			entry.Input, entry.Output = p.Pricing(m.ID)
-			entry.ContextWindow = p.ContextWindow(m.ID)
-			entry.SupportsTools = p.SupportsTools(m.ID)
-		}
+		in, outRate := p.Pricing(m.ID)
 		out = append(out, provider.Model{
 			ID:            m.ID,
 			DisplayName:   m.ID,
-			ContextWindow: entry.ContextWindow,
-			SupportsTools: entry.SupportsTools,
+			ContextWindow: p.ContextWindow(m.ID),
+			SupportsTools: p.SupportsTools(m.ID),
 			Catalog:       provider.CatalogInfo{Vision: p.SupportsVision(m.ID)},
-			InputPer1M:    entry.Input,
-			OutputPer1M:   entry.Output,
+			InputPer1M:    in,
+			OutputPer1M:   outRate,
 		})
 	}
 	return prioritizeDefaultModel(out), nil
@@ -145,27 +141,25 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 }
 
 func (p *Provider) Pricing(modelID string) (float64, float64) {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.Input, entry.Output
-	}
-	// Conservative fallback so unknown models don't report $0 cost.
-	return 3.00, 15.00
+	entry := pricingTable[modelID]
+	return p.CatalogPricing(slug, modelID, entry.Input, entry.Output)
 }
 
 func (p *Provider) ContextWindow(modelID string) int {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.ContextWindow
+	fallback := pricingTable[modelID].ContextWindow
+	if fallback <= 0 {
+		fallback = 128_000
 	}
-	return 128_000
+	return p.CatalogWindow(slug, modelID, fallback, 0)
 }
 
 func (p *Provider) SupportsTools(modelID string) bool {
 	if entry, ok := pricingTable[modelID]; ok {
-		return entry.SupportsTools
+		return p.CatalogTools(slug, modelID, entry.SupportsTools)
 	}
 	// Unknown model: assume yes for chat models, no for non-chat.
 	// A live chat completion will surface any mismatch as an API error.
-	return isChatModel(modelID)
+	return p.CatalogTools(slug, modelID, isChatModel(modelID))
 }
 
 // isChatModel returns true unless the ID matches a known non-chat

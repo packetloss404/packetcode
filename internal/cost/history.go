@@ -30,6 +30,10 @@ func (u *DailyUsage) merge(add DailyUsage) {
 }
 
 func (t *Tracker) recordDay(now time.Time, delta ModelUsage) {
+	t.addDay(now, delta, t.legacyQuote(delta))
+}
+
+func (t *Tracker) addDay(now time.Time, delta ModelUsage, quote provider.Quote) {
 	now = now.UTC()
 	if t.tally.Daily == nil {
 		t.tally.Daily = make(map[string][]DailyUsage)
@@ -46,18 +50,7 @@ func (t *Tracker) recordDay(now time.Time, delta ModelUsage) {
 			}
 		}
 	}
-	add := DailyUsage{ModelUsage: delta, Unpriced: true}
-	if t.pricing != nil {
-		in, out := t.pricing(delta.Provider, delta.Model)
-		if in > 0 || out > 0 {
-			read, write := provider.CacheReadMultiplier, provider.CacheWriteMultiplier
-			if t.cacheRates != nil {
-				read, write = t.cacheRates(delta.Provider, delta.Model)
-			}
-			add.USD = provider.EstimateCost(delta.Input, delta.Output, delta.CacheRead, delta.CacheCreation, in, out, read, write)
-			add.Unpriced = (in <= 0 && delta.Input > 0) || (out <= 0 && delta.Output > 0)
-		}
-	}
+	add := DailyUsage{ModelUsage: delta, USD: quote.USD, Unpriced: !quote.Known}
 	rows := t.tally.Daily[day]
 	for i, u := range rows {
 		if u.Provider == delta.Provider && u.Model == delta.Model {

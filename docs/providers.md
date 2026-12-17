@@ -30,6 +30,49 @@ headers show as unreported. The command makes no provider request and
 cannot determine an account balance. [Local budgets and usage history](manual.md#cost)
 depend on recorded usage and available prices.
 
+## Model metadata and pricing
+
+OpenAI, Anthropic, Gemini, Grok, Mistral, MiniMax and DeepSeek use exact
+provider and model IDs to look up metadata. The binary includes a trimmed
+[models.dev catalog](https://models.dev/) dated 2026-12-16. It contains
+116 text-output entries. It never adds a model to your account, changes
+endpoints or grants tool or image access. Provider discovery still determines
+availability. A reported provider limit caps any configured context window.
+
+`/cost catalog` and `packetcode doctor --check providers` inspect local data.
+Only `/cost refresh` sends a public GET to
+[models.dev/api.json](https://models.dev/api.json). It sends no provider
+key, configured model list, prompt or workspace data. Requests time out
+after 15 seconds. Redirects, invalid catalogs and responses over 16 MiB
+leave the previous metadata in place. Reopen `/model` to see changes.
+Restarting discards the refresh.
+
+For each new receipt, PacketCode checks [configured flat rates](configuration.md#native-model-overrides)
+first, then refreshed data, the embedded snapshot and finally adapter rates.
+Other providers keep their own catalogs. Custom endpoints keep their own
+prices even when their slug matches a native provider.
+
+`/cost receipts` shows the source and USD per million tokens used for each
+estimate. Cache reads and writes come out of the input total. Reasoning is
+part of output. The whole request uses the tier selected by total input
+including cached tokens. Individual requests in a tool loop can use different
+tiers. When the catalog lacks cache rates, PacketCode uses the adapter's
+cache multipliers or a fallback estimate of 10% for reads and 100% for writes.
+
+- For [MiniMax M3 standard pricing](https://platform.minimax.io/docs/pricing/overview),
+  the December 16 snapshot uses $0.30 input, $1.20 output and $0.06 for
+  [cached reads](https://platform.minimax.io/docs/api-reference/text-prompt-caching.md)
+  through 512,000 input tokens. Above that boundary the rates are $0.60,
+  $2.40 and $0.12 respectively. Priority pricing can differ.
+- [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing)
+  depends on the applicable tariff. PacketCode uses an off-peak estimate.
+  [Cache hit and miss counts](https://api-docs.deepseek.com/guides/kv_cache)
+  alone cannot establish the billed amount.
+- A missing rate leaves the subtotal labeled `unpriced`. Codex subscription
+  and Sugar billing are handled outside this estimate. The Ollama adapter
+  assumes zero local API cost. Verify invoices separately for hosted
+  endpoints, discounts, promotions and service tiers.
+
 ## Image input
 
 The interactive [screenshot commands](manual.md#share-a-screenshot) require
@@ -205,8 +248,8 @@ in the picker, and `packetcode doctor` reports the credential source as the
   summary events when supplied. Off is the default. This is a local display
   choice and leaves the reasoning request and context replay unchanged.
   Raw reasoning deltas never substitute for a missing summary.
-- Cost is reported as `$0` because a subscription bills a flat rate rather than
-  per token. Your ChatGPT plan's usage limits still apply.
+- PacketCode labels Codex receipts `subscription` and leaves the token cost
+  unpriced. Your ChatGPT plan's usage limits still apply.
 
 **Notes and limits**
 
@@ -263,7 +306,7 @@ base_url = "https://your-sugar-service.up.railway.app/api/v1"
 default_model = "sugar/conduit"
 ```
 
-Sugar's service meters upstream Runpod usage. Packetcode therefore reports `$0` as a local provider cost rather than showing a second, misleading API bill.
+Sugar meters upstream Runpod usage. PacketCode labels those receipts `service` and leaves the local estimate unpriced.
 
 ## Configure Other Provider Keys
 
@@ -489,5 +532,5 @@ headers = { "X-Workspace" = "packetcode" }
 ```
 
 Static `models` entries are used as a fallback when `/models` is unavailable
-or incomplete. Unknown custom model prices default to zero and context defaults
-to 128k tokens unless configured.
+or incomplete. Unknown custom model rates leave receipts unpriced. Context
+defaults to 128k tokens unless configured.

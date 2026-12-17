@@ -521,10 +521,14 @@ type chatStreamDelta struct {
 }
 
 type chatUsage struct {
-	PromptTokens        *int `json:"prompt_tokens"`
-	CompletionTokens    *int `json:"completion_tokens"`
+	PromptTokens     *int `json:"prompt_tokens"`
+	CompletionTokens *int `json:"completion_tokens"`
+	// DeepSeek returns these at the usage root. MiniMax and OpenAI
+	// instead include cache hits in prompt_tokens_details.
+	PromptCacheHit      *int `json:"prompt_cache_hit_tokens"`
+	PromptCacheMiss     *int `json:"prompt_cache_miss_tokens"`
 	PromptTokensDetails *struct {
-		CachedTokens int `json:"cached_tokens"`
+		CachedTokens *int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
 	CompletionTokensDetails *struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
@@ -536,13 +540,18 @@ func (u *chatUsage) receipt() *provider.Usage {
 		return nil
 	}
 	usage := &provider.Usage{InputTokens: *u.PromptTokens, OutputTokens: *u.CompletionTokens}
-	if d := u.PromptTokensDetails; d != nil {
-		usage.CacheReadInputTokens = d.CachedTokens
+	if d := u.PromptTokensDetails; d != nil && d.CachedTokens != nil {
+		usage.CacheReadInputTokens = *d.CachedTokens
+		if u.PromptCacheHit != nil && *u.PromptCacheHit != *d.CachedTokens {
+			return nil
+		}
+	} else if u.PromptCacheHit != nil {
+		usage.CacheReadInputTokens = *u.PromptCacheHit
 	}
 	if d := u.CompletionTokensDetails; d != nil {
 		usage.ReasoningTokens = d.ReasoningTokens
 	}
-	if usage.CacheReadInputTokens < 0 || usage.CacheReadInputTokens > usage.InputTokens || usage.ReasoningTokens < 0 || usage.ReasoningTokens > usage.OutputTokens {
+	if !usage.Valid() || (u.PromptCacheMiss != nil && *u.PromptCacheMiss != usage.InputTokens-usage.CacheReadInputTokens) {
 		return nil
 	}
 	return usage

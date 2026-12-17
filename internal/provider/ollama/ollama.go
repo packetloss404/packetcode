@@ -730,6 +730,7 @@ func (p *Provider) parseOllamaStream(ctx, sctx context.Context, guard *provider.
 
 // Pricing — local inference is free.
 func (p *Provider) Pricing(modelID string) (float64, float64) { return 0, 0 }
+func (p *Provider) PricingSource() string                     { return "local" }
 
 // ContextWindow returns the effective budget for the context meter and
 // automatic compaction: configured num_ctx, or the automatic sizing ceiling,

@@ -56,6 +56,8 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/compact --restore` | Restore the last saved pre-compaction transcript, keeping subsequent turns. |
 | `/undo` | Restore the latest file backup. |
 | `/cost` / `/cost reset --yes` | Show/reset API cost totals. |
+| `/cost receipts [n]` | Inspect the latest 1–128 request estimates. Defaults to ten. |
+| `/cost catalog` / `/cost refresh` | Inspect local metadata or explicitly fetch a process-local update from models.dev. |
 | `/transcript` | Open the saved transcript. |
 | `/clear` | Clear visible output only. |
 
@@ -99,6 +101,7 @@ those commands.
 | `/plan verify <command>`, `/plan verify --run <code>` | Preview a local shell check and confirm it within two minutes. |
 | `/trust [on\|off]` | Show/set Bypass Permissions. |
 | `/permissions` | Show current policy. |
+| `/permissions explain <tool>` / `/permissions explain execute_command <command>` | Check tool or literal shell policy without running a command. |
 | `/permissions profile <name>` | Change session profile. |
 | `/permissions rule <tool> <ask\|allow\|deny>` | Add session rule. |
 | `/permissions reset` | Revoke session rules and restore startup policy. |

@@ -252,7 +252,7 @@ func parseCostArgs(args []string) (reset, yes bool, err error) {
 		return false, false, nil
 	}
 	if args[0] != "reset" {
-		return false, false, fmt.Errorf("unknown subcommand %q (want \"reset\")", args[0])
+		return false, false, fmt.Errorf("use /cost [receipts [n]|catalog|refresh|reset --yes]")
 	}
 	reset = true
 	for _, a := range args[1:] {

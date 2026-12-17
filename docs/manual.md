@@ -131,7 +131,7 @@ flags.
 Use `run` from scripts, CI, benchmarks, or another agent:
 
 ```text
-packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>
+packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json | --jsonl] <prompt...>
 ```
 
 It shares provider, session, tool, policy, MCP, and compatibility setup with the
@@ -149,6 +149,37 @@ directory to review saved history before continuing. Completed tool actions
 are not rolled back, and recovery does not automatically repeat the prompt.
 Approval-blocked runs need an interactive decision; changing to a broader
 permission mode is not required to inspect the saved session.
+
+### JSON Lines progress
+
+```text
+packetcode run --permission-mode read-only --jsonl "summarize this repository"
+```
+
+Choose either `--jsonl` for progress or `--json` for one document. With
+`--jsonl`, parse stdout one UTF-8 JSON object per line. Keep stderr separate.
+Every object has `schema_version` (1), `sequence` (starting at 1), `type` and
+`elapsed_ms` since the start of this run. Ignore additional fields.
+
+| Event | Meaning |
+| --- | --- |
+| `run.started` | The command accepted the arguments. |
+| `session.started` | Setup succeeded. Records `session_id`, `provider` and `model`. |
+| `response.started` | The model began a possible answer. This can recur after a tool call. |
+| `tool.proposed`, `tool.approved`, `tool.rejected`, `tool.completed` | Match by `tool_index` within the run. The `tool` field shows an allowlisted name or `other`. Completion includes `ok`. |
+| `usage` | One provider request. `usage` contains token counts and `quote`, when available, describes the local USD estimate. Check `quote.known` before treating the value as complete. |
+| `usage.unconfirmed` | A request lacks a trustworthy final receipt. Its cost is unknown. |
+| `result` | Final `ok`, `exit_code`, aggregate `usage` and available session identity. Only success includes `output`. Failure includes `error_kind` and a safe description in `error`. |
+
+For totals use `result.usage` once. Adding the individual events again would
+double count. Progress omits prompts, reasoning, raw tool inputs and results.
+Treat a successful answer as potentially private. A missing `result` means
+the stream is incomplete. Check the saved session before retrying.
+
+Success exits 0. Setup or run failures exit 1 (`setup_failed`, `run_failed`,
+`timeout` or `usage_unconfirmed`). An unavailable approval exits 3
+(`approval_required`) and cancellation exits 130 (`canceled`). Invalid flags
+exit 2 before the stream starts.
 
 ## 2. Your First Conversation
 
@@ -510,6 +541,9 @@ When packetcode asks before a tool action, choose:
 3. Reject this request
 
 Arrow keys and `Enter` work, as do `1`/`2`/`3` and the legacy `Y`/`A`/`N` shortcuts.
+Page through long previews with `PgUp`/`PgDn` or `Ctrl+U`/`Ctrl+D`. Use
+`Home`/`End` to jump to the first or last page. Paging leaves the decision
+unchanged. Below 12 columns or 5 rows, enlarge the terminal or reject with `Esc`.
 Remembered shell approval matches exact command text in any working directory;
 other remembered approvals cover all arguments and paths for that tool.
 Running jobs keep their existing policy. Use `/permissions` to inspect rules
@@ -524,10 +558,16 @@ Inspect or change the session policy with:
 /permissions profile accept-edits
 /permissions profile auto
 /permissions explain execute_command
+/permissions explain execute_command git status && git diff -- "docs/manual.md"
 /permissions rule execute_command ask
 /permissions rule filesystem__* deny
 /permissions reset
 ```
+
+Include the exact command after `execute_command` to check shell rules,
+including remembered text, quoted arguments and compound commands. The
+check uses the current foreground policy. It neither runs the command nor
+grants permission. Omit the command for a tool-level explanation.
 
 Session changes do not rewrite your saved configuration. `/permissions reset`
 revokes remembered and manually added session rules, exits temporary Plan or
@@ -677,7 +717,7 @@ For Codex models that advertise reasoning controls:
 
 Bare `/effort` shows the current and available levels. Only levels advertised for the active model are accepted. The selection is saved under `[providers.codex]`; `default` (or `auto`) restores the catalog default. Wait for the current turn to finish, or cancel it, before changing effort.
 
-The Codex provider uses subscription authentication and therefore reports tracked API cost as `$0`; ChatGPT plan usage limits still apply.
+Codex receipts identify subscription billing. PacketCode cannot assign a dollar amount to those tokens. ChatGPT plan limits still apply.
 
 ## 5. Sessions, Context, Cost, and Recovery
 
@@ -778,14 +818,29 @@ Complete session history remains persisted even when older oversized tool result
 
 ```text
 /cost
+/cost receipts 5
+/cost catalog
+/cost refresh
 /cost reset
 /cost reset --yes
 ```
 
 `/cost` shows cumulative tracked API usage, including separate cache
 creation/read counts where a provider supplies them. Cache counts are subsets
-of input tokens, not additional tokens. Resetting requires confirmation with
-`--yes` before the total and daily history are cleared.
+of input tokens. Reasoning counts are included in output. Resetting requires
+`--yes` and clears the tally, daily history and recent receipts.
+
+`/cost receipts` shows the latest ten requests across chats, jobs and side
+questions. Choose 1–128 with `/cost receipts N`. Each receipt records the
+UTC time, session, provider, model, token counts, price source and available
+rates. Older estimates stay in the totals when receipts expire. An
+`unpriced` label means at least one rate was missing. The dollar figure
+alongside that label covers only the known portion.
+
+`/cost catalog` shows the embedded metadata date and any refresh time.
+`/cost refresh` requests public data from models.dev for this process only.
+Reopen `/model` after refreshing. Existing receipts keep their recorded
+estimates. See [pricing limits and overrides](providers.md#model-metadata-and-pricing).
 
 `/stats` shows the last seven UTC days. Use `/stats 30` for a longer view
 (up to 90 days). Each row counts reported input and output once. The model
@@ -1443,14 +1498,15 @@ Before destructive or broad work, a safe rhythm is:
 | `/context` | Inspect the local breakdown and last recorded request. |
 | `/compact [--preview] [--keep N]`, `/compact --restore` | Preview, summarize or recover history. |
 | `/undo` | Restore the latest native file backup. |
-| `/cost [reset [--yes]]` | Show or reset tracked API cost. |
+| `/cost`, `/cost receipts [n]`, `/cost reset --yes` | Show totals, inspect individual estimates or clear the tally. |
+| `/cost catalog`, `/cost refresh` | Check local metadata or fetch a temporary update. |
 | `/plan [on\|off]`, `/plan review`, `/plan revise <feedback>` | Draft and review a plan read-only. |
 | `/plan approve <revision>`, `/plan implement` | Record approval and start work separately. |
 | `/plan verify <command>`, `/plan verify --run <code>` | Preview and separately confirm a local check. |
 | `/permissions` | Inspect the active tool policy. |
 | `/permissions profiles` | List permission profiles. |
 | `/permissions profile <name>` | Change the session profile. |
-| `/permissions explain <tool>` | Explain a policy decision. |
+| `/permissions explain <tool>`, `/permissions explain execute_command <command>` | Check the active policy without running a tool. |
 | `/permissions rule <tool-or-pattern> <ask\|allow\|deny>` | Add a session rule. |
 | `/permissions reset` | Revoke session rules and restore startup policy. |
 | `/trust [on\|off]` | Show or set Bypass Permissions mode. |

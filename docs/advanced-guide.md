@@ -47,7 +47,7 @@ Packetcode resolves the current directory to the containing git repository root 
 | `commands/` | User Markdown prompt commands. |
 | `workflows/` | User workflow definitions. |
 | `theme.toml` | Optional semantic color overrides. |
-| `cost-tally.json` | Cumulative usage/cost high-water marks by session. |
+| `cost-tally.json` | Usage by session and model, 90 UTC days of history and the latest 128 receipts. |
 
 Project-specific commands and workflows live at `.packetcode/commands/` and `.packetcode/workflows/`. Project definitions override user definitions of the same name. Built-in slash commands cannot be shadowed.
 
@@ -97,7 +97,7 @@ Supported command-line permission names are `ask`, `accept-edits`, `auto`, `read
 
 The public command families are `run`, `doctor`, `skills`, `acp`, and `sugar`.
 `packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE]
-[--resume ID | --continue] [--json] <prompt...>` executes one non-interactive turn through
+[--resume ID | --continue] [--json | --jsonl] <prompt...>` executes one non-interactive turn through
 the runtime shared with the TUI and ACP paths. The prompt is positional; stdin,
 `--trust`, `--computer`, and ephemeral-session modes are intentionally absent.
 An unavailable approval fails closed with exit 3, cancellation exits 130, and
@@ -109,6 +109,9 @@ When a session exists, failure diagnostics include its ID and an interactive
 resume command. Review saved history from the same working directory before
 continuing, since completed actions are not rolled back. Plain stdout remains
 empty on failure; JSON may contain incomplete output with `ok: false`.
+Choose [`--jsonl`](manual.md#json-lines-progress) for ordered events.
+Read the final `result` once for aggregate usage. A failed result omits
+the answer and supplies a stable error kind. Keep stderr separate.
 
 The foreground and ACP registries include root-scoped file/search/code-
 intelligence tools, `execute_command`, a bounded HTTP(S) `fetch`, per-session
@@ -246,12 +249,17 @@ Inspect or alter session policy without rewriting config:
 /permissions profiles
 /permissions profile ask
 /permissions explain execute_command
+/permissions explain execute_command git status && git diff
 /permissions rule execute_command ask
 /permissions reset
 /trust
 /trust on
 /trust off
 ```
+
+The second explanation checks literal shell text without executing it.
+Page through long approvals with `PgUp`/`PgDn` or `Ctrl+U`/`Ctrl+D`, and
+jump with `Home`/`End`.
 
 For persistent fine-grained rules:
 
@@ -544,6 +552,9 @@ The request estimate includes the system prompt, transcript, tool-call arguments
 /compact --keep 20          preserve a larger recent tail
 /compact --restore          recover the prior transcript and keep later turns
 /cost                       show the top cost entries and total
+/cost receipts 20           inspect the 20 latest per-request estimates
+/cost catalog               inspect local model metadata
+/cost refresh               fetch public metadata for this process
 /cost reset --yes           irreversibly reset the cost tally
 ```
 
@@ -579,7 +590,9 @@ Compaction:
 
 Older oversized tool results may also be reduced in the model-facing copy while their complete content remains in persisted transcripts. This reduces repeat context without destroying the audit trail.
 
-**Cost caveat:** pricing tables are estimates and unknown/local models may report `$0`. Subscription consumption and provider invoices remain authoritative.
+Estimates use [per-request rates](providers.md#model-metadata-and-pricing).
+Missing rates, subscriptions and service billing leave the amount unpriced.
+Provider invoices remain authoritative.
 
 ## 11. MCP Servers
 

@@ -27,13 +27,14 @@ not instructions to reapply old patches.
 | SSH cancellation | `internal/computers/ssh_backend.go`, `ssh_supervisor.go`, embedded `ssh_supervisor.py` | `ssh_cancel_test.go`, `ssh_transport_test.go` and [OpenSSH verification](testing.md#openssh-and-git-worktrees) |
 | Provider HTTP diagnostics | `internal/provider/errors.go` | `errors_test.go`, `openaicompat/diagnostics_test.go` |
 | Sugar catalog and selection | `internal/provider/sugar/catalog.go`, `internal/agent/agent.go`, `internal/app/picker_items.go`, `internal/ui/components/picker` | `catalog_test.go`, `sugar_catalog_test.go`, `sugar_picker_test.go`, `sugar_login_test.go` |
-| Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/app_approval.go`, `approval_remember.go` | `clarity_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |
+| Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/app_approval.go`, `approval_remember.go`, `slashcmd_permissions.go` | `scroll_test.go`, `approval_controls_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |
 | Temporary skill authority | `internal/app/skillgrant.go` | `skillgrant_lifecycle_test.go` |
 | Background recovery and persistence | `internal/jobs/manager.go`, `resubmit.go`, `internal/app/app_jobs.go`, `job_recovery.go` | `resubmit_recovery_test.go`, `persistence_failure_test.go`, `recovery_guidance_test.go` |
 | MCP transport and reconnection | `internal/mcp`, `internal/app/slashcmd_mcp.go` | `manager_lifecycle_test.go`, `write_cancellation_test.go`, `slashcmd_mcp_test.go` |
-| Headless runtime and failures | `cmd/packetcode/runtime.go`, `run_command.go` | `run_recovery_test.go`, `run_integration_test.go` |
+| Headless runtime and failures | `cmd/packetcode/runtime.go`, `run_command.go`, `run_jsonl.go` | `run_recovery_test.go`, `run_integration_test.go`, `run_jsonl_test.go` |
 | Executable CLI workflows | `cmd/packetcode` | `cli_e2e_test.go` builds and runs the real binary |
-| Mixed-model accounting and cost display | `internal/cost` (`FormatUSD` for every displayed amount), `internal/app/slashcmd_cost.go` | `tally_test.go`, `format_test.go`, `slashcmd_cost_models_test.go` |
+| Mixed-model accounting and cost display | `internal/cost`, `internal/app/slashcmd_cost.go`, `internal/agent/agent.go` | `receipts_test.go`, `tally_test.go`, `cost_receipts_test.go`, `internal/jobs/receipt_test.go` |
+| Native metadata and request estimates | `internal/provider/catalog.go`, `quote.go`, `cmd/packetcode/providers.go` | `catalog_test.go`, `quote_test.go`, `model_overrides_test.go`, `minimax/testdata/usage.sse` |
 | Codex model catalog and effort | `internal/provider/codex/models.go`, `codex.go`, `cmd/packetcode/providers.go` | `codex_test.go`, `cmd/packetcode/providers_test.go` (fixture catalogs in a temp `CODEX_HOME`) |
 | Selected-row rendering | `internal/ui/theme/highlight.go` | `highlight_test.go`, TUI goldens |
 | Local edit guards and recovery | `internal/session/file_versions.go`, `checkpoints.go`, `shadow_git.go`, `rewind.go`, `internal/app/slashcmd_rewind.go` | `checkpoints_test.go`, `rewind_shell_test.go` and stale-write tests under `internal/tools` |

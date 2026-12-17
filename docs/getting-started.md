@@ -99,10 +99,11 @@ The default invocation opens the TUI; `run`, `doctor`, `skills`, `acp`, and
 `sugar` are the other public command families.
 
 `packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE]
-[--resume ID] [--json] <prompt...>` runs one headless turn. It does not read a
+[--resume ID | --continue] [--json | --jsonl] <prompt...>` runs one headless turn. It does not read a
 prompt from stdin. Approval requests fail closed with exit 3; cancellation exits
 130. Plain stdout contains only the final response, while JSON returns one
 versioned object with identity, output, elapsed time, usage, and any error.
+Use [`--jsonl`](manual.md#json-lines-progress) to follow progress until the final result.
 If a run fails after creating a session, stderr shows its ID and how to open
 saved history with `packetcode --resume ID` from the same directory. Review
 completed actions before continuing: cancellation or failure does not undo

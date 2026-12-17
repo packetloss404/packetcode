@@ -304,7 +304,7 @@ func (m Model) renderHeader() string {
 	id := theme.StyleAccent.Render(fmt.Sprintf("[job:%s]", singleLine(s.ID)))
 	rest := theme.StyleSecondary.Render(fmt.Sprintf(
 		"%s · %s · %s · %s",
-		state, singleLine(prov), age, cost.FormatUSD(s.CostUSD),
+		state, singleLine(prov), age, cost.FormatEstimate(s.CostUSD, s.CostUnpriced),
 	))
 	header := id + " " + rest
 	if wt := m.renderWorktreeLine(); wt != "" {

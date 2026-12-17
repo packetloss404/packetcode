@@ -19,14 +19,14 @@ func TestProvider_Identity(t *testing.T) {
 func TestProvider_PricingFallback(t *testing.T) {
 	p := New("")
 	in, out := p.Pricing(DefaultModel)
-	assert.Equal(t, 0.50, in)
-	assert.Equal(t, 1.50, out)
-	assert.Equal(t, 128_000, p.ContextWindow(DefaultModel))
+	assert.Equal(t, 0.70, in)
+	assert.Equal(t, 2.10, out)
+	assert.Equal(t, 1_048_576, p.ContextWindow(DefaultModel))
 	assert.True(t, p.SupportsTools(DefaultModel))
 
 	in, out = p.Pricing("totally-unknown")
-	assert.Equal(t, 0.50, in)
-	assert.Equal(t, 1.50, out)
+	assert.Zero(t, in)
+	assert.Zero(t, out)
 }
 
 func TestProvider_ListModels_FallbackOnEmpty(t *testing.T) {

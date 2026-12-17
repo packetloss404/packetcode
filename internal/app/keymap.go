@@ -17,6 +17,8 @@ var (
 		{"live region", "Shows the current streaming reply or tool call"},
 	}
 	ApprovalKeys = []KeyHelp{
+		{"PgUp/PgDn · Ctrl+U/D", "Page through request details"},
+		{"Home / End", "Jump to the first or last page of an approval"},
 		{"↑/↓ · Enter", "Select and confirm an approval choice"},
 		{"1 / Y", "Approve once"},
 		{"2 / A", "Allow the tool for this session, or the exact shell command in any working directory"},
@@ -118,6 +120,9 @@ var (
 		{"/stats [days]", "Daily token, cache and model usage"},
 		{"/limits [budget <USD|off> [percent]]", "View provider limits and monthly budget"},
 		{"/cost", "Show cost breakdown (reset --yes to clear)"},
+		{"/cost receipts [n]", "Review recent API usage, price tiers and estimated costs"},
+		{"/cost catalog", "Show the offline or refreshed pricing source"},
+		{"/cost refresh", "Fetch public model metadata from models.dev for this process"},
 		{"/answer [id <text>|id --choice N|id --skip]", "List pending questions or reply to one by ID"},
 		{"/plan [on|off]", "Toggle read-only research before editing"},
 		{"/plan review", "Show the draft, approval and verification results"},
@@ -133,6 +138,8 @@ var (
 		{"/workflows [run [--computer <name>] <name>|validate <name>|list|stop [id|all]|<id>]", "Run, validate, and monitor local or remote multi-agent workflows"},
 		{"/trust [on|off]", "Show or set bypass permissions outside the Shift+Tab cycle"},
 		{"/permissions", "Show or change tool approval policy"},
+		{"/permissions explain <tool>", "Explain the current tool policy"},
+		{"/permissions explain execute_command <command>", "Check literal shell text without running it"},
 		{"/help", "Show this help message"},
 		{"/clear", "Clear the transcript pane"},
 		{"/statusline [refresh]", "Show or refresh the configured statusline command"},

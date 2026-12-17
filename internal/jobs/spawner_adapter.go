@@ -78,6 +78,7 @@ func (a *spawnerAdapter) WaitForJob(id string, timeout time.Duration) (tools.Job
 		InputTokens:    res.InputTokens,
 		OutputTokens:   res.OutputTokens,
 		CostUSD:        res.CostUSD,
+		CostUnpriced:   res.CostUnpriced,
 		Artifacts:      toToolArtifacts(res.Artifacts),
 		WorktreePath:   res.WorktreePath,
 		WorktreeBranch: res.WorktreeBranch,

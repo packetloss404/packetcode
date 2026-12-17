@@ -52,6 +52,17 @@ func TestServerUsageReaderReadsPersistedSession(t *testing.T) {
 	assert.Equal(t, 500, usage.TotalOutput)
 	// Adding per-request estimates can differ by a rounding bit from pricing the total.
 	assert.InDelta(t, 2500*3.0/1_000_000+500*15.0/1_000_000, usage.CostUSD, 1e-12)
+	assert.False(t, usage.CostUnpriced)
+	require.NoError(t, manager.UpdateRequestUsage(provider.Usage{InputTokens: 1}, 0, 0,
+		session.RequestContext{Quote: &provider.Quote{Source: "unknown"}}))
+	partial, err := reader.ReadUsage(created.ID)
+	require.NoError(t, err)
+	assert.True(t, partial.CostUnpriced)
+	assert.Equal(t, usage.CostUSD, partial.CostUSD)
+	list, err := (&packetSessionLister{dir: dir}).ListSessions()
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.True(t, list[0].CostUnpriced)
 
 	_, err = reader.ReadUsage("no-such-session")
 	require.Error(t, err)
@@ -60,7 +71,9 @@ func TestServerUsageReaderReadsPersistedSession(t *testing.T) {
 func TestServerModelCatalogEnumeratesConfiguredProviders(t *testing.T) {
 	cfg := config.Default()
 	cfg.Providers = map[string]config.ProviderConfig{
-		"anthropic": {DefaultModel: "claude-fable-5"},
+		"anthropic": {DefaultModel: "claude-fable-5", Models: []config.ProviderModelConfig{
+			{ID: "metadata-only", ContextWindow: 120000},
+		}},
 		"ollama":    {DefaultModel: "qwen3:14b"},
 		"unknownco": {DefaultModel: "mystery"}, // no factory: excluded
 		"acme": {

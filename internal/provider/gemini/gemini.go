@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -37,9 +38,12 @@ const (
 var brandColor = lipgloss.Color("#4285F4")
 
 type Provider struct {
+	provider.CatalogMetadata
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
+	mu         sync.RWMutex
+	discovered map[string]int
 }
 
 func New(apiKey string) *Provider {
@@ -164,16 +168,15 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 
 	out := make([]provider.Model, 0, len(parsed.Models))
+	discovered := make(map[string]int, len(parsed.Models))
 	for _, m := range parsed.Models {
 		if !supportsGenerate(m.SupportedGenerationMethods) {
 			continue
 		}
 		id := stripModelsPrefix(m.Name)
 		in, outRate := p.Pricing(id)
-		ctxWindow := m.InputTokenLimit
-		if ctxWindow == 0 {
-			ctxWindow = p.ContextWindow(id)
-		}
+		discovered[id] = m.InputTokenLimit
+		ctxWindow := p.window(id, m.InputTokenLimit)
 		out = append(out, provider.Model{
 			ID:            id,
 			DisplayName:   m.DisplayName,
@@ -184,6 +187,9 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 			OutputPer1M:   outRate,
 		})
 	}
+	p.mu.Lock()
+	p.discovered = discovered
+	p.mu.Unlock()
 	return out, nil
 }
 
@@ -201,22 +207,28 @@ func stripModelsPrefix(name string) string {
 }
 
 func (p *Provider) Pricing(modelID string) (float64, float64) {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.Input, entry.Output
-	}
-	return 1.25, 10.00 // conservative — bias toward overcounting cost
+	entry := pricingTable[modelID]
+	return p.CatalogPricing(slug, modelID, entry.Input, entry.Output)
 }
 
 func (p *Provider) ContextWindow(modelID string) int {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.ContextWindow
+	p.mu.RLock()
+	discovered := p.discovered[modelID]
+	p.mu.RUnlock()
+	return p.window(modelID, discovered)
+}
+
+func (p *Provider) window(modelID string, discovered int) int {
+	fallback := pricingTable[modelID].ContextWindow
+	if fallback <= 0 {
+		fallback = 1_000_000
 	}
-	return 1_000_000
+	return p.CatalogWindow(slug, modelID, fallback, discovered)
 }
 
 func (p *Provider) SupportsTools(modelID string) bool {
 	// All Gemini 2.x models support function calling. 1.x is out of scope.
-	return strings.HasPrefix(modelID, "gemini-2.")
+	return p.CatalogTools(slug, modelID, strings.HasPrefix(modelID, "gemini-2."))
 }
 
 // Exact model IDs with documented image inputs. Support for a generation

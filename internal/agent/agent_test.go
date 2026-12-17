@@ -168,6 +168,28 @@ func newAgentRig(t *testing.T, prov provider.Provider, ts ...tools.Tool) (*Agent
 	return a, sm, ct
 }
 
+func TestInvalidUsageCannotSatisfyABudgetOrEnterLedger(t *testing.T) {
+	for _, u := range []provider.Usage{
+		{InputTokens: -1},
+		{InputTokens: 8, CacheCreationInputTokens: 6, CacheReadInputTokens: 4},
+		{OutputTokens: 10, ReasoningTokens: 11},
+	} {
+		p := &scriptedProvider{slug: "test", turns: [][]provider.StreamEvent{{
+			{Type: provider.EventDone, Usage: &u},
+		}}}
+		a, sm, tracker := newAgentRig(t, p)
+		a.requireUsage = true
+		events := collect(a.Run(t.Context(), "hello"))
+		require.Len(t, events, 2)
+		require.Equal(t, EventUsageUnconfirmed, events[0].Type)
+		require.ErrorIs(t, events[1].Error, ErrUnconfirmedUsage)
+		require.Equal(t, 1, sm.Current().TokenUsage.UnconfirmedRequests)
+		require.Zero(t, sm.Current().TokenUsage.TotalInput)
+		require.Zero(t, sm.Current().TokenUsage.TotalOutput)
+		require.Empty(t, tracker.Receipts(1))
+	}
+}
+
 func collect(events <-chan AgentEvent) []AgentEvent {
 	var out []AgentEvent
 	for ev := range events {

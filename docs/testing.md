@@ -285,6 +285,32 @@ snippets and absent credentials. Repository map tests use temporary trees
 with tracked and nested ignores, symlinks, small budgets and missing Git.
 These checks verify local contracts. They make no paid requests.
 
+## Approval navigation, receipts and headless progress
+
+```text
+go test -race -count=1 -run 'Approval|PermissionsExplain' ./internal/ui/components/approval ./internal/app
+go test -race -count=1 -run 'Catalog|Quote|Receipt|InvalidUsage|MissingOutputRate|PartialCost' ./internal/provider/... ./internal/cost ./internal/agent ./internal/jobs ./internal/app ./cmd/packetcode
+go test -race -count=1 -run 'RunJSONL|ServerUsageReader' ./cmd/packetcode
+```
+
+- Page through wrapped command text and diffs, resize, then check the
+  selected decision and draft. Try a window below 12×5 and verify that
+  hidden approval choices cannot be activated. Exercise exact commands,
+  prefixes, quoted arguments, compound denies and read-only mode. The
+  [PTY harness](tui-parity-harness.md) covers POSIX rendering. Repeat the
+  keyboard and resize checks manually under Windows ConPTY.
+- Keep fixtures local. The MiniMax job test uses a loopback server and a
+  tool follow-up at 512,000 and 512,001 input tokens. Compare both receipts
+  with the job, session, daily and cumulative totals. Check that malformed
+  counts cannot satisfy a budget and that a missing rate preserves a
+  partial estimate. The catalog tests exercise refresh and failure retention
+  with a local HTTP fixture. No live refresh or provider account is required.
+- Parse each line independently. Check sequence numbers, redaction,
+  cancellation, broken pipes and a single final result. The CLI test uses
+  the built binary and local stub to check an approved and a blocked write.
+  The [JSON Lines contract](manual.md#json-lines-progress) explains the
+  difference between request usage and final totals.
+
 ## Local editing, recovery and shell jobs
 
 Use a disposable local Git repository. These focused checks use temporary

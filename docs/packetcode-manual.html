@@ -485,8 +485,13 @@ packetcode sugar login</code></pre>
         <p><code>--provider</code> and <code>--model</code> override the saved default for one launch. <code>--resume</code> opens a saved session. <code>--trust</code> starts in Bypass Permissions mode.</p>
         <h3 id="headless-run">Headless execution</h3>
         <p>A failed run reports its session ID and an interactive resume command when a session exists. Open saved history from the same directory before continuing. Completed tool actions are not rolled back, and opening a session does not repeat the failed prompt.</p>
-        <pre><code>packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] &lt;prompt...&gt;</code></pre>
+        <pre><code>packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json | --jsonl] &lt;prompt...&gt;</code></pre>
         <p><code>run</code> executes one non-interactive agent turn through the provider, session, tool, policy, MCP, and compatibility runtime shared with the TUI and ACP server. The prompt is positional; stdin, <code>--trust</code>, <code>--computer</code>, and ephemeral-session modes are intentionally absent. An unavailable approval fails closed with exit 3; cancellation exits 130. Plain stdout contains only the sanitized final response. JSON is one <code>schema_version: 1</code> object with <code>ok</code>, session/provider/model identity, output, total elapsed milliseconds, per-run input/output/cache usage, and an error on failure.</p>
+        <h3 id="json-lines-progress">JSON Lines progress</h3>
+        <pre><code>packetcode run --permission-mode read-only --jsonl "summarize this repository"</code></pre>
+        <p>Choose either <code>--json</code> or <code>--jsonl</code>. JSON Lines writes one UTF-8 object per line to stdout. Each has <code>schema_version</code> 1, <code>sequence</code> starting at 1, <code>type</code> and <code>elapsed_ms</code>. Send stderr to a separate log.</p>
+        <p>Expect <code>run.started</code>, then <code>session.started</code> after setup. A response can start more than once as tools run. Match tool events by <code>tool_index</code>. Progress excludes prompts, reasoning, tool arguments and raw results.</p>
+        <p>Use <code>usage</code> for individual requests and <code>result.usage</code> once for the total. Check <code>quote.known</code> for incomplete estimates and <code>usage.unconfirmed</code> for missing receipts. The final <code>result</code> reports <code>ok</code>, <code>exit_code</code> and either the sanitized answer or an error kind and description. If there is no final result, inspect the session before retrying.</p>
       </section>
 
       <section id="daily-work" aria-labelledby="daily-work-title">
@@ -679,6 +684,7 @@ supports_tools = true</code></pre>
 /permissions profile ask
 /permissions profile accept-edits
 /permissions explain execute_command
+/permissions explain execute_command git status &amp;&amp; git diff -- "docs/manual.md"
 /permissions rule execute_command ask
 /permissions rule filesystem__* deny
 /permissions reset
@@ -687,6 +693,8 @@ supports_tools = true</code></pre>
 /trust on
 /trust off</code></pre>
         <p>Session policy commands do not rewrite the saved configuration. The approval menu offers Allow once, Allow exact command this session (or Allow this tool this session), and Reject this request. A remembered shell approval matches exact command text in any working directory; other remembered approvals cover all arguments and paths for that tool. Running jobs keep their existing policy, and explicit denies still apply. <code>/permissions reset</code> revokes session rules, exits temporary Plan or Bypass state, and restores the startup policy.</p>
+
+        <p>Include literal shell text after <code>/permissions explain execute_command</code> to check the active policy without running anything or granting approval. In a long approval preview, page with <kbd>PgUp</kbd>/<kbd>PgDn</kbd> or <kbd>Ctrl+U</kbd>/<kbd>Ctrl+D</kbd>. Jump with <kbd>Home</kbd>/<kbd>End</kbd>. Below 12 columns or 5 rows, resize or reject with <kbd>Esc</kbd>.</p>
 
         <h3 id="plan-review-and-verification">Review and verify a plan</h3>
         <pre><code>/plan on
@@ -763,11 +771,16 @@ action = "ask"</code></pre>
 
         <h3 id="cost-and-undo">Cost, clear, transcript, and undo</h3>
         <pre><code>/cost
+/cost receipts 5
+/cost catalog
+/cost refresh
 /cost reset --yes
 /undo
 /transcript
 /clear</code></pre>
-        <p><code>/stats</code> shows seven UTC days of local usage by day and model. Choose up to 90 days with <code>/stats 30</code> or another window. Cache counts are included in input. Missing prices and receipts can make estimates incomplete. Older undated totals stay in <code>/cost</code>. A confirmed cost reset also clears daily history.</p>
+        <p><code>/cost receipts</code> shows ten recent requests. Choose 1–128 to inspect token counts, cache use, price sources and tiers across chats and jobs. The tally keeps earlier estimates even after individual receipts expire. An unpriced label means the displayed subtotal is incomplete.</p>
+        <p><code>/cost catalog</code> shows the local metadata date. Only <code>/cost refresh</code> fetches the public models.dev catalog for this process. Reopen <code>/model</code> after a refresh. Saved receipts keep their original estimates.</p>
+        <p><code>/stats</code> shows seven UTC days of local usage by day and model. Choose up to 90 days with <code>/stats 30</code> or another window. Cache counts are included in input. Missing prices and receipts can make estimates incomplete. Older undated totals stay in <code>/cost</code>. A confirmed cost reset also clears receipts and daily history.</p>
         <p><code>/limits</code> shows available request and token limits from the latest supported foreground response for the current provider and model. The local monthly estimate includes all providers and uses UTC months. <code>/limits budget 25 80</code> saves a $25 advisory budget. PacketCode warns at 80% and 100% without blocking requests. Disable warnings with <code>/limits budget off</code>.</p>
         <p><code>/rewind</code> previews an earlier prompt and opens the preceding history in a new session. The original stays available through <code>/resume</code>. Cancel is selected initially. Review every file before confirming. Restoration can remove new files.</p>
         <p>Local recovery includes native writes and eligible edits, deletions and renames made during foreground shell commands. Concurrent editor changes can appear in the same preview. PacketCode checks for conflicts and keeps private Git copies of changed originals. Shell scans are limited to 10,000 paths and 32 MiB. They exclude sensitive paths, recognized secrets, ignored untracked files, symlinks, remote files and background jobs. Git commits and staging stay unchanged. Restarting, resuming or undoing invalidates previous file checkpoints.</p>
@@ -781,7 +794,7 @@ action = "ask"</code></pre>
         <h3 id="manage-local-worktrees">Manage local worktrees</h3>
         <p>At the repository root, use <code>/worktree list</code> for a finished job or fork ID. Preview <code>/worktree apply &lt;id&gt;</code> for unstaged changes or <code>/worktree merge &lt;id&gt;</code> for a committed fast-forward. Both need a clean destination. Preview <code>/worktree cleanup &lt;id&gt;</code> to remove a clean checkout and retain the branch. Close other sessions first. A fork needs that directory to resume.</p>
         <p>Inspect the files, then repeat the same command with <code>--yes</code> within five minutes. Changed previews need fresh confirmation. Use Git directly for conflicts, protected paths, symlinks, submodules or transfers above 100 paths or 16 MiB.</p>
-        <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup; Git remains the durable rollback mechanism. Where a provider reports them, cache creation/read counts flow through sessions, jobs, <code>/cost</code>, and statusline JSON as subsets of input, not extra tokens. Pricing is an estimate, and unknown/local/subscription-backed models may display <code>$0</code> even when provider plan limits apply.</p>
+        <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup. Use Git for durable rollback. Cache counts are subsets of input. Ollama assumes zero local API cost. Subscription and service receipts are unpriced. Provider plan limits still apply.</p>
       </section>
 
       <section id="agents" aria-labelledby="agents-title">
@@ -967,7 +980,7 @@ reason = "refuse broad recursive deletes"</code></pre>
               <tr><td><code>~/.packetcode/commands/</code></td><td>User Markdown commands.</td></tr>
               <tr><td><code>~/.packetcode/workflows/</code></td><td>User workflow definitions.</td></tr>
               <tr><td><code>~/.packetcode/theme.toml</code></td><td>Optional semantic colors.</td></tr>
-              <tr><td><code>~/.packetcode/cost-tally.json</code></td><td>Cumulative usage and up to 90 days of numeric usage history by model.</td></tr>
+              <tr><td><code>~/.packetcode/cost-tally.json</code></td><td>Cumulative usage, the last 128 receipts and up to 90 days of numeric usage history by model.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1218,7 +1231,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td>Questions and plans</td><td><code>/answer</code>, <code>/plan review</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code>, <code>/plan verify &lt;command&gt;</code></td></tr>
               <tr><td>Project context</td><td><code>/map 2048</code>, <code>/image shot.png</code>, <code>/image send &lt;prompt&gt;</code>, <code>/image clear</code></td></tr>
               <tr><td>Sessions/context</td><td><code>/sessions</code>, <code>/sessions resume &lt;id&gt;</code>, <code>/sessions rename &lt;name&gt;</code>, <code>/compact --keep 10</code></td></tr>
-              <tr><td>Usage/recovery</td><td><code>/cost</code>, <code>/cost reset --yes</code>, <code>/undo</code>, <code>/transcript</code></td></tr>
+              <tr><td>Usage/recovery</td><td><code>/cost</code>, <code>/cost receipts</code>, <code>/cost reset --yes</code>, <code>/undo</code>, <code>/transcript</code></td></tr>
               <tr><td>Ollama</td><td><code>/ollama status</code>, <code>/ollama models</code>, <code>/ollama ps</code>, <code>/ollama pull &lt;model&gt;</code></td></tr>
               <tr><td>MCP</td><td><code>/mcp</code>, <code>/mcp status &lt;name&gt;</code>, <code>/mcp tools &lt;name&gt;</code>, <code>/mcp logs &lt;name&gt;</code>, <code>/mcp restart &lt;name&gt;</code></td></tr>
               <tr><td>Literal slash</td><td><code>//not-a-command</code> sends <code>/not-a-command</code> as the prompt.</td></tr>
@@ -1262,7 +1275,8 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/sessions</code>, <code>resume</code>, <code>rename</code>, <code>delete &lt;id&gt; --yes</code></td><td>Manage saved sessions.</td></tr>
               <tr><td><code>/new</code>, <code>/resume</code>, <code>/instructions</code></td><td>Start or select a chat and inspect project guidance.</td></tr>
               <tr><td><code>/context</code>, <code>/compact [--preview] [--keep N]</code>, <code>/compact --restore</code></td><td>Check token counts, preview, compact or recover history.</td></tr>
-              <tr><td><code>/cost [reset [--yes]]</code>, <code>/undo</code></td><td>Manage usage and latest native backup.</td></tr>
+              <tr><td><code>/cost</code>, <code>/cost receipts [n]</code>, <code>/cost reset --yes</code>, <code>/undo</code></td><td>Manage usage and latest native backup.</td></tr>
+              <tr><td><code>/cost catalog</code>, <code>/cost refresh</code></td><td>Check or refresh provider metadata.</td></tr>
               <tr><td><code>/plan [on|off]</code>, <code>/permissions ...</code>, <code>/trust [on|off]</code></td><td>Control session policy.</td></tr>
               <tr><td><code>/plan review</code>, <code>/plan revise &lt;feedback&gt;</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code></td><td>Review a plan and start it separately.</td></tr>
               <tr><td><code>/plan verify &lt;command&gt;</code>, <code>/plan verify --run &lt;code&gt;</code></td><td>Preview and confirm a local check.</td></tr>

@@ -269,6 +269,7 @@ execution takes the prompt as positional arguments:
 ```text
 packetcode run --provider codex --model gpt-6.3-astra "summarize the README"
 packetcode run --permission-mode read-only --json "summarize this repository"
+packetcode run --permission-mode read-only --jsonl "review the latest commit"
 packetcode run --resume <session-id> "continue with the next step"
 packetcode run --continue "summarize the outstanding tests"
 ```
@@ -279,7 +280,9 @@ or ephemeral-session shortcut. If policy needs an interactive approval it fails
 closed with exit 3; cancellation exits 130. Plain stdout contains only the
 sanitized final response. `--json` emits one `schema_version: 1` object with
 `ok`, `session_id`, `provider`, `model`, `output`, `elapsed_ms`, `usage`, and an
-`error` on failure.
+`error` on failure. Use [`--jsonl`](docs/manual.md#json-lines-progress)
+instead for ordered activity and per-request usage. Only a successful final
+`result` includes the answer. Treat a missing final result as an interrupted run.
 When a failed run has a session, stderr gives its ID and an interactive
 `packetcode --resume ID` recovery command. Open saved history from the same
 directory before continuing; completed tool actions are not rolled back.
@@ -544,6 +547,9 @@ The approval menu supports arrow keys and numbers:
 2. Allow exact command this session (shell), or allow this tool this session
 3. Reject this request
 
+For long previews, page with `PgUp`/`PgDn` or `Ctrl+U`/`Ctrl+D`. Jump to the
+first or last page with `Home`/`End`. The selected decision stays put.
+
 Shell rules match the exact command text in any working directory. Other
 tool rules cover all arguments and paths for that tool. Running jobs keep
 their existing policy, and explicit denies still apply.
@@ -670,8 +676,9 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/context` | Show local token estimates and request counts. |
 | `/compact [--preview] [--keep N]`, `/compact --restore` | Preview, summarize or recover history. |
 | `/undo` | Restore the latest file backup. |
-| `/cost` | Show or reset tracked API cost. |
-| `/permissions` | Inspect or change tool policy; `reset` revokes session rules. |
+| `/cost`, `/cost receipts [n]` | Show totals or recent request estimates with cache counts, tiers and rates. |
+| `/cost catalog`, `/cost refresh` | Inspect [offline model metadata](docs/providers.md#model-metadata-and-pricing) or explicitly refresh it for this process. |
+| `/permissions` | Inspect or change tool policy. Try `/permissions explain execute_command git status` to check a command without running it. |
 | `/trust [on\|off]` | Show or set bypass mode. |
 | `/ollama [status\|models\|ps\|pull <model>]` | Inspect and manage local/remote Ollama. |
 | `/mcp` | Inspect MCP servers, status, tools, and logs. |
@@ -734,11 +741,11 @@ version, and what happens when a build meets a file it was not built for.
 
 The statusline context gauge shows current request occupancy, not cumulative billed tokens. Cumulative usage still drives cost. `/cost`, background-job usage, and statusline JSON report cache creation/read tokens separately where providers supply them; those figures are subsets of input, not extra tokens. PacketCode checks context before interactive prompts and between tool rounds. Automatic compaction preserves complete recent tool exchanges and records summary usage. A job or workflow with a token budget stops if the provider omits a usage report.
 
-New cost-tally updates attribute token increases to the provider/model that
-used them, so a model switch does not reprice earlier tokens at the new model's
-rate. Older
-tallies retain their previous last-model estimate; historical attribution that
-was never saved cannot be recovered. Provider billing remains authoritative.
+`/cost receipts` shows the latest ten request estimates, including the price
+source, cache rates and any long-context tier. Each request keeps its own
+estimate across model switches and catalog updates. An `unpriced` label
+means part or all of the cost is unknown. Older tallies without receipts
+still use standard rates. Provider billing remains authoritative.
 
 To reduce repeated context:
 

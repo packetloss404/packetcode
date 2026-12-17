@@ -266,6 +266,32 @@ Custom profile values are `ask`, `allow`, and `deny`. Use `default` as the fallb
 See [MCP servers](mcp.md). The future Streamable HTTP surface is gated by the
 [approved trust contract](mcp-http-trust-contract.md), not yet configurable.
 
+## Native model overrides
+
+To limit a supported model's context window or disable tool calling, add a
+model entry under its native provider. Use the exact ID from `/model`.
+
+```toml
+[[providers.minimax.models]]
+id = "MiniMax-M3"
+context_window = 250000
+supports_tools = false
+# Optional example contract rates in USD per million tokens
+# input_per_1m = 0.50
+# output_per_1m = 1.50
+```
+
+Each field is optional except the unique `id`. Omit both prices to keep
+the catalog's context tiers. Supplying both positive prices replaces those
+tiers with a single flat pair and uses the provider's cache multipliers.
+A window of zero keeps the default. A positive value cannot exceed a limit
+reported by discovery. Setting `supports_tools = true` cannot enable
+unsupported tools. These overrides never add models to the picker or ACP.
+
+See [supported native providers](providers.md#model-metadata-and-pricing).
+Run `packetcode doctor --check providers` to find invalid entries. Custom
+OpenAI-compatible endpoints still use their own model lists and display names.
+
 ## Custom Prompt Commands
 
 Markdown prompt commands live in:

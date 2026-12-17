@@ -66,6 +66,7 @@ type AgentEvent struct {
 	ToolCall   provider.ToolCall // EventToolCall*
 	ToolResult tools.ToolResult  // EventToolCallExecuted
 	Usage      provider.Usage    // EventUsageUpdate
+	Quote      *provider.Quote   // Single-request estimate captured alongside Usage.
 	Error      error             // EventError
 	CallID     string            // EventToolOutputChunk: provider.ToolCall.ID of the running tool
 	Chunk      string            // EventToolOutputChunk: raw output bytes (may span partial/multiple lines)
@@ -464,7 +465,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 
 		case provider.EventDone:
 			completed = true
-			if ev.Usage != nil {
+			if ev.Usage != nil && ev.Usage.Valid() {
 				lastUsage = ev.Usage
 			}
 
@@ -473,7 +474,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 				ev.Error = errors.New("provider stream error")
 			}
 			shadow.providerFailure(ctx, ev.Error)
-			if ev.Usage != nil {
+			if ev.Usage != nil && ev.Usage.Valid() {
 				lastUsage = ev.Usage
 			}
 			err = a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, session.RequestContext{Unconfirmed: lastUsage == nil}, events)
@@ -578,29 +579,36 @@ func (a *Agent) recordTurnUsage(prov provider.Provider, modelID, sessionID strin
 		}
 		return nil
 	}
-	err := RecordReceipt(a.session, sessionID, a.costTracker, prov, modelID, *u, request)
-	events <- AgentEvent{Type: EventUsageUpdate, Usage: *u}
+	quote, err := recordQuotedReceipt(a.session, sessionID, a.costTracker, prov, modelID, *u, request)
+	events <- AgentEvent{Type: EventUsageUpdate, Usage: *u, Quote: &quote}
 	return err
 }
 
 // RecordReceipt records one validated terminal report, including failed turns.
 // Try both stores even when one fails. Never replay generation to repair a save.
 func RecordReceipt(sm *session.Manager, sessionID string, tracker *cost.Tracker, prov provider.Provider, model string, u provider.Usage, request session.RequestContext) error {
-	in, out := prov.Pricing(model)
+	_, err := recordQuotedReceipt(sm, sessionID, tracker, prov, model, u, request)
+	return err
+}
+
+// Resolve the rate once. A refresh on a different goroutine must never
+// split the estimate between the chat, job, daily history and progress log.
+func recordQuotedReceipt(sm *session.Manager, sessionID string, tracker *cost.Tracker, prov provider.Provider, model string, u provider.Usage, request session.RequestContext) (provider.Quote, error) {
+	quote := provider.QuoteUsage(prov, model, u)
+	request.Quote = &quote
 	request.Window = prov.ContextWindow(model)
 	_, request.Measured = prov.(*subq.Provider)
 	target, err := sm.UsageTarget(sessionID)
 	if err == nil {
-		target.SetCacheMultipliers(provider.CacheMultipliersFor(prov, model))
-		err = target.UpdateRequestUsage(u, in, out, request)
+		err = target.UpdateRequestUsage(u, quote.InputPer1M, quote.OutputPer1M, request)
 	}
 	if tracker != nil {
-		err = errors.Join(err, tracker.RecordReceipt(sessionID, prov.Slug(), model, u.InputTokens, u.OutputTokens, u.CacheCreationInputTokens, u.CacheReadInputTokens))
+		err = errors.Join(err, tracker.RecordQuote(sessionID, prov.Slug(), model, u, quote))
 	}
 	if err != nil {
-		return fmt.Errorf("persist usage receipt (check session and cost ledger): %w", err)
+		return quote, fmt.Errorf("persist usage receipt (check session and cost ledger): %w", err)
 	}
-	return nil
+	return quote, nil
 }
 
 func unsupportedToolsMessage(providerName, modelID string) string {

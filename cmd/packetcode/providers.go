@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -110,6 +111,14 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 	}
 	for slug, pc := range cfg.Providers {
 		if !pc.IsOpenAICompatible() {
+			if factory := factories[slug]; factory != nil && provider.HasCatalogMetadata(slug) && len(pc.Models) != 0 {
+				overrides, _ := modelOverrides(slug, pc.Models)
+				factories[slug] = func(key string) provider.Provider {
+					p := factory(key)
+					provider.SetModelOverrides(p, overrides)
+					return p
+				}
+			}
 			continue
 		}
 		slug := strings.TrimSpace(slug)
@@ -137,6 +146,41 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 		}
 	}
 	return factories
+}
+
+// Model overrides only supply metadata for exact IDs already supported
+// by the native adapter. Bad fields must not redirect or add models.
+func modelOverrides(slug string, models []config.ProviderModelConfig) ([]provider.ModelOverride, []string) {
+	var entries []provider.ModelOverride
+	var problems []string
+	seen := make(map[string]bool)
+	validRate := func(n float64) bool { return !math.IsNaN(n) && n > 0 && n <= 100_000 }
+	for i, m := range models {
+		name := fmt.Sprintf("[providers.%s.models] entry %d", slug, i+1)
+		if m.ID == "" || strings.TrimSpace(m.ID) != m.ID || seen[m.ID] {
+			problems = append(problems, name+" needs a unique exact model ID")
+			continue
+		}
+		seen[m.ID] = true
+		o := provider.ModelOverride{ID: m.ID, SupportsTools: m.SupportsTools}
+		if m.ContextWindow < 0 || m.ContextWindow > 100_000_000 {
+			problems = append(problems, name+" context_window must be between 0 and 100000000")
+		} else {
+			o.ContextWindow = m.ContextWindow
+		}
+		if m.InputPer1M != 0 || m.OutputPer1M != 0 {
+			if validRate(m.InputPer1M) && validRate(m.OutputPer1M) {
+				o.InputPer1M, o.OutputPer1M = m.InputPer1M, m.OutputPer1M
+			} else {
+				problems = append(problems, name+" needs both input_per_1m and output_per_1m above zero and at most 100000, using default rates")
+			}
+		}
+		if m.DisplayName != "" {
+			problems = append(problems, name+" display_name applies only to custom providers")
+		}
+		entries = append(entries, o)
+	}
+	return entries, problems
 }
 
 // ollamaOptions maps the [providers.ollama] tuning knobs into the provider's
@@ -238,6 +282,12 @@ func providerConfigProblems(cfg *config.Config) []string {
 		return nil
 	}
 	var problems []string
+	for _, slug := range builtInProviderSlugs() {
+		if pc := cfg.Providers[slug]; provider.HasCatalogMetadata(slug) && !pc.IsOpenAICompatible() {
+			_, issues := modelOverrides(slug, pc.Models)
+			problems = append(problems, issues...)
+		}
+	}
 	if pc := cfg.Providers["anthropic"]; !pc.IsOpenAICompatible() && pc.MaxTokens < 0 {
 		problems = append(problems, "[providers.anthropic] max_tokens must be non-negative, using the model default")
 	}

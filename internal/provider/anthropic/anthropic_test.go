@@ -31,8 +31,8 @@ func TestProvider_PricingContextAndTools(t *testing.T) {
 	assert.True(t, p.SupportsTools(DefaultModel))
 
 	in, out = p.Pricing("claude-new")
-	assert.Equal(t, 5.00, in)
-	assert.Equal(t, 25.00, out)
+	assert.Zero(t, in)
+	assert.Zero(t, out)
 	assert.Equal(t, 200_000, p.ContextWindow("claude-new"))
 	assert.True(t, p.SupportsTools("claude-new"))
 }

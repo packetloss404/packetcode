@@ -114,7 +114,9 @@ the manual's mobile/print layouts, and Windows save contention with active
 persistent-state readers. The `v0.6.1` preflight blocked publication after
 catching the Windows failure; its fix proceeds in `v0.6.2`.
 Cost tallies retain aggregate fields, per-model buckets and up to 90 UTC days
-of numeric history. Older binaries can discard fields they do not recognize. The
+of numeric history. New receipts freeze estimates per request. Only the last
+128 receipts are retained, with earlier costs preserved in the totals.
+Older binaries can discard fields they do not recognize. The
 [SSH cancellation tests](testing.md#ssh-cancellation-and-late-replies)
 use a pinned loopback server. The external checks in the coverage guide
 remain open.
@@ -292,7 +294,8 @@ The August 14–31 passes materially changed the product and supersede the old
   table with dispatch. Help requests exit successfully.
 - `packetcode run` executes one non-interactive turn through runtime
   construction shared with the TUI and ACP. It supports provider/model,
-  permission-mode, session resume, and versioned JSON; unavailable approval
+  permission-mode, session resume, versioned JSON and [JSONL progress](manual.md#json-lines-progress).
+  Unavailable approval
   fails closed with exit 3 and cancellation exits 130. Plain stdout is only the
   sanitized final response.
 - The controlled [`run` versus ACP benchmark](benchmarks/run-vs-acp-2026-09-01.md)
@@ -512,13 +515,30 @@ For documentation changes, check:
 - Command syntax against `internal/app/keymap.go`, the slash registry and
   handlers, and `cmd/packetcode` flags.
 
+## Maintaining the provider snapshot
+
+The December 16 projection in `internal/provider/models.dev.json` came from
+[models.dev/api.json](https://models.dev/api.json). The full download had
+SHA-256 `43d66645cc7a4a6d33a74e58c6f31638ba5d6f66b9e63bff761d45d17c21beb9`.
+Keep the [MIT notice](../internal/provider/models.dev.LICENSE) with it.
+The projection retains the seven vendors mapped in `catalog.go` and the
+fields consumed by `parseCatalog`, including explicit context tiers and
+optional cache prices. When replacing it, update `snapshotDate` and the
+documented count. Review the affected adapters, tier boundaries and local
+[replay tests](testing.md#approval-navigation-receipts-and-headless-progress).
+`/cost refresh` only changes metadata in memory.
+
+The session estimate may be partial. Statusline JSON exposes `cost.unpriced`,
+ACP session summaries and usage expose `costUnpriced`, and a waited job's
+tool metadata exposes `cost_unpriced`. Each flag qualifies the adjacent USD
+amount. Missing usage reports are tracked separately from missing rates.
+
 ## Recommended Next Work
 
 Follow [the agreed backlog order](backlog.md#agreed-implementation-order).
-The first twelve items and the parallel SSH cancellation work are implemented
-in source. Next are approval navigation and explanations, provider metadata
-and pricing, then JSONL progress. Keep the following checks and dependencies
-in view as that work progresses.
+The first fifteen items and the parallel SSH cancellation work are implemented
+in source. The two remaining P2s in the sequence are per-session MCP tool
+selection with schema budgets and opt-in LM Studio discovery.
 
 1. Run the [OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees)
    for remote workspace changes. The disposable server covers real SSH,
@@ -527,9 +547,9 @@ in view as that work progresses.
 2. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
    command already has contract tests and native help smoke coverage.
-3. Cover tall approvals, keyboard scrolling, narrow terminals and native ConPTY
-   before reconsidering a Bubble Tea v2 migration.
-4. Update provider catalogue metadata, add opt-in live contract tests and
+3. Check tall approval scrolling and resize on native ConPTY before
+   reconsidering a Bubble Tea v2 migration.
+4. Review the embedded models.dev snapshot, add opt-in live contract tests and
    review count caps for search and directory results.
 5. Implement Streamable HTTP MCP only against `packetcode-mcp-http-trust-v1`.
    Other open work includes workflow pipeline stages and

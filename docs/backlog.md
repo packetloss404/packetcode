@@ -23,10 +23,10 @@ decision or an external dependency. This is the local engineering backlog.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–12 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Next are approval navigation, provider metadata and headless progress. |
+| Reliability and daily use | P1 and P2 · implemented, unreleased | Items 1–15 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Next are per-session MCP tool budgets and opt-in LM Studio discovery. |
 | Remote workspaces | P1 · implemented for supervised groups | [OpenSSH and worktree checks](testing.md#openssh-and-git-worktrees) cover remote child termination and transport reuse. Detached descendants remain outside the guarantee. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
-| Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
+| Interface and accessibility | P2 · partial | Tall approval and narrow-screen keyboard cases have component coverage. Check native Windows console behavior before migrating terminal libraries. |
 | Features | P2 · planned | Cover workflow pipelines with explicit confirmation and recovery tests. |
 | Testing and docs | P2 · planned | Exercise first-run through session resume and refresh the manual from those verified interactions. Use disposable accounts or offline fixtures. |
 | Technical debt | P2 · planned | Compare both filesystem confinement implementations on symlinks and non-regular files before consolidating. Upgrade Go after compatible lint tooling is available. |
@@ -36,7 +36,7 @@ decision or an external dependency. This is the local engineering backlog.
 
 The December 16 review compared Codex CLI, Claude Code, Gemini CLI, GitHub
 Copilot CLI, OpenCode, Crush and Aider against PacketCode. This ordering takes
-precedence across the topic sections below. Items 1–12 and the parallel SSH
+precedence across the topic sections below. Items 1–15 and the parallel SSH
 P1 are implemented in [Unreleased](../CHANGELOG.md#unreleased). See
 [test coverage](testing.md#workspace-and-context-regressions) and the limits
 under [Packet Computers](#packet-computers). The release gate still applies.
@@ -55,18 +55,16 @@ under [Packet Computers](#packet-computers). The release gate still applies.
 | 10 | P2 | **Image attachments.** Stage local screenshots with `/image` and explicitly send a single turn to a verified vision model. Keep pixels out of saved history. |
 | 11 | P2 | **Native web search.** Opt into `web_search` with a Brave key. Preview queries under the default policy and use bounded, untrusted results with source links. |
 | 12 | P2 | **Repository map.** `/map` and the read-only `repo_map` tool rank paths and symbols within a conservative token budget and apply workspace exclusions. |
+| 13 | P2 | **Approval navigation and explanations.** Page through tall requests, keep decisions accessible on resize and explain literal shell commands, including compound commands, without execution. |
+| 14 | P2 | **Provider metadata and usage receipts.** Support offline metadata, explicit refresh, per-request tiers, cached input and unknown rates. Replay sanitized usage across the tier boundary. |
+| 15 | P2 | **Headless progress.** `run --jsonl` emits versioned progress and a final result. Keep tool payloads, reasoning and raw errors out of the stream. |
 
-### Following the first twelve
+### Following the first fifteen
 
-1. P2 — Keyboard scrolling for tall approvals and command-aware `/permissions explain`.
-   Test compound commands, narrow windows and resize before a terminal library migration.
-2. P2 — Reliable provider metadata, tiered per-request pricing and usage receipts
-   backed by sanitized replay fixtures. Prioritize existing providers.
-3. P2 — Versioned JSONL progress for headless automation with redacted errors.
-4. P2 — Per-session MCP tool selection and schema token budgets.
-5. P2 — Opt-in LM Studio discovery with verified capabilities and bounded probes.
-6. P3 — Optional OS sandbox profiles with clear containment limits.
-7. P3 — Streamable HTTP MCP under the [approved contract](mcp-http-trust-contract.md).
+16. P2 — Per-session MCP tool selection and schema token budgets.
+17. P2 — Opt-in LM Studio discovery with verified capabilities and bounded probes.
+18. P3 — Optional OS sandbox profiles with clear containment limits.
+19. P3 — Streamable HTTP MCP under the [approved contract](mcp-http-trust-contract.md).
     OAuth requires a separate amendment.
 
 Defer persistent daemons, major terminal rewrites, speculative providers,
@@ -121,17 +119,10 @@ implementation and permission model.
   Signing are the candidates. EV certificates no longer buy an instant
   SmartScreen bypass. See [releases](releases.md).
 - Add end-to-end smoke coverage for first-run setup, provider switching, session resume, approvals, background jobs, workflows, and MCP.
-- Keep provider catalogs, pricing, context windows, and tool-capability metadata
-  current; prefer live discovery when authoritative. **Decided 2026-08-14: fetch
-  models.dev with stdlib, do not import `charm.land/catwalk`.** Catwalk pulls
-  prometheus and protobuf for what
-  is 70 lines of stdlib HTTP, has no `mistral` entry, prices MiniMax-M3 at the
-  long-context tier, and has no tiered-pricing field at all — so it structurally
-  cannot express the MiniMax billing item below. models.dev carries the tiers
-  and cached rates verbatim. Ship a trimmed embedded snapshot as the offline
-  fallback (~150 KB) so the single-binary property holds and startup never
-  blocks on the network; precedence is user config > live catalog > snapshot >
-  today's hand tables.
+- Review the [embedded provider metadata](providers.md#model-metadata-and-pricing)
+  before releases. The December 16 snapshot and explicit `/cost refresh` use
+  the models.dev schema directly, preserving cache rates and context tiers
+  without adding a Catwalk dependency or a network request at startup.
 - Sugar now uses the authenticated chat catalog for sections, billing, capabilities
   and context. Verify the transport byte limit separately before testing large
   prompts. Extend the offline fixture when Sugar publishes additional model kinds
@@ -164,7 +155,8 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
   results are per visible line. Keep the displayed position stable during
   resize and streaming updates before widening the matching scope.
 - Improve visibility when cancellation is draining a provider or child process that has not exited yet.
-- Add golden coverage for very tall approval/tool blocks.
+- Exercise tall approval and tool blocks under native Windows ConPTY. Keep
+  the narrow approval fixture and POSIX resize checks passing.
 - Continue comparing lifecycle states against Claude Code while preserving packetcode provider colors and multi-provider controls.
 - Migrate to Bubble Tea v2 for enhanced keyboard reporting (including true
   Shift+Enter where supported) and synchronized-output rendering, preserving
@@ -383,10 +375,9 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   observed response; confirm it, then decide whether to adopt
   `reasoning_split=true` + verbatim `reasoning_details` echo instead of
   reconstructing the tags.
-- Verify MiniMax cached-input and long-context billing against receipts.
-  The shared OpenAI-compatible client already parses cached token counts.
-  Check provider-specific wire fields, rates and whole-request pricing at
-  tier boundaries with sanitized fixtures.
+- Compare MiniMax estimates with an authorized, redacted billing statement.
+  Offline fixtures now exercise cached input and whole-request pricing at
+  and above the M3 boundary. Account-specific discounts remain unverified.
 - Map `/effort` onto MiniMax `thinking.type=disabled` so thinking can be turned
   off for cheap turns; MiniMax does not implement `ReasoningEffortController`.
 - Evaluate `api.minimax.io/anthropic` as an alternate MiniMax transport, where

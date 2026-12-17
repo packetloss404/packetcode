@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -165,7 +166,7 @@ func (p *Provider) Pricing(modelID string) (float64, float64) {
 	if entry, ok := p.pricing[modelID]; ok {
 		return entry.Input, entry.Output
 	}
-	return 3.00, 15.00
+	return 0, 0
 }
 
 func (p *Provider) ContextWindow(modelID string) int {
@@ -193,7 +194,7 @@ func per1MFromPerToken(s string) float64 {
 		return 0
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v*1_000_000, 0) {
 		return 0
 	}
 	return v * 1_000_000

@@ -31,6 +31,7 @@ const (
 var brandColor = lipgloss.Color("#D97757")
 
 type Provider struct {
+	provider.CatalogMetadata
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
@@ -42,6 +43,7 @@ type Provider struct {
 type modelLimits struct {
 	input, output int
 	vision        bool
+	tools         *bool
 }
 
 // NewWithMaxTokens applies an optional per-generation ceiling.
@@ -98,7 +100,7 @@ type modelsResponse struct {
 		MaxInputTokens int    `json:"max_input_tokens"`
 		MaxTokens      int    `json:"max_tokens"`
 		Capabilities   struct {
-			Tools      bool `json:"tools"`
+			Tools      *bool `json:"tools"`
 			ImageInput *struct {
 				Supported bool `json:"supported"`
 			} `json:"image_input"`
@@ -134,16 +136,10 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		if m.Capabilities.ImageInput != nil {
 			vision = m.Capabilities.ImageInput.Supported
 		}
-		discovered[m.ID] = modelLimits{input: m.MaxInputTokens, output: m.MaxTokens, vision: vision}
+		discovered[m.ID] = modelLimits{input: m.MaxInputTokens, output: m.MaxTokens, vision: vision, tools: m.Capabilities.Tools}
 		in, outRate := p.Pricing(m.ID)
-		ctxWindow := m.MaxInputTokens
-		if ctxWindow <= 0 {
-			ctxWindow = catalogWindow(m.ID)
-		}
-		supportsTools := m.Capabilities.Tools
-		if !supportsTools {
-			supportsTools = p.SupportsTools(m.ID)
-		}
+		ctxWindow := p.CatalogWindow(slug, m.ID, catalogWindow(m.ID), m.MaxInputTokens)
+		supportsTools := p.supportsTools(m.ID, m.Capabilities.Tools)
 		display := m.DisplayName
 		if display == "" {
 			display = m.ID
@@ -266,10 +262,8 @@ func (p *Provider) CacheMultipliers(string) (read, write float64) {
 }
 
 func (p *Provider) Pricing(modelID string) (float64, float64) {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.Input, entry.Output
-	}
-	return 5.00, 25.00
+	entry := pricingTable[modelID]
+	return p.CatalogPricing(slug, modelID, entry.Input, entry.Output)
 }
 
 func (p *Provider) ContextWindow(modelID string) int {
@@ -280,9 +274,7 @@ func (p *Provider) limits(modelID string) modelLimits {
 	p.mu.RLock()
 	limits := p.discovered[modelID]
 	p.mu.RUnlock()
-	if limits.input <= 0 {
-		limits.input = catalogWindow(modelID)
-	}
+	limits.input = p.CatalogWindow(slug, modelID, catalogWindow(modelID), limits.input)
 	if limits.output <= 0 {
 		limits.output = pricingTable[modelID].MaxOutput
 	}
@@ -303,10 +295,20 @@ func catalogWindow(modelID string) int {
 }
 
 func (p *Provider) SupportsTools(modelID string) bool {
-	if entry, ok := pricingTable[modelID]; ok {
-		return entry.SupportsTools
+	p.mu.RLock()
+	tools := p.discovered[modelID].tools
+	p.mu.RUnlock()
+	return p.supportsTools(modelID, tools)
+}
+
+func (p *Provider) supportsTools(modelID string, discovered *bool) bool {
+	if discovered != nil && !*discovered {
+		return false
 	}
-	return strings.HasPrefix(modelID, "claude-")
+	if entry, ok := pricingTable[modelID]; ok {
+		return p.CatalogTools(slug, modelID, entry.SupportsTools)
+	}
+	return p.CatalogTools(slug, modelID, strings.HasPrefix(modelID, "claude-"))
 }
 
 func (p *Provider) setHeaders(req *http.Request, apiKey string) {
