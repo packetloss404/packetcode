@@ -64,7 +64,31 @@ tool = "filesystem__*"
 action = "ask"
 ```
 
-Actions are `allow`, `ask`, and `deny`. Rules can match exact tool names, suffix wildcards, `mcp:*`, all tools (`*`), exact shell commands, or tokenized command prefixes. Explicit deny matches are safety floors; among non-deny matches, the later rule wins. The `read_only`/Plan profile separately denies every non-read-only tool even when an allow or ask rule matches.
+Actions are `allow`, `ask`, and `deny`. Rules can match exact tool names,
+suffix wildcards, `mcp:*`, all tools (`*`), exact shell commands, or
+tokenized command prefixes. Explicit denies take precedence. Among other
+matches, the later rule wins. The `read_only`/Plan profile separately
+denies every non-read-only tool even when an allow or ask rule matches.
+
+For `execute_command`, use `command` to match the complete shell text.
+The effect of `command_prefix` depends on the action.
+
+- `allow` requires the literal leading words of a single simple command.
+  An allowance for `["git", "status"]` cannot approve `git status | cat`.
+- `ask` and `deny` check each recognized command in a chain, pipeline,
+  substitution or multiline request. An `ask` for `["git", "status"]`
+  prompts for the whole request on both `git status; :` and
+  `echo ready && git status`, even in Auto and Bypass.
+  A later exact session approval can override an `ask`.
+- If a script, interpreter or expansion makes a match uncertain, either
+  restriction can trigger a prompt. For example, `sh -c 'git status'`
+  requires review. An uncertain `deny` blocks automatic approval even
+  with a later allow. A definite `deny` blocks the request outright.
+
+The check uses the supplied text and can miss shell behavior or flag
+unrelated scripts. With just the `git status` rule above, `git diff && git log`
+still follows the profile. Use `/permissions explain execute_command`
+followed by the command to inspect the foreground decision without running it.
 
 `[permissions.tools]` remains accepted for backward compatibility; prefer named profiles and `[[permissions.rules]]`.
 
@@ -192,6 +216,9 @@ server. See [code intelligence](code-intelligence.md) for availability.
 
 ## MCP, Hooks, and Custom Providers
 
+- Only give a trusted editor control of `packetcode acp` standard input.
+  The editor can select a working directory and start MCP servers with
+  your account's permissions. See the [ACP input review](audit/acp-stdio-2026-12-17.md).
 - Stdio MCP servers start as your user with a small environment allowlist
   plus explicit `env`/`env_from`. Configure only trusted programs. Approval
   gates tool calls and does not restrict server startup.

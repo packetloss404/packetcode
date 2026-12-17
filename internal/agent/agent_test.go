@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/cost"
+	"github.com/packetcode/packetcode/internal/diaglog"
 	"github.com/packetcode/packetcode/internal/hooks"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
@@ -291,6 +293,36 @@ func TestAgent_AttachesStableSessionCacheMetadataToEnabledSugar(t *testing.T) {
 	assert.Equal(t, provider.SugarCacheProviderDefault, cache.Retention)
 	assert.Equal(t, provider.SugarPrivacyStandard, cache.Privacy)
 	assert.Equal(t, provider.CachePrefixFingerprint("stable system", prov.lastRequest.Tools), cache.PrefixFingerprint)
+}
+
+func TestPermissionLogOmitsArgumentsAliasesAndFreeFormReasons(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "events.jsonl")
+	require.NoError(t, diaglog.Init(log))
+	t.Cleanup(diaglog.Close)
+	const alias = "sensitive_alias"
+	prov := &scriptedProvider{turns: [][]provider.StreamEvent{{
+		{Type: provider.EventToolCallStart, ToolCall: &provider.ToolCallDelta{
+			ID: "sensitive_id", Name: alias, ArgumentsDelta: `{"path":"sensitive_path"}`,
+		}},
+		{Type: provider.EventToolCallEnd, ToolCall: &provider.ToolCallDelta{}},
+		{Type: provider.EventDone},
+	}, {
+		{Type: provider.EventTextDelta, TextDelta: "ok"},
+		{Type: provider.EventDone},
+	}}}
+	a, _, _ := newAgentRig(t, prov, &recordingTool{name: alias, approval: true})
+	a.SetApprover(AutoReject("sensitive_approval_reason"))
+	a.SetPolicy(permissions.Must(config.PermissionConfig{
+		Rules: []config.PermissionRule{{Tool: alias, Action: "ask", Reason: "sensitive_policy_reason"}},
+	}))
+	collect(a.Run(t.Context(), "sensitive_prompt"))
+	data, err := os.ReadFile(log)
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"msg":"policy.decision"`)
+	require.Contains(t, string(data), `"msg":"approval"`)
+	require.Contains(t, string(data), `"matched_rule":true`)
+	require.Contains(t, string(data), `"approved":false`)
+	require.NotContains(t, string(data), "sensitive")
 }
 
 func TestAgent_ToolCallApprovedAndExecuted(t *testing.T) {

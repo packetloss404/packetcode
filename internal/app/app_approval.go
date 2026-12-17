@@ -74,8 +74,6 @@ func (a *App) resolveApprovalResult(msg approval.ResultMsg) {
 		return
 	}
 	resolved := a.approver.ResolveID(msg.RequestID, decision)
-	a.approvalID = 0
-	a.approvalOrigin = originForeground
 	// "Don't ask again" installs a standing session rule. It must only follow
 	// a decision that actually reached a waiting caller: remembering on behalf
 	// of an abandoned prompt grants authority nobody asked for.
@@ -86,6 +84,8 @@ func (a *App) resolveApprovalResult(msg approval.ResultMsg) {
 			a.rememberApproval(msg.ToolCall)
 		}
 	}
+	a.approvalID = 0
+	a.approvalOrigin = originForeground
 	a.showPendingApproval()
 }
 

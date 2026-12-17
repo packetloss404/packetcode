@@ -37,6 +37,7 @@ var TUIFixtureStates = []string{
 	"tool-running",
 	"tool-result",
 	"approval",
+	"approval-tall",
 	"error",
 	"cancelled",
 	"queued",
@@ -107,7 +108,7 @@ func (m *tuiFixtureModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.conversation.Resize(msg.Width, msg.Height)
 		m.input.Resize(msg.Width, msg.Height)
 		m.topbar.SetWidth(msg.Width)
-		m.approval.SetWidth(msg.Width)
+		m.approval.Resize(msg.Width, msg.Height)
 		m.agentView.Resize(msg.Width, msg.Height)
 		m.workflowView.Resize(msg.Width, msg.Height)
 		m.picker.Resize(msg.Width, msg.Height)
@@ -116,8 +117,29 @@ func (m *tuiFixtureModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ready = true
 		}
 		m.refreshStatusLine()
+	case approval.ResultMsg:
+		// Record the choice in the synthetic output. No tool runs and no
+		// session rule is installed, even when "Session" is selected.
+		m.state = "tool-running"
+		result := "rejected"
+		if msg.Result == approval.Approved {
+			result = "once selected"
+			if msg.Remember {
+				result = "session selected"
+			}
+		}
+		m.conversation.AppendToolOutput("fixture-call", result+"\n")
 	case tea.KeyMsg:
-		if msg.String() == "ctrl+c" || msg.String() == "esc" || (msg.String() == "q" && !m.picker.Visible()) {
+		key := msg.String()
+		if key == "ctrl+c" || (key == "q" && !m.picker.Visible()) {
+			return m, tea.Quit
+		}
+		if m.state == "approval-tall" && m.approval.Visible() {
+			var cmd tea.Cmd
+			m.approval, cmd = m.approval.Update(msg)
+			return m, cmd
+		}
+		if key == "esc" {
 			return m, tea.Quit
 		}
 		if m.picker.Visible() {
@@ -137,7 +159,7 @@ func (m *tuiFixtureModel) View() string {
 	switch m.state {
 	case "thinking", "compacting":
 		overlay = m.spinner.View()
-	case "approval":
+	case "approval", "approval-tall":
 		overlay = m.approval.View()
 	case "agents":
 		overlay = m.agentView.View()
@@ -149,7 +171,7 @@ func (m *tuiFixtureModel) View() string {
 	status := m.topbar.View()
 	in := m.input.View()
 	switch m.state {
-	case "approval", "provider-picker", "model-picker":
+	case "approval", "approval-tall", "provider-picker", "model-picker":
 		in = m.input.ViewBlurred()
 	case "agents":
 		in = m.input.ViewWithPlaceholder("press n to dispatch a new agent")
@@ -161,7 +183,11 @@ func (m *tuiFixtureModel) View() string {
 		busy := m.spinner.Active() || m.state == "streaming" || m.state == "tool-running" || m.state == "queued"
 		status += "\n  " + renderPermModeHint(m.mode, m.width-2, !busy)
 	}
-	return layout.Frame(m.conversation.View(), overlay, "", in, status)
+	frame := layout.Frame(m.conversation.View(), overlay, "", in, status)
+	if m.approval.Visible() {
+		return fitModalFrame(frame, overlay, m.width, m.height)
+	}
+	return frame
 }
 
 func (m *tuiFixtureModel) refreshStatusLine() {
@@ -240,6 +266,22 @@ func (m *tuiFixtureModel) populate() {
 		m.approval.Show(fixtureTool{name: "execute_command"}, provider.ToolCall{
 			ID: "fixture-approval", Name: "execute_command",
 			Arguments: `{"command":"go build ./...","timeout_sec":120}`,
+		})
+	case "approval-tall":
+		// Keep a verbose tool block pending beneath a second request.
+		// Its numbered tail should return when the prompt is dismissed.
+		m.mode = modeNormal
+		m.conversation.SetVerbose(true)
+		m.conversation.AppendToolCallWithID("execute_command", `{"command":"echo fixture"}`, "fixture-call")
+		var output, command strings.Builder
+		for i := 1; i <= 80; i++ {
+			fmt.Fprintf(&output, "output %02d\n", i)
+			fmt.Fprintf(&command, "echo step %02d\n", i)
+		}
+		m.conversation.AppendToolOutput("fixture-call", output.String())
+		args, _ := json.Marshal(map[string]string{"command": strings.TrimSpace(command.String())})
+		m.approval.Show(fixtureTool{name: "execute_command"}, provider.ToolCall{
+			ID: "fixture-approval", Name: "execute_command", Arguments: string(args),
 		})
 	case "error":
 		m.conversation.AppendUser("Continue the review.")

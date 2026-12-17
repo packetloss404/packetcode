@@ -244,16 +244,7 @@ func executeRunWithRuntime(ctx context.Context, opts runCommandOptions, stderr i
 	for _, problem := range configProblems(cfg) {
 		fmt.Fprintf(stderr, "packetcode run: config %s\n", problem)
 	}
-	if opts.PermissionMode != "" {
-		profile, parseErr := permissions.ParseProfile(opts.PermissionMode)
-		if parseErr != nil {
-			return result, parseErr
-		}
-		cfg.Permissions.Profile = permissions.ProfileConfigName(profile)
-		cfg.Permissions.Default = ""
-		cfg.Behavior.TrustMode = false
-	}
-	policy, err := permissions.FromConfig(cfg)
+	policy, err := permissions.FromConfigWithProfile(cfg, permissions.Profile(opts.PermissionMode))
 	if err != nil {
 		return result, fmt.Errorf("permissions: %w", err)
 	}

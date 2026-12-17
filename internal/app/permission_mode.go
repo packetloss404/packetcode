@@ -4,6 +4,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/packetcode/packetcode/internal/diaglog"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/ui/theme"
 )
@@ -98,6 +99,27 @@ func (a *App) cyclePermissionMode() {
 	a.showPendingApproval()
 }
 
+// setPermissionMode commits the plan flag and policy together. The effective
+// profile alone can't distinguish read-only from Plan. Record only canonical
+// modes and the fixed UI action, never slash command text or policy contents.
+func (a *App) setPermissionMode(policy *permissions.Policy, plan bool, source string) {
+	before := a.permissionModeName()
+	a.planMode = plan
+	a.setSessionPermissionPolicy(policy)
+	after := a.permissionModeName()
+	if before != after {
+		diaglog.L().Info("permission.mode", "from", before, "to", after,
+			"source", source, "streaming", a.streaming)
+	}
+}
+
+func (a *App) permissionModeName() string {
+	if a.planMode {
+		return "plan"
+	}
+	return permissions.ProfileConfigName(a.currentPermissionPolicy().Profile())
+}
+
 // applyPermMode transitions to target, reusing the same primitives as the
 // /plan and /trust commands so the bookkeeping (planPrevProfile for /plan
 // off, preTrustPolicy for /trust off) stays consistent no matter which path
@@ -109,37 +131,35 @@ func (a *App) applyPermMode(target permMode) {
 	if a.streaming {
 		a.invalidatePlanTurn()
 	}
-	wasPlan := a.planMode
-	// Leaving plan mode: drop the flag before repointing the profile.
-	if a.planMode && target != modePlan {
-		a.planMode = false
-	}
+	base := a.sessionPermissionPolicy()
+	var profile permissions.Profile
 	switch target {
 	case modeNormal:
-		a.preTrustPolicy = nil
-		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(permissions.ProfileAsk))
+		profile = permissions.ProfileAsk
 	case modeAcceptEdits:
-		a.preTrustPolicy = nil
-		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(permissions.ProfileEdit))
+		profile = permissions.ProfileEdit
 	case modeAuto:
-		a.preTrustPolicy = nil
-		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(permissions.ProfileAuto))
+		profile = permissions.ProfileAuto
+	case modeReadOnly:
+		profile = permissions.ProfileSafe
 	case modePlan:
-		a.planPrevProfile = a.sessionPermissionPolicy().Profile()
-		a.preTrustPolicy = nil
-		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(permissions.ProfileSafe))
-		a.planMode = true
-		a.refreshTopBar()
+		a.planPrevProfile = base.Profile()
+		profile = permissions.ProfileSafe
 	case modeBypass:
-		restore := a.sessionPermissionPolicy()
-		if wasPlan {
-			restore = restore.WithProfile(a.planPrevProfile)
+		if a.planMode {
+			base = base.WithProfile(a.planPrevProfile)
 		}
-		if restore.Profile() != permissions.ProfileFull {
-			a.preTrustPolicy = restore
+		if base.Profile() != permissions.ProfileFull {
+			a.preTrustPolicy = base
 		}
-		a.setSessionPermissionPolicy(restore.WithProfile(permissions.ProfileFull))
+		profile = permissions.ProfileFull
+	default:
+		return
 	}
+	if target != modeBypass {
+		a.preTrustPolicy = nil
+	}
+	a.setPermissionMode(base.WithProfile(profile), target == modePlan, "cycle")
 }
 
 // permModeHint renders the one-line indicator shown directly beneath the

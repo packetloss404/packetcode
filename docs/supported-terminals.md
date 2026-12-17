@@ -18,8 +18,10 @@ Other platforms and redirected output keep their usual color detection.
 - `72x24` is the smallest geometry in the committed golden matrix.
 - `72x24`, `80x24`, `100x30`, and `120x40` are covered by cross-platform Go
   layout tests.
-- Extremely short or narrower windows may reduce detail. Resize is supported;
-  a live `100x30` → `72x24` PTY transition is checked in CI.
+- Short windows may reduce detail. The POSIX PTY check resizes a live
+  `100x30` window to `72x24`. The Windows ConPTY check also shrinks to
+  `22x8` with an approval open. Below `12x5`, resize before approving.
+  Escape can still reject the request.
 
 ## Portable keys
 
@@ -45,14 +47,14 @@ gated on the Bubble Tea v2 migration and its PTY/manual evidence matrix.
 | --- | --- | --- |
 | Ubuntu terminal/PTY | Go tests, normalized cell goldens, protocol safety, live resize | tmux copy mode and an interactive stream before release changes |
 | macOS | Go tests and native build/smoke | Terminal.app or iTerm2 input, resize, scrollback, selection |
-| Windows | Go tests and native build/smoke | Windows Terminal/ConPTY input, paste, resize, Unicode, cancellation |
+| Windows | Go tests, native build/smoke, ConPTY approval paging, selection, resize and tool output | Windows Terminal paste, Unicode, native scrollback, shortcuts and cancellation |
 | Git Bash / MSYS / WSL | Build-compatible paths where applicable | Key chords and Unicode because the input path differs from native ConPTY |
 | tmux | No separate CI runner | Native scrollback/copy mode, resize, and no mouse capture |
 
-The Python PTY capture harness is POSIX-only (Linux, macOS, or WSL). It does not
-claim native ConPTY coverage. Windows behavior is covered by deterministic Go
-tests plus the manual release check until a credential-free ConPTY harness is
-added.
+The Python PTY capture harness requires Linux, macOS or WSL. The separate
+[Windows Go test](tui-parity-harness.md#native-windows-conpty) starts a real
+pseudoconsole and checks the visible console cells. Test the user's emulator
+separately for font, clipboard and shortcut behavior.
 
 ## Terminal safety contract
 

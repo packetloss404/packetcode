@@ -1,6 +1,6 @@
 # Backlog
 
-Updated 2026-12-17 after [v0.9.0](../CHANGELOG.md#090---2026-12-17).
+Updated 2026-12-17 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
 All [19 items from the previous queue](#shipped-in-v090) and the parallel
 SSH cancellation fix shipped. No P1 remains open from that sequence.
 
@@ -13,15 +13,12 @@ covers work that needs a design decision or an external dependency.
 
 ## Agreed implementation order
 
-Work through these open P2s in order. Items 1–6 are the proposed v0.10.0
-focus on reliability and daily use. Items 7–10 follow in the order shown.
-The topic sections below give implementation details and dependencies.
+Seven P2s remain in the agreed order. [Items 1–3](#implemented-since-v091) are complete.
+The remaining v0.10.0 priorities are items 4–6, starting with workflow
+pipelines. Items 7–10 follow in the order shown.
 
 | Order | P2 work | Acceptance criteria |
 | --- | --- | --- |
-| 1 | **End-to-end coverage** | Exercise first-run setup, provider switching, approvals, background agents, workflows, MCP and session recovery with disposable projects and offline fixtures. Verify saved state after restart and update the manual from those runs. |
-| 2 | **[Permissions and ACP security review](#security-and-trust)** | Decide when compound commands should prompt, test the decision under permissive profiles and preserve explicit denies. Verify who controls the ACP input pipe. Record permission changes and remembered approvals without logging secrets. |
-| 3 | **[Windows terminal compatibility](#tui-and-interaction-parity)** | Exercise tall approvals, scrolling, resizing and keyboard navigation on native ConPTY. Keep the decision controls reachable in narrow windows and retain the POSIX terminal checks. |
 | 4 | **[Workflow pipelines](#agents-loops-and-workflows)** | Define explicit stages, show what the user confirms and test failure, cancellation and recovery without repeating completed writes. Keep verifier and retry limits in force. |
 | 5 | **Live background-agent transcripts** | Let users opt into following a running job in Agent View. Redact sensitive output and keep the stream out of the foreground model context. |
 | 6 | **Transcript search and cancellation feedback** | Match across wrapped lines and keep the selected match stable during resize and streaming. Distinguish a pending stop from a provider or child process that has exited. |
@@ -29,6 +26,20 @@ The topic sections below give implementation details and dependencies.
 | 8 | **Filesystem confinement** | Compare `safefs.go` and `LocalBackend` on symlinks, paths outside the root and non-regular files. Consolidate once tests show equivalent protection for native tools and code intelligence. |
 | 9 | **Read-only `doctor` tool** | Share the CLI's structured checks with the agent. Test redaction of the model-facing report and ensure that a diagnostic request cannot change configuration. |
 | 10 | **[Providers and local models](#providers-and-local-models)** | Improve provider-specific model controls and Ollama pull progress, cancellation and removal. Review embedded model metadata. Keep live compatibility tests explicitly opt-in and use sanitized fixtures for offline replay. |
+
+### Implemented since v0.9.1
+
+1. **[Offline end-to-end coverage](testing.md#offline-interactive-restart).**
+   Two interactive launches verify setup, switching providers, MCP selection,
+   approvals and rejection, agent injection, workflows and recovery. The
+   [manual](manual.md) describes which choices persist across restarts.
+2. **[Permission rules](security.md#rules) and [ACP review](audit/acp-stdio-2026-12-17.md).**
+   Compound command prompts, deny preservation, the ACP input boundary
+   and [opt-in permission logging](runbooks.md) have regression coverage
+   or recorded source evidence.
+3. **[Native Windows terminal checks](tui-parity-harness.md#native-windows-conpty).**
+   Real ConPTY tests exercise paging, live resizes, keyboard decisions
+   and return to long tool output. POSIX snapshots still run separately.
 
 ## Additional work
 
@@ -44,7 +55,7 @@ The topic sections below give implementation details and dependencies.
 - [PacketAgent](#packetade-integration-and-bridgecode-plus) owns durable execution after the app exits. Keep any future Packet Computers daemon session-scoped.
 - Revisit managed cloud computers and snapshots after the local and SSH contracts stabilize.
 - MCP OAuth needs a separate trust contract amendment for storage, refresh and callback handling.
-- Reconsider a major terminal framework migration after the native Windows checks in item 3.
+- Use the native Windows and POSIX checks when evaluating a terminal framework migration.
 - Complete packaged PacketADE compatibility certification when signed builds and suitable test hosts are available.
 
 Other deferred proposals include speculative providers, unrestricted
@@ -83,7 +94,6 @@ copy its code or prompt text.
   service first; SignPath Foundation (free for open source) or Azure Artifact
   Signing are the candidates. EV certificates no longer buy an instant
   SmartScreen bypass. See [releases](releases.md).
-- Add end-to-end smoke coverage for first-run setup, provider switching, session resume, approvals, background jobs, workflows, and MCP.
 - Review the [embedded provider metadata](providers.md#model-metadata-and-pricing)
   before releases. The December 16 snapshot and explicit `/cost refresh` use
   the models.dev schema directly, preserving cache rates and context tiers
@@ -120,10 +130,10 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
   results are per visible line. Keep the displayed position stable during
   resize and streaming updates before widening the matching scope.
 - Improve visibility when cancellation is draining a provider or child process that has not exited yet.
-- Exercise tall approval and tool blocks under native Windows ConPTY. Keep
-  the narrow approval fixture and POSIX resize checks passing.
+- Check terminal-specific clipboard, font and scrollback behavior on
+  real emulators alongside the [automated checks](supported-terminals.md).
 - Continue comparing lifecycle states against Claude Code while preserving packetcode provider colors and multi-provider controls.
-- After native ConPTY verification, reassess Bubble Tea v2 for enhanced keyboard reporting (including true
+- Reassess Bubble Tea v2 for enhanced keyboard reporting (including true
   Shift+Enter where supported) and synchronized-output rendering, preserving
   the committed inline/native-scrollback, no-mouse, and PTY safety contract.
 
@@ -409,16 +419,8 @@ review-gate, and Flight surfaces to show them in. See
   Existing synthetic fixtures cover HTTP errors, split provider deltas,
   command output and stored job artifacts. Include new encodings when a
   service introduces them. Arbitrary transformations can escape detection.
-- Add audit events for live permission-mode changes and remembered approvals.
 - Keep Bypass Permissions explicit, visible, outside the normal Shift+Tab cycle, and subordinate to deny rules.
 - Treat remote/browser/desktop content as untrusted evidence rather than instructions.
-- Decide whether `ask` command-prefix rules should hold across compound
-  commands. The deny direction was fixed 2026-08-14, but the same
-  allow-direction refusal still applies to `ask` rules, so under a permissive
-  profile `git status; :` falls through to allow where `git status` would
-  prompt. Lower severity than the deny bypass and currently pinned by
-  `TestPolicy_CommandPrefixMatchesFields`, so changing it is a deliberate
-  decision rather than a bug fix.
 - Add substring or regex command matching to permission rules. Today there is
   only exact `command` and `command_prefix`, which is a narrow vocabulary for
   expressing "never run this".
@@ -447,13 +449,8 @@ review-gate, and Flight surfaces to show them in. See
   into two-statement checked forms costs readability for no safety.
   Unchecked *errors* are still enforced in tests. It is one config block to
   reverse if the project would rather have the rewrites.
-- Answer audit question U1: can anything other than a same-user editor write
-  the stdin of `packetcode acp`? F-09 is medium or high depending on the
-  answer, because an ACP client may choose any absolute `cwd` and supply
-  arbitrary MCP `command` and `env`, which the server then execs. The
-  evidence needed is PacketADE's launch code — whether it spawns the process
-  itself and owns both pipe ends — plus any service unit or socket wrapper
-  around `packetcode acp` anywhere.
+- Revisit [ACP input ownership](audit/acp-stdio-2026-12-17.md) before
+  introducing a new editor integration, service or relay.
 
 ## Code Health
 

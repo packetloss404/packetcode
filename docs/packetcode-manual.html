@@ -747,7 +747,8 @@ reason = "refuse broad recursive deletes"
 [[permissions.rules]]
 tool = "filesystem__*"
 action = "ask"</code></pre>
-        <p>Rules can match exact tool names, suffix wildcards, <code>mcp:*</code>, all tools (<code>*</code>), exact command strings, or tokenized command prefixes. Explicit deny matches are safety floors; among other matches, evaluation runs from last to first, so the last match wins. Plan mode adds a hard read-only floor that allow or ask rules cannot override. Explicit deny rules remain active in Bypass mode.</p>
+        <p>Rules can match exact tool names, suffix wildcards, <code>mcp:*</code>, all tools (<code>*</code>), exact command strings, or tokenized command prefixes. Explicit denies always win. Among other matching rules, the last one wins. Plan blocks mutations.</p>
+        <p>In Auto and Bypass, a prefix rule that asks about <code>git status</code> also prompts for <code>echo ready &amp;&amp; git status</code>. Uncertain matches can require review. Prefix allowances apply only to a single simple command.</p>
       </section>
 
       <section id="sessions" aria-labelledby="sessions-title">
@@ -1045,6 +1046,7 @@ LOG_LEVEL = "warn"</code></pre>
         <div class="callout limit"><span class="callout-title">Remote tools</span><p>Use the <a href="mcp.md#streamable-http">complete HTTP example</a> and check the endpoint, explicit port, address classes and credential mode offline with <code>packetcode doctor --check mcp</code>. Check the destination and arguments before approving calls, even in Bypass. Revoke remembered grants with <code>/permissions reset</code>. Remote results are labelled as untrusted. Use <code>/mcp restart &lt;name&gt;</code> to reconnect without replay. Logs are available for stdio only. Restart PacketCode after configuration changes. OAuth, prompts and resources remain unsupported.</p></div>
 
         <h3 id="acp-server">ACP server</h3>
+        <p>Use a trusted editor that keeps the input pipe private. Anyone who can write to the pipe can select a working directory, supply MCP programs and respond to permission requests. Disable the subcommand with <code>PACKETCODE_ACP_ENABLED=false</code> if unused.</p>
         <p><code>packetcode acp</code> runs the same engine over local stdio. Versioned <code>_packetcode/*</code> extensions expose provider/model overrides, saved-session list/load/rename, usage, permission mode, configured MCP tools, project file search, Markdown prompt-command discovery/expansion, and explicit session close. ACP agents receive the shared skill index/tool path. User-invocable skills are not yet listed in <code>_packetcode/commands/list</code>, whose catalogue currently contains Markdown prompt commands only.</p>
 
         <h3 id="hooks">Hooks</h3>
@@ -1100,7 +1102,7 @@ Bubble Tea app ---- provider registry ---- active model stream
 
         <h3 id="terminal-safety">Terminal behavior</h3>
         <p>Finalized output goes to terminal-native scrollback; only active work remains in the live region. Provider and tool text is sanitized before display: terminal control sequences, mouse-mode toggles, clipboard operations, unsafe control bytes, destructive carriage-return rewrites, and malformed split UTF-8 are removed or normalized.</p>
-        <p>PacketCode keeps mouse tracking and alternate-screen mode disabled. CI checks normalized lifecycle renders at 72×24 and 100×30, exercises a live resize, and rejects unsafe terminal protocol sequences. Native Windows/ConPTY remains a manual release check.</p>
+        <p>PacketCode keeps mouse tracking and alternate-screen mode disabled. Local POSIX checks compare 72×24 and 100×30 screens, exercise live resizing and check terminal protocol safety. Native Windows ConPTY tests cover paging, keyboard selection, resizing, rejection and the return to tool output. Clipboard behavior, fonts and scrollback still depend on your terminal.</p>
         <div class="callout warning"><span class="callout-title">Display hardening is not command safety</span><p>Sanitization protects terminal state. It does not make the underlying shell command, hook, or MCP process safe.</p></div>
 
         <h3 id="security-boundaries">Security boundaries</h3>

@@ -189,8 +189,10 @@ func TestPacketACPFactoryPermissionModeOverrides(t *testing.T) {
 	cfgLoose := config.Default()
 	cfgLoose.Permissions.Default = "allow"
 	cfgLoose.Behavior.TrustMode = true
+	loosePolicy, err := permissions.FromConfig(cfgLoose)
+	require.NoError(t, err)
 	factoryLoose := &packetACPFactory{
-		cfg: cfgLoose, provider: "anthropic", model: "claude-fable-5",
+		cfg: cfgLoose, policy: loosePolicy, provider: "anthropic", model: "claude-fable-5",
 		sessionsDir: t.TempDir(), backupsDir: t.TempDir(),
 	}
 	strict, err := factoryLoose.sessionPolicy("read-only")
@@ -206,13 +208,15 @@ func TestPacketACPFactoryPermissionCeiling(t *testing.T) {
 	// Operator explicitly restricted the server: clients may narrow but
 	// never escalate past it.
 	cfg.Permissions.Profile = "read-only"
+	server, err := permissions.FromConfig(cfg)
+	require.NoError(t, err)
 	factory := &packetACPFactory{
 		cfg: cfg, provider: "anthropic", model: "claude-fable-5",
-		ceiling:     serverPermissionCeiling(cfg),
+		ceiling: server.Profile(), policy: server,
 		sessionsDir: t.TempDir(), backupsDir: t.TempDir(),
 	}
 
-	_, err := factory.NewSession(t.Context(), acp.SessionConfig{
+	_, err = factory.NewSession(t.Context(), acp.SessionConfig{
 		CWD: t.TempDir(), PermissionMode: "bypass",
 	}, nil)
 	require.Error(t, err)
@@ -229,10 +233,16 @@ func TestPacketACPFactoryPermissionCeiling(t *testing.T) {
 		assert.NotErrorIs(t, err, acp.ErrUnknownPermissionMode)
 	}
 
-	assert.Equal(t, []string{"read-only"}, allowedPermissionModes(serverPermissionCeiling(cfg)))
+	assert.Equal(t, []string{"read-only"}, allowedPermissionModes(factory.ceiling))
 }
 
 func TestServerPermissionCeilingDefaults(t *testing.T) {
+	serverPermissionCeiling := func(cfg *config.Config) permissions.Profile {
+		t.Helper()
+		p, err := permissions.FromConfig(cfg)
+		require.NoError(t, err)
+		return p.Profile()
+	}
 	// Default config runs the "balanced" (ask) policy, so the ceiling is ask.
 	cfg := config.Default()
 	assert.Equal(t, permissions.ProfileAsk, serverPermissionCeiling(cfg))
@@ -257,7 +267,44 @@ func TestServerPermissionCeilingDefaults(t *testing.T) {
 	// ask: a client cannot request auto or bypass on top of it.
 	cfg.Behavior.TrustMode = false
 	cfg.Permissions.Profile = "my-custom-profile"
+	cfg.Permissions.Profiles["my-custom-profile"] = config.PermissionProfile{"write_file": "deny"}
 	assert.Equal(t, permissions.ProfileAsk, serverPermissionCeiling(cfg))
+}
+
+func TestACPSessionCannotReintroduceOverriddenPrompts(t *testing.T) {
+	cfg := config.Default()
+	cfg.Permissions.Profile = "team"
+	cfg.Permissions.Profiles["team"] = config.PermissionProfile{"default": "deny", "read_file": "ask"}
+	server, err := permissions.FromConfigWithProfile(cfg, permissions.ProfileAuto)
+	require.NoError(t, err)
+	factory := &packetACPFactory{cfg: cfg, policy: server, ceiling: server.Profile()}
+	for _, mode := range []string{"", "auto", "ask", "read-only"} {
+		p, err := factory.sessionPolicy(mode)
+		require.NoError(t, err)
+		require.Equal(t, permissions.DecisionDeny, p.Decide(permissions.Request{ToolName: "read_file"}).Decision)
+	}
+}
+
+func TestACPSessionOverridesPreserveOperatorDenies(t *testing.T) {
+	cfg := config.Default()
+	cfg.Permissions.Profile = "custom"
+	cfg.Permissions.Profiles["custom"] = config.PermissionProfile{"default": "allow", "write_file": "deny"}
+	cfg.Permissions.Rules = []config.PermissionRule{{Tool: "patch_file", Action: "deny"}}
+	for _, override := range []permissions.Profile{"", permissions.ProfileAuto} {
+		server, err := permissions.FromConfigWithProfile(cfg, override)
+		require.NoError(t, err)
+		factory := &packetACPFactory{cfg: cfg, policy: server, ceiling: server.Profile()}
+		for _, mode := range append(allowedPermissionModes(factory.ceiling), "") {
+			p, err := factory.sessionPolicy(mode)
+			require.NoError(t, err)
+			for _, tool := range []string{"write_file", "patch_file"} {
+				result := p.Decide(permissions.Request{ToolName: tool, RequiresApproval: true})
+				require.Equal(t, permissions.DecisionDeny, result.Decision, "operator %q client %q %s", override, mode, tool)
+			}
+		}
+		_, err = factory.sessionPolicy("bypass")
+		require.ErrorIs(t, err, acp.ErrPermissionModeDenied)
+	}
 }
 
 // TestPacketACPFactoryMCPServersFallback pins the absent-vs-empty decision at

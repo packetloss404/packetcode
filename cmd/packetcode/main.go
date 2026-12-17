@@ -136,6 +136,10 @@ func dispatchSubcommand(args []string, stdout, stderr io.Writer) (int, bool) {
 }
 
 func run(providerOverride, modelOverride, resumeID string, continueLast, trust bool, permissionMode, computerName string) error {
+	return runWithUI(providerOverride, modelOverride, resumeID, continueLast, trust, permissionMode, computerName, runInteractiveApp)
+}
+
+func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, trust bool, permissionMode, computerName string, runUI func(*app.App) error) error {
 	if trust && permissionMode != "" {
 		return fmt.Errorf("choose either --trust or --permission-mode")
 	}
@@ -524,11 +528,15 @@ func run(providerOverride, modelOverride, resumeID string, continueLast, trust b
 		jobsMgr.SetApprover(a.Approver())
 	}
 
+	defer a.CancelPendingRequests()
+	return runUI(a)
+}
+
+func runInteractiveApp(a *app.App) error {
 	prog := tea.NewProgram(a) // inline rendering — native terminal scrollback, no mouse support
 	// Let the App post async messages (jobs.Manager Subscribe callbacks)
 	// into the Bubble Tea Update loop.
 	a.SetSendFunc(func(m tea.Msg) { prog.Send(m) })
-	defer a.CancelPendingRequests()
 	if _, err := prog.Run(); err != nil {
 		return err
 	}

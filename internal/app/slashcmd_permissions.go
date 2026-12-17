@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/packetcode/packetcode/internal/diaglog"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
@@ -39,13 +40,13 @@ func (a *App) handlePermissionsCommand(args []string, original ...string) (tea.M
 			policy = permissions.DefaultPolicy()
 		}
 		a.invalidatePlanTurn()
-		a.planMode = false
 		a.preTrustPolicy = nil
 		a.activeSkillGrant = nil
 		if a.approver != nil {
 			a.approver.SetTrust(false)
 		}
-		a.setSessionPermissionPolicy(policy)
+		a.setPermissionMode(policy, false, "reset")
+		diaglog.L().Info("permission.reset", "mode", a.permissionModeName())
 		a.conversation.AppendSystem("permission policy reset to startup configuration; session rules revoked")
 		return a, nil
 	case "profile", "use":
@@ -72,9 +73,8 @@ func (a *App) handlePermissionsCommand(args []string, original ...string) (tea.M
 			a.preTrustPolicy = nil
 		}
 		a.invalidatePlanTurn()
-		a.planMode = false
 		policy := base.WithProfile(profile)
-		a.setSessionPermissionPolicy(policy)
+		a.setPermissionMode(policy, false, "profile")
 		a.conversation.AppendSystem("permission profile: " + permissions.ProfileConfigName(profile) + " (session)")
 		return a, nil
 	case "explain":
@@ -99,16 +99,13 @@ func (a *App) handlePermissionsCommand(args []string, original ...string) (tea.M
 			return a, nil
 		}
 		base := a.sessionPermissionPolicy()
-		policy := base.WithRule(args[1], action)
+		add := func(p *permissions.Policy) *permissions.Policy { return p.WithRule(args[1], action) }
 		if action == permissions.DecisionAsk {
 			a.revokeSkillGrants(args[1])
 		}
-		if base.Profile() == permissions.ProfileFull {
-			a.preTrustPolicy = a.trustOffPolicy().WithRule(args[1], action)
-		} else {
-			a.preTrustPolicy = nil
-		}
-		a.setSessionPermissionPolicy(policy)
+		a.updateTrustRestore(base, add)
+		a.setSessionPermissionPolicy(add(base))
+		diaglog.L().Info("permission.rule", "tool", diaglog.PermissionTool(args[1]), "action", string(action))
 		a.conversation.AppendSystem(fmt.Sprintf("permission rule: %s = %s (session)", args[1], action))
 		return a, nil
 	default:

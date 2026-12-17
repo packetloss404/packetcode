@@ -692,8 +692,8 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	}
 	policyResult := a.currentPolicy().Decide(request)
 	diaglog.L().Info("policy.decision",
-		"session", a.currentSessionID(), "tool", call.Name,
-		"decision", string(policyResult.Decision), "profile", string(policyResult.Profile), "reason", policyResult.Reason)
+		"session", a.currentSessionID(), "tool", diaglog.PermissionTool(call.Name),
+		"decision", string(policyResult.Decision), "profile", string(policyResult.Profile), "matched_rule", policyResult.Rule != nil)
 	if policyResult.Decision == permissions.DecisionDeny {
 		rejection := "permission denied: " + policyResult.Reason
 		events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: rejection}
@@ -728,9 +728,8 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 			Params:   params,
 		})
 		diaglog.L().Info("approval",
-			"session", a.currentSessionID(), "tool", call.Name,
-			"approved", decision.Approved, "edited", len(decision.EditedParams) > 0 && string(decision.EditedParams) != string(params),
-			"reason", decision.Reason)
+			"session", a.currentSessionID(), "tool", diaglog.PermissionTool(call.Name),
+			"approved", decision.Approved, "edited", len(decision.EditedParams) > 0 && string(decision.EditedParams) != string(params))
 		if !decision.Approved {
 			rejection := decision.Reason
 			if rejection == "" {

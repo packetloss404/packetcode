@@ -32,14 +32,15 @@ const (
 )
 
 type Rule struct {
-	Remote        RemoteTarget
-	Tool          string
-	Decision      Decision
-	Reason        string
-	Command       string
-	CommandPrefix []string
-	DenyFloor     bool
-	Background    bool // Remembered session grants distinguish shell lifetimes.
+	Remote         RemoteTarget
+	Tool           string
+	Decision       Decision
+	Reason         string
+	Command        string
+	CommandPrefix  []string
+	DenyFloor      bool
+	Background     bool // Remembered session grants distinguish shell lifetimes.
+	profileSetting bool // Selected profile or legacy inline default, not a global rule.
 }
 
 type Request struct {
@@ -62,10 +63,6 @@ type Policy struct {
 }
 
 func New(cfg config.PermissionConfig) (*Policy, error) {
-	return newPolicy(cfg, "")
-}
-
-func newPolicy(cfg config.PermissionConfig, override Profile) (*Policy, error) {
 	profileName := strings.TrimSpace(cfg.Profile)
 	if profileName == "" {
 		profileName = "balanced"
@@ -75,20 +72,8 @@ func newPolicy(cfg config.PermissionConfig, override Profile) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if override != "" {
-		profile, err = ParseProfile(string(override))
-		if err != nil {
-			return nil, err
-		}
-		// CLI modes replace the selected profile's grants, including a
-		// custom wildcard allow. Keep its denies and all global rules.
-		denies := rules[:0]
-		for _, rule := range rules {
-			if rule.Decision == DecisionDeny {
-				denies = append(denies, rule)
-			}
-		}
-		rules = denies
+	for i := range rules {
+		rules[i].profileSetting = true
 	}
 	for _, rule := range cfg.Rules {
 		converted := Rule{
@@ -115,9 +100,7 @@ func newPolicy(cfg config.PermissionConfig, override Profile) (*Policy, error) {
 		if !validDecision(decision) {
 			return nil, fmt.Errorf("permissions.default has invalid action %q", cfg.Default)
 		}
-		if override == "" || decision == DecisionDeny {
-			rules = append(rules, Rule{Tool: "*", Decision: decision, Reason: "inline default"})
-		}
+		rules = append(rules, Rule{Tool: "*", Decision: decision, Reason: "inline default", profileSetting: true})
 	}
 	toolKeys := make([]string, 0, len(cfg.Tools))
 	for tool := range cfg.Tools {
@@ -174,12 +157,15 @@ func (p *Policy) Decide(req Request) Result {
 		return Result{Decision: DecisionDeny, Profile: profile, Reason: "safe profile denies non-read-only tools"}
 	}
 	var result Result
-	if rule, ok := p.matchingRule(req); ok {
+	if rule, outcome := p.matchingRule(req); outcome != prefixNoMatch {
 		result = Result{
 			Decision: rule.Decision,
 			Profile:  profile,
 			Reason:   firstNonEmpty(rule.Reason, "permission rule matched "+rule.Tool),
 			Rule:     &rule,
+		}
+		if outcome == prefixIndeterminate {
+			result.Reason = firstNonEmpty(rule.Reason, "ask rule for "+rule.Tool) + " (rule may apply to this command)"
 		}
 	} else {
 		decision, reason := profileDecision(profile, req)
@@ -312,7 +298,7 @@ func (p *Policy) SummaryLines() []string {
 			detail += " at " + rule.Remote.Origin + " (" + rule.Remote.Server + "/" + rule.Remote.Name + ")"
 		}
 		if len(rule.CommandPrefix) > 0 {
-			detail += " when command starts " + strings.Join(rule.CommandPrefix, " ")
+			detail += " for command prefix " + strings.Join(rule.CommandPrefix, " ")
 		}
 		if rule.Command != "" {
 			detail += " when command equals " + rule.Command
@@ -328,20 +314,20 @@ func (p *Policy) SummaryLines() []string {
 	return lines
 }
 
-func (p *Policy) matchingRule(req Request) (Rule, bool) {
+func (p *Policy) matchingRule(req Request) (Rule, prefixOutcome) {
 	for i := len(p.rules) - 1; i >= 0; i-- {
 		rule := p.rules[i]
 		if rule.DenyFloor && denyRuleOutcome(rule, req) == prefixMatch {
-			return rule, true
+			return rule, prefixMatch
 		}
 	}
 	for i := len(p.rules) - 1; i >= 0; i-- {
 		rule := p.rules[i]
-		if ruleMatchesRequest(rule, req) {
-			return rule, true
+		if outcome := orderedRuleOutcome(rule, req); outcome != prefixNoMatch {
+			return rule, outcome
 		}
 	}
-	return Rule{}, false
+	return Rule{}, prefixNoMatch
 }
 
 // denyFloorIndeterminate reports whether some deny-floor rule might apply to
@@ -358,37 +344,44 @@ func (p *Policy) denyFloorIndeterminate(req Request) (Rule, bool) {
 	return Rule{}, false
 }
 
-func ruleMatchesRequest(rule Rule, req Request) bool {
+func orderedRuleOutcome(rule Rule, req Request) prefixOutcome {
 	if rule.Remote.Origin != "" && rule.Remote != req.Remote {
-		return false
+		return prefixNoMatch
 	}
 	if !toolPatternMatches(rule.Tool, req) {
-		return false
+		return prefixNoMatch
 	}
 	if rule.Command != "" && !commandMatches(req.Params, rule.Command) {
-		return false
+		return prefixNoMatch
 	}
 	if rule.Command != "" && rule.Decision == DecisionAllow && rule.Reason == "session rule" {
 		var request struct {
 			Background bool `json:"background"`
 		}
 		if json.Unmarshal(req.Params, &request) != nil || request.Background != rule.Background {
-			return false
+			return prefixNoMatch
 		}
 	}
-	if len(rule.CommandPrefix) > 0 && !commandPrefixMatches(req.Params, rule.CommandPrefix) {
-		return false
+	if len(rule.CommandPrefix) == 0 {
+		return prefixMatch
 	}
-	return true
+	command, ok := commandParam(req.Params)
+	if !ok {
+		return prefixNoMatch
+	}
+	if commandPrefixMatches(command, rule.CommandPrefix) {
+		return prefixMatch
+	}
+	// An ask rule covers each command and uncertain invocations, like a deny.
+	// Keep it in rule order so a later exact approval can still take effect.
+	if rule.Decision == DecisionAsk {
+		return commandPrefixOutcome(command, rule.CommandPrefix)
+	}
+	return prefixNoMatch
 }
 
-// denyRuleOutcome evaluates a rule in the deny direction. Allow-direction
-// matching (ruleMatchesRequest) refuses to match anything but a single simple
-// command, so that a prefix rule can never authorize a larger shell program.
-// Applying that same refusal to a deny rule inverts its meaning: "not a simple
-// command" would become "not denied", and `git push origin main; :` would slip
-// past a rule that denies `git push`. In the deny direction an unprovable
-// match is reported as indeterminate so the caller can fail closed.
+// A definite deny overrides all other rules. An uncertain deny takes
+// precedence over grants, including later session approvals.
 func denyRuleOutcome(rule Rule, req Request) prefixOutcome {
 	if !toolPatternMatches(rule.Tool, req) {
 		return prefixNoMatch
@@ -399,7 +392,11 @@ func denyRuleOutcome(rule Rule, req Request) prefixOutcome {
 	if len(rule.CommandPrefix) == 0 {
 		return prefixMatch
 	}
-	return commandPrefixDenyOutcome(req.Params, rule.CommandPrefix)
+	command, ok := commandParam(req.Params)
+	if !ok {
+		return prefixNoMatch
+	}
+	return commandPrefixOutcome(command, rule.CommandPrefix)
 }
 
 func configProfile(name string, cfg config.PermissionConfig) (Profile, []Rule, error) {
@@ -511,7 +508,7 @@ func profileDecision(profile Profile, req Request) (Decision, string) {
 		}
 		return DecisionAllow, "tool does not require approval"
 	case ProfileFull:
-		return DecisionAllow, "full profile allows tools unless a deny rule matches"
+		return DecisionAllow, "full profile allows tools by default"
 	case ProfileAsk:
 		fallthrough
 	default:
@@ -565,9 +562,7 @@ func commandMatches(params json.RawMessage, want string) bool {
 	return ok && command == want
 }
 
-// prefixOutcome is the result of evaluating a command_prefix rule in the deny
-// direction: it either applies, provably does not apply, or cannot be decided
-// from the command string alone.
+// Only a command prefix can yield an indeterminate rule match.
 type prefixOutcome int
 
 const (
@@ -632,11 +627,9 @@ func fieldUnresolvable(field string) bool {
 	return strings.ContainsAny(field, "\\$`%^!*?[")
 }
 
-// Deny comparisons cover both supported shells. A policy may be used on a
-// Windows host with a POSIX SSH backend, so runtime.GOOS cannot select the
-// command language. Case and executable suffix aliases only tighten a deny;
-// allow rules continue to require the exact spelling the user configured.
-func denyExecutableName(name string) string {
+// A Windows host can target a POSIX SSH backend. Check executable aliases
+// in both languages for restrictions and keep grants case-sensitive.
+func normalizedExecutableName(name string) string {
 	name = strings.ToLower(name)
 	for _, suffix := range []string{".exe", ".com", ".cmd", ".bat"} {
 		if strings.HasSuffix(name, suffix) {
@@ -669,7 +662,7 @@ func prefixOutcomeForFields(fields, prefix []string) prefixOutcome {
 		return prefixNoMatch
 	}
 	head := unquoteField(fields[0])
-	if denyExecutableName(head) != denyExecutableName(prefix[0]) {
+	if normalizedExecutableName(head) != normalizedExecutableName(prefix[0]) {
 		if fieldUnresolvable(head) {
 			// `\git push` or `$GIT push`: the first word is not knowable.
 			return prefixIndeterminate
@@ -713,19 +706,9 @@ func prefixOutcomeForFields(fields, prefix []string) prefixOutcome {
 	return prefixMatch
 }
 
-// commandPrefixDenyOutcome evaluates a command_prefix rule against a possibly
-// compound command. Each simple command within the string is checked, so
-// `true && git push` matches a `git push` rule. A stage that hands its
-// arguments to another interpreter (`sh -c ...`) is reported as indeterminate:
-// the rule may well apply, and the policy must not answer "no".
-func commandPrefixDenyOutcome(params json.RawMessage, prefix []string) prefixOutcome {
-	if len(prefix) == 0 {
-		return prefixMatch
-	}
-	command, ok := commandParam(params)
-	if !ok {
-		return prefixNoMatch
-	}
+// commandPrefixOutcome checks each stage for ask and deny rules. A definite
+// match anywhere takes precedence over uncertainty in another stage.
+func commandPrefixOutcome(command string, prefix []string) prefixOutcome {
 	// Expansions can introduce whole commands, not just change the word in
 	// which they occur: cmd.exe reparses '&' supplied by %VARIABLE%. POSIX
 	// globbing can likewise turn `git p*` into `git push`. We cannot resolve
@@ -748,7 +731,7 @@ func commandPrefixDenyOutcome(params json.RawMessage, prefix []string) prefixOut
 			indeterminate = true
 		}
 		head := unquoteField(strings.TrimPrefix(fields[0], "$"))
-		if commandIndirection[denyExecutableName(head)] || isScriptPath(head) {
+		if commandIndirection[normalizedExecutableName(head)] || isScriptPath(head) {
 			indeterminate = true
 		}
 	}
@@ -814,14 +797,7 @@ func stripEnvAssignments(fields []string) []string {
 	return fields
 }
 
-func commandPrefixMatches(params json.RawMessage, prefix []string) bool {
-	if len(prefix) == 0 {
-		return true
-	}
-	command, ok := commandParam(params)
-	if !ok {
-		return false
-	}
+func commandPrefixMatches(command string, prefix []string) bool {
 	// A prefix rule describes one simple command invocation. Never let it
 	// authorize a larger shell program assembled with control operators,
 	// redirections, substitutions, or newlines. Exact command rules remain

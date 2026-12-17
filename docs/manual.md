@@ -73,13 +73,16 @@ Run packetcode from the project directory you want it to work in. If the directo
 
 ### First-run setup
 
-The first run asks you to:
+Run `packetcode` without options. If you have no default provider, setup opens.
 
-1. Choose a provider.
-2. Enter an API key if that provider needs one.
-3. Choose a model.
+1. Enter the number beside your provider.
+2. Enter an API key if prompted. Setup validates the provider before listing models.
+3. Enter a model number or exact model ID. You can also type part of a name to filter the list. Press `Enter` to choose the first visible model.
 
-The choices are saved in `~/.packetcode/config.toml`. Packetcode writes mode `0600` on POSIX systems; Windows protection is best-effort and follows the account's inherited ACLs.
+The `Saved. Active` line confirms the provider and model. Packetcode saves
+them and any key you enter in `~/.packetcode/config.toml`. A key supplied by
+the environment or `.env` stays outside that file. On POSIX systems the file
+mode is `0600`. Windows protection follows the account's inherited ACLs.
 
 For an OpenAI Codex-enabled ChatGPT plan, sign in with the official Codex CLI first:
 
@@ -612,6 +615,13 @@ including remembered text, quoted arguments and compound commands. The
 check uses the current foreground policy. It neither runs the command nor
 grants permission. Omit the command for a tool-level explanation.
 
+An `ask` rule for the `git status` prefix also prompts for
+`echo ready && git status` in Auto and Bypass. A prefix allowance
+only covers one simple command. If PacketCode cannot tell whether a
+restricted command is present, it can ask for confirmation. See the
+[shell matching rules](security.md#rules) and the
+[ACP input review](audit/acp-stdio-2026-12-17.md).
+
 Session changes do not rewrite your saved configuration. `/permissions reset`
 revokes remembered and manually added session rules, exits temporary Plan or
 Bypass state, and restores the policy loaded at startup.
@@ -807,6 +817,19 @@ packetcode run --continue "Summarize the outstanding tests"
 
 `--continue` skips empty, background job and unbound histories. It stops with
 an error if no eligible chat exists. Choose either `--continue` or `--resume`.
+
+### What survives a restart
+
+From the same project, run `packetcode --continue --permission-mode ask`.
+The [offline restart test](../cmd/packetcode/interactive_e2e_test.go)
+checks these behaviors across two launches.
+
+| Before closing packetcode | When you continue the chat |
+| --- | --- |
+| Switch with `/provider <name>`. | The chat opens on the selected provider and model, with earlier messages and usage intact. |
+| Choose **Allow this tool this session** for `write_file`. | Files you approved remain on disk. The next write asks again. Choose **Reject this request** to leave the file untouched. |
+| Set `/mcp select` and `/mcp budget`. | The selections and budget still apply to tools the server makes available at startup. |
+| Press `i` on a completed job in `/agents`. | The result appears once in the chat and the job still shows `injected`. Other completed jobs stay separate. |
 
 ### Review project guidance
 
@@ -1084,13 +1107,18 @@ Results are not silently added to your foreground conversation. Inject the usefu
 
 `/jobs` prints a compact job table; `/jobs <id>` opens the live transcript. Transcripts refresh while jobs run and retain full output beyond the bounded result summary.
 
-Jobs persist under `~/.packetcode/jobs/`. If packetcode is interrupted, previously active jobs recover as cancelled on the next launch; they do not resume automatically.
+Jobs persist under `~/.packetcode/jobs/`. After an interruption, a job that
+was running with an unknown outcome shows as `abandoned`. A job still in
+the queue shows as `cancelled`. Neither restarts automatically.
 
 ### Re-running abandoned jobs
 
 `/jobs resubmit` lists jobs that a previous app exit abandoned; `/jobs resubmit <id>` re-runs one.
 
-This starts a **new** job from the abandoned job's saved prompt, provider, and model. Nothing is resumed — the previous process is gone and its agent loop cannot be continued. The original job keeps its cancelled state, its reason, and all of its evidence (artifacts, transcript, worktree references, token and cost totals), and the two records are linked in both directions so the lineage stays inspectable in `/jobs`.
+This starts a **new** job from the saved prompt, provider, and model.
+The original job keeps its status, reason, artifacts, transcript, worktree
+references, token counts and costs. Use `/jobs` to follow the links between
+the two records.
 
 A job can be resubmitted once. Jobs that finished normally are not eligible, and a saved prompt over 32 KiB is refused rather than truncated — a shortened prompt would start a different run than the one you asked to re-run.
 
@@ -1117,6 +1145,11 @@ Workflows arrange sequential phases and parallel fan-out over the background job
 ```
 
 `/workflow` is also accepted as an alias. Bare `/workflows` opens the run view. In that view, arrows or `j`/`k` move, `Enter`/`o` expands a row, `c` cancels the selected active run, and `Esc`/`q` returns to chat.
+
+Before exiting, check the status beside the **workflow name**. An agent
+can show `completed` while a later phase is still running. After a restart,
+use `/agents` to inspect the saved jobs from each phase. The workflow run
+view only lists runs started in the current process.
 
 A built-in `review` workflow is available immediately. User definitions live in `~/.packetcode/workflows/*.toml`; local project definitions live in `.packetcode/workflows/*.toml` and take precedence. Remote sessions load built-ins plus local user definitions; remote project workflow discovery is deferred so workflow loading does not block the TUI on SFTP.
 

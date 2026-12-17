@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/packetcode/packetcode/internal/diaglog"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
 )
@@ -18,6 +19,9 @@ import (
 // job had already gone away grants it for a request nobody made.
 func (a *App) rememberApproval(call provider.ToolCall) {
 	call.Name = stripJobApprovalPrefix(call.Name)
+	if call.Name == "" {
+		return
+	}
 	base := a.sessionPermissionPolicy()
 	if call.Name == "execute_command" {
 		if command, ok := commandFromArgs(call.Arguments); ok {
@@ -27,34 +31,44 @@ func (a *App) rememberApproval(call provider.ToolCall) {
 			if json.Unmarshal([]byte(call.Arguments), &request) != nil {
 				return
 			}
-			if base.Profile() == permissions.ProfileFull {
-				a.preTrustPolicy = a.trustOffPolicy().WithShellRule(command, permissions.DecisionAllow, request.Background)
-			} else {
-				a.preTrustPolicy = nil
+			allow := func(p *permissions.Policy) *permissions.Policy {
+				return p.WithShellRule(command, permissions.DecisionAllow, request.Background)
 			}
-			a.setSessionPermissionPolicy(base.WithShellRule(command, permissions.DecisionAllow, request.Background))
+			a.updateTrustRestore(base, allow)
+			a.setSessionPermissionPolicy(allow(base))
+			a.logRememberedApproval("exact_command", call.Name, request.Background)
 			a.conversation.AppendSystem("Added a session rule for this exact command text, in any working directory. Review with /permissions; revoke all session rules with /permissions reset.")
 		}
 		return
 	}
-	if base.Profile() == permissions.ProfileFull {
-		a.preTrustPolicy = a.trustOffPolicy().WithRule(call.Name, permissions.DecisionAllow)
-	} else {
-		a.preTrustPolicy = nil
+	allow := func(p *permissions.Policy) *permissions.Policy {
+		return p.WithRule(call.Name, permissions.DecisionAllow)
 	}
-	a.setSessionPermissionPolicy(base.WithRule(call.Name, permissions.DecisionAllow))
+	a.updateTrustRestore(base, allow)
+	a.setSessionPermissionPolicy(allow(base))
+	a.logRememberedApproval("tool", call.Name, false)
 	a.conversation.AppendSystem("Added a session rule for " + call.Name + " with any arguments or paths. Review with /permissions; revoke all session rules with /permissions reset.")
 }
 
 func (a *App) rememberRemoteApproval(alias string, target permissions.RemoteTarget) {
 	base := a.sessionPermissionPolicy()
-	if base.Profile() == permissions.ProfileFull {
-		a.preTrustPolicy = a.trustOffPolicy().WithRemoteApproval(alias, target)
-	} else {
-		a.preTrustPolicy = nil
+	allow := func(p *permissions.Policy) *permissions.Policy {
+		return p.WithRemoteApproval(alias, target)
 	}
-	a.setSessionPermissionPolicy(base.WithRemoteApproval(alias, target))
+	policy := allow(base)
+	if policy == base {
+		return // An incomplete target cannot create a grant.
+	}
+	a.updateTrustRestore(base, allow)
+	a.setSessionPermissionPolicy(policy)
+	a.logRememberedApproval("remote_mcp", "", false)
 	a.conversation.AppendSystem("Allowed " + alias + " at " + target.Origin + " for this chat. Revoke with /permissions reset.")
+}
+
+func (a *App) logRememberedApproval(scope, tool string, background bool) {
+	diaglog.L().Info("approval.remembered", "request", a.approvalID,
+		"mode", a.permissionModeName(), "scope", scope, "tool", diaglog.PermissionTool(tool),
+		"from_job", a.approvalOrigin == originBackground, "background_shell", background)
 }
 
 func commandFromArgs(args string) (string, bool) {

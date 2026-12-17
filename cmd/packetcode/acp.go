@@ -48,47 +48,11 @@ var profileRank = map[permissions.Profile]int{
 	permissions.ProfileFull: 4,
 }
 
-// serverPermissionCeiling derives the escalation ceiling from the effective
-// startup configuration (after any --permission-mode flag was applied — the
-// flag writes cfg.Permissions.Profile).
-//
-// The ceiling is the profile the server-wide policy actually runs under, so a
-// client can narrow its session but never widen it past what the operator
-// started with. Two cases used to answer "unrestricted" instead:
-//
-//   - An empty profile. ACP keeps the "balanced" (ask) fallback even
-//     though the local interactive TUI defaults to Auto.
-//   - A custom profile. Its base is ask with the operator's rules layered on
-//     (permissions.configProfile), so ask is the exact ceiling, not a guess.
-//
-// Both now resolve through ParseProfile the way the policy itself does, and
-// fall back to ask. Trust mode remains the one explicit way to raise the
-// ceiling to full, because it already raises the policy to full.
-func serverPermissionCeiling(cfg *config.Config) permissions.Profile {
-	ceiling := permissions.ProfileAsk
-	if profile, err := permissions.ParseProfile(cfg.Permissions.Profile); err == nil {
-		ceiling = profile
-	}
-	if cfg.Behavior.TrustMode {
-		ceiling = permissions.ProfileFull
-	}
-	return ceiling
-}
-
 // defaultPermissionMode names, in the ACP wire vocabulary, the profile a
 // session runs under when session/new carries no override. Advertised at
 // initialize so a client can label its permission control with what the
 // engine will actually do instead of assuming "ask".
-func defaultPermissionMode(cfg *config.Config) string {
-	profile := permissions.ProfileAsk
-	if cfg.Permissions.Profile != "" {
-		if parsed, err := permissions.ParseProfile(cfg.Permissions.Profile); err == nil {
-			profile = parsed
-		}
-	}
-	if cfg.Behavior.TrustMode {
-		profile = permissions.ProfileFull
-	}
+func defaultPermissionMode(profile permissions.Profile) string {
 	// Map back to the wire spelling; a custom profile has no wire name.
 	for _, mode := range acp.PermissionModes {
 		if parsed, err := permissions.ParseProfile(mode); err == nil && parsed == profile {
@@ -149,17 +113,15 @@ func runACPCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	for _, problem := range configProblems(cfg) {
 		fmt.Fprintf(stderr, "packetcode acp: config %s\n", problem)
 	}
+	var override permissions.Profile
 	if *permissionFlag != "" {
-		profile, err := permissions.ParseProfile(*permissionFlag)
+		override, err = permissions.ParseProfile(*permissionFlag)
 		if err != nil {
 			fmt.Fprintf(stderr, "packetcode acp: %v\n", err)
 			return 2
 		}
-		cfg.Permissions.Profile = permissions.ProfileConfigName(profile)
-		cfg.Permissions.Default = ""
-		cfg.Behavior.TrustMode = false
 	}
-	policy, err := permissions.FromConfig(cfg)
+	policy, err := permissions.FromConfigWithProfile(cfg, override)
 	if err != nil {
 		fmt.Fprintf(stderr, "packetcode acp: permissions: %v\n", err)
 		return 1
@@ -200,7 +162,9 @@ func runACPCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	}
 	provider.SetConfiguredStallTimeout(time.Duration(stall) * time.Second)
 
-	ceiling := serverPermissionCeiling(cfg)
+	// Advertise and enforce the policy we actually resolved. Rewriting the
+	// configured profile here would discard its rules on session/new.
+	ceiling := policy.Profile()
 	factory := &packetACPFactory{
 		cfg: cfg, provider: activeProvider, model: activeModel, policy: policy,
 		ceiling:     ceiling,
@@ -215,7 +179,7 @@ func runACPCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	server.SetCommandCatalog(&packetCommandCatalog{})
 	server.SetProjectFileIndex(&packetProjectFileIndex{})
 	server.SetPermissionModes(allowedPermissionModes(ceiling))
-	server.SetDefaultPermissionMode(defaultPermissionMode(cfg))
+	server.SetDefaultPermissionMode(defaultPermissionMode(ceiling))
 	if err := server.Serve(context.Background()); err != nil {
 		fmt.Fprintf(stderr, "packetcode acp: %v\n", err)
 		return 1
@@ -322,10 +286,8 @@ func (l *packetSessionLister) ListSessions() ([]acp.SessionSummary, error) {
 }
 
 // sessionPolicy resolves the permission policy one session runs under. An
-// empty mode keeps the server-wide policy; otherwise the mode maps to a
-// profile via permissions.ParseProfile and a fresh policy is built from the
-// config with that profile, mirroring the --permission-mode CLI override (the
-// inline default rule and trust mode are cleared so the chosen mode wins).
+// empty mode keeps the server-wide policy. Explicit modes may narrow the
+// server's profile without losing configured restrictions.
 func (f *packetACPFactory) sessionPolicy(mode string) (*permissions.Policy, error) {
 	if mode == "" {
 		return f.policy, nil
@@ -342,13 +304,7 @@ func (f *packetACPFactory) sessionPolicy(mode string) (*permissions.Policy, erro
 			acp.ErrPermissionModeDenied, mode, f.ceiling,
 		)
 	}
-	var cfg config.Config
-	if f.cfg != nil {
-		cfg = *f.cfg
-	}
-	cfg.Permissions.Default = ""
-	cfg.Behavior.TrustMode = false
-	return permissions.FromConfigWithProfile(&cfg, profile)
+	return f.policy.ForACPSession(profile)
 }
 
 // packetSessionRenamer persists display-name changes for ACP clients via the

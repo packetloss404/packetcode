@@ -1,5 +1,9 @@
 # Audit handoff
 
+**December 17 update.** The [ACP input review](audit/acp-stdio-2026-12-17.md)
+answers U1 and F-09 for the current PacketBench desktop path. PacketBench
+retired the ACP client. An external ACP launcher must keep stdin private.
+
 ## September 11 usability and developer update
 
 The behavior baseline is `7f7ecb3`, with

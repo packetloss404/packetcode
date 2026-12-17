@@ -1625,8 +1625,10 @@ func (a *permissionApprover) Approve(ctx context.Context, req agent.ApprovalRequ
 	if err := json.Unmarshal(response, &result); err != nil {
 		return agent.ApprovalDecision{Approved: false, Reason: "invalid ACP permission response"}
 	}
-	diaglog.L().Info("acp.permission", "session", a.sessionID, "tool", req.ToolCall.Name,
-		"outcome", result.Outcome.Outcome, "option", result.Outcome.OptionID)
+	// Neither client-provided field has been validated yet. Log the
+	// decision, never arbitrary option IDs or server-supplied aliases.
+	diaglog.L().Info("acp.permission", "session", a.sessionID, "tool", diaglog.PermissionTool(req.ToolCall.Name),
+		"approved", result.Outcome.Outcome == "selected" && result.Outcome.OptionID == "allow_once")
 	if result.Outcome.Outcome != "selected" {
 		return agent.ApprovalDecision{Approved: false, Reason: "ACP permission request cancelled"}
 	}

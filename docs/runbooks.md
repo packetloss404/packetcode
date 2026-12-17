@@ -380,14 +380,23 @@ Windows, where inherited ACLs govern, as for `config.toml`).
 | `provider.http` | which endpoint, which attempt, what status |
 | `codex.token_refresh` | when auth was refreshed and whether the token rotated |
 | `policy.decision`, `approval` | what the policy decided per tool call and what was answered |
+| `permission.mode` | previous and new modes, UI action and whether a turn was active |
+| `permission.plan_restore` | change to the profile Plan will restore after Bypass is revoked |
+| `permission.rule`, `permission.reset` | manual session rule or reset to the startup policy |
+| `approval.remembered` | accepted request number, mode, grant scope, job origin and shell lifetime |
 | `acp.session_new`, `acp.session_load`, `acp.session_close`, `acp.permission` | what an ACP client did |
 | `mcp.spawn` | which servers started, with how many tools |
 | `fetch` | every URL the model reached |
 | `ssh.connect` | which computer, which stage failed |
 | `hook.run` | which hook ran, how it exited |
 
-Never recorded: bodies, headers, tool arguments, prompts, keys, tokens, URL
-query strings.
+Permission events use built-in tool names or `other`. They omit commands,
+arguments, rule patterns, free-form reasons, MCP destinations, client
+option strings and message text. A remembered grant records `exact_command`,
+`tool` or `remote_mcp` only after a live request receives the answer.
+Stale, cancelled and one-time decisions create no grant event. Use the
+process ID to interpret request numbers. Treat the log as sensitive local
+metadata and review it before sharing.
 
 **Read it:**
 
@@ -412,14 +421,14 @@ python -c "import json,sys;[print(json.loads(l)['msg']) for l in open(sys.argv[1
 
 **Rules of the system** (`internal/permissions/policy.go`):
 
-- An explicit `deny` is a floor. It is checked before every other rule
-  (`policy.go:288-302`) and a later `allow` never lifts it.
-- A deny rule that *cannot be proven* not to match escalates an allow to a
-  prompt rather than falling through (`policy.go:304-316`). Interpreters
-  (`sh -c`, `sudo`, `python`) and script paths trigger this.
+- An explicit `deny` is checked before every other rule. A later `allow`
+  cannot override it. An uncertain deny match also prevents automatic approval.
+- An `ask` command prefix covers recognized stages in a compound command,
+  including later pipeline stages. Interpreters and expansions can trigger
+  review when a match is uncertain. Prefix grants require one simple command.
 - Among non-deny matches, the later rule wins.
 - The `read_only`/Plan profile denies every non-read-only tool regardless.
-- `bypass` allows everything except explicit denies.
+- `bypass` still respects explicit rules and remote MCP consent.
 
 **Undo session changes:**
 

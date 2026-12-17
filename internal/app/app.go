@@ -1545,10 +1545,17 @@ func (a *App) View() string {
 	}
 
 	frame := layout.Frame(pending, overlay, aboveInput, in, status)
+	if a.approval.Visible() || a.picker.Visible() {
+		return fitModalFrame(frame, overlay, a.width, a.height)
+	}
+	return frame
+}
+
+func fitModalFrame(frame, overlay string, width, height int) string {
 	// Bubble Tea clips the top of an oversized inline frame. Hide the
 	// underlying draft and pending output if they would obscure the
 	// approval request or the picker's scope, search and first choices.
-	if (a.approval.Visible() || a.picker.Visible()) && (lipgloss.Height(frame) > a.height || lipgloss.Width(frame) > a.width) {
+	if lipgloss.Height(frame) > height || lipgloss.Width(frame) > width {
 		return overlay
 	}
 	return frame

@@ -1,14 +1,36 @@
 # TUI parity capture harness
 
-The parity harness captures a real POSIX terminal through a PTY, feeds its ANSI
-stream into a terminal-cell emulator, and compares reviewed, credential-free
-goldens. It does not use a browser or Playwright.
+The Python harness captures ANSI output from a PTY on Linux, macOS or WSL,
+feeds it into a terminal emulator and compares the cells to reviewed goldens.
+A separate Go test drives native Windows ConPTY. Both use the offline
+`--tui-fixture` renderer for release checks. See
+[Supported terminals](supported-terminals.md) for the remaining manual checks.
 
-The PTY layer requires Linux, macOS, or WSL. Native Windows/ConPTY remains a
-manual release check; cross-platform Go layout/key tests still run in the Windows
-release check. See [Supported terminals](supported-terminals.md).
+## Native Windows ConPTY
 
-## Reproducible setup
+Run this on Windows with ConPTY support. The Windows release check also
+runs it as part of `go test -count=1 ./...`.
+
+```powershell
+go test -count=1 -v ./cmd/packetcode -run '^TestTUIConPTY$'
+```
+
+The test opens a pseudoconsole and runs the `approval-tall` fixture in a
+child test process. It reads the visible Windows console cells after each
+key or resize so old scrollback cannot satisfy an assertion. An 80-line
+command preview covers a pending 80-line tool block. The test checks
+paging, Home and End, and selection across live resizes from `100x30` to
+`22x8` and then `72x24`. It checks the resize warning at `9x3`, returns
+to `22x8`, selects Reject and confirms with Enter. The end of the tool
+output must remain visible as the window expands.
+The fixture never runs a command or saves permissions.
+
+To try the same interaction manually, run
+`go run ./cmd/packetcode --tui-fixture=approval-tall`. Use Page Up and
+Page Down to read the preview, arrows or Tab to choose, Enter to confirm
+and `q` to quit.
+
+## POSIX setup
 
 - Python 3
 - `pyte==0.8.2`, pinned in `scripts/requirements-tui.txt`

@@ -74,16 +74,12 @@ func (a *App) handlePlanCommand(args []string, original ...string) (tea.Model, t
 		if a.planPrevProfile != permissions.ProfileFull {
 			a.preTrustPolicy = nil
 		}
-		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(permissions.ProfileSafe))
-		a.planMode = true
-		a.refreshTopBar()
+		a.setPermissionMode(a.sessionPermissionPolicy().WithProfile(permissions.ProfileSafe), true, "plan")
 		a.conversation.AppendSystem("plan mode ON — read-only. Send your task, then use /plan review. Use /plan off to restore your previous permission profile.")
 		return a, nil
 	}
 
-	a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(a.planPrevProfile))
-	a.planMode = false
-	a.refreshTopBar()
+	a.setPermissionMode(a.sessionPermissionPolicy().WithProfile(a.planPrevProfile), false, "plan")
 	a.conversation.AppendSystem("plan mode OFF — restored " + permissions.ProfileConfigName(a.planPrevProfile) + ". No plan was executed.")
 	return a, nil
 }

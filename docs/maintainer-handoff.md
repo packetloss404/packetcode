@@ -561,11 +561,10 @@ amount. Missing usage reports are tracked separately from missing rates.
 
 ## Recommended Next Work
 
-Follow the [ten open P2s in order](backlog.md#agreed-implementation-order).
-Start with end-to-end coverage, the permissions and ACP review, then
-native Windows terminal checks. Workflow pipelines, live job transcripts
-and cross-line search with cancellation feedback round out the proposed
-v0.10.0 scope. The backlog lists acceptance criteria and the next four P2s.
+Follow the [seven remaining P2s in order](backlog.md#agreed-implementation-order).
+The [first three](backlog.md#implemented-since-v091) are implemented.
+Start with workflow pipelines, then live job transcripts and cross-line
+search with cancellation feedback to complete the proposed v0.10.0 scope.
 
 Use the [MCP and LM Studio checks](testing.md#mcp-selection-and-lm-studio)
 and [shell sandbox and HTTP MCP checks](testing.md#shell-sandbox-and-remote-mcp)

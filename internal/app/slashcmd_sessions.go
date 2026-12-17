@@ -255,7 +255,7 @@ func (a *App) resetChatState(previous *session.Session, nextID string) {
 	if a.approver != nil {
 		a.approver.SetTrust(false)
 	}
-	a.setSessionPermissionPolicy(policy)
+	a.setPermissionMode(policy, a.planMode, "session")
 }
 
 func (a *App) rebindSessionScopedTools(sessionID string) error {

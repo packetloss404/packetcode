@@ -5,6 +5,22 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Fixed
+
+- Shell prefix rules set to `ask` now prompt on matching commands inside
+  chains and pipelines in Auto and Bypass. Uncertain matches can also
+  prompt. Explicit denies continue to take precedence.
+- Operator and ACP mode overrides preserve configured denies. Turning
+  off Bypass while planning keeps Plan read-only and restores the earlier
+  profile and session restrictions on exit.
+
+### Added
+
+- The opt-in diagnostic log records live permission changes and remembered
+  approvals without command text, rule patterns or free-form reasons.
+- Offline interactive restart tests and native Windows ConPTY checks cover
+  saved state, approval navigation, live resizing and tool output.
+
 ## [0.9.1] - 2026-12-17
 
 ### Changed

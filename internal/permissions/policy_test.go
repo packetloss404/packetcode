@@ -76,31 +76,55 @@ func TestPolicy_RuleSpecificityAndOrder(t *testing.T) {
 }
 
 func TestPolicy_CommandPrefixMatchesFields(t *testing.T) {
-	p := Must(config.PermissionConfig{
-		Profile: string(ProfileFull),
-		Rules: []config.PermissionRule{{
-			Tool:          "execute_command",
-			Action:        string(DecisionAsk),
-			CommandPrefix: []string{"git", "status"},
-		}},
-	})
-
-	params, _ := json.Marshal(map[string]any{"command": "git status --short"})
-	assertDecision(t, p, Request{ToolName: "execute_command", RequiresApproval: true, Params: params}, DecisionAsk)
-
-	params, _ = json.Marshal(map[string]any{"command": "git status-rm"})
-	assertDecision(t, p, Request{ToolName: "execute_command", RequiresApproval: true, Params: params}, DecisionAllow)
-
-	for _, command := range []string{
-		"git status && echo chained",
-		"git status; echo chained",
-		"git status | sh",
-		"git status > /tmp/result",
-		"git status $(malicious)",
-		"git status\necho chained",
-	} {
-		params, _ = json.Marshal(map[string]any{"command": command})
-		assertDecision(t, p, Request{ToolName: "execute_command", RequiresApproval: true, Params: params}, DecisionAllow)
+	for _, profile := range []string{"auto", "bypass", "custom"} {
+		t.Run(profile, func(t *testing.T) {
+			p := Must(config.PermissionConfig{
+				Profile: profile,
+				Profiles: map[string]config.PermissionProfile{
+					"custom": {"execute_command": "allow"},
+				},
+				Rules: []config.PermissionRule{{
+					Tool:          "execute_command",
+					Action:        "ask",
+					CommandPrefix: []string{"git", "status"},
+				}},
+			})
+			for _, command := range []string{
+				"git status --short",
+				"git status; :",
+				"git status && echo chained",
+				"false || git status",
+				"echo start; git status --short",
+				"git status | sh",
+				"cat notes | git status",
+				"git status > /tmp/result",
+				"git status $(other)",
+				"echo $(git status)",
+				"git status\necho chained",
+				"echo start\r\ngit status",
+				`FOO=bar "git" status`,
+				"GIT.EXE STATUS",
+				"git --no-pager status",
+				"git -C . status",
+				"git $VERB",
+				"echo %PAYLOAD%",
+				"sh -c 'git status'",
+				"cmd /c git status",
+				"./review.sh",
+			} {
+				assertCommandDecision(t, p, command, DecisionAsk)
+			}
+			for _, command := range []string{
+				"git status-rm",
+				"git -C . diff",
+				"git diff && git log",
+				"ls -la | wc -l",
+				`echo "git status"`,
+				"cat notes.txt > /tmp/result",
+			} {
+				assertCommandDecision(t, p, command, DecisionAllow)
+			}
+		})
 	}
 }
 

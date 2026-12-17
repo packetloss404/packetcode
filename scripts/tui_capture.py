@@ -256,7 +256,7 @@ def capture(command, width, height, keys, settle, timeout, resize):
     if os.name == "nt":
         raise RuntimeError(
             "the PTY capture harness requires POSIX (Linux, macOS, or WSL); "
-            "Windows/ConPTY is covered by Go layout tests and manual release checks"
+            "for native Windows ConPTY run go test -count=1 ./cmd/packetcode -run TestTUIConPTY"
         )
     initial_width, initial_height = width, height
     master, slave = pty.openpty()

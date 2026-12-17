@@ -54,6 +54,21 @@ func Enabled() bool {
 	return sink != nil
 }
 
+// PermissionTool keeps arbitrary identifiers (including MCP aliases, rule
+// patterns and job annotations) out of the permission trail. Only fixed
+// built-in names are safe to record verbatim.
+func PermissionTool(name string) string {
+	switch name {
+	case "execute_command", "write_file", "patch_file", "read_file", "search_codebase",
+		"list_directory", "list_symbols", "repo_map", "find_definition", "find_references",
+		"get_diagnostics", "lsp_diagnostics", "lsp_navigation", "spawn_agent", "collect_agent_results", "skill", "read_tool_output",
+		"job_status", "job_output", "job_kill", "ask_user", "fetch", "web_search", "todo_write":
+		return name
+	default:
+		return "other"
+	}
+}
+
 // Path reports the open log file, or "" when logging is off.
 func Path() string {
 	mu.RLock()

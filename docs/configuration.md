@@ -268,8 +268,7 @@ still apply. Use either `--trust` or `--permission-mode` in a single launch.
 - `accept_edits` auto-approves `write_file` and `patch_file`, but asks for `execute_command`, `spawn_agent`, and MCP tools.
 - `auto` auto-approves file edits and shell commands, but still asks for MCP and other explicitly approval-gated tools.
 - `read_only` allows read/search/list and denies everything else.
-- `bypass` auto-approves ordinary tools unless an explicit deny rule matches.
-  Remote MCP tools still require consent.
+- `bypass` auto-approves ordinary tools subject to permission rules and remote MCP consent.
 
 Shift+Tab cycles Ask → Accept Edits → Auto → Plan in the TUI, including during an active turn. Bypass is entered deliberately with `/trust on` or `--trust` and is not in the forward cycle.
 
@@ -277,7 +276,17 @@ Custom profile values are `ask`, `allow`, and `deny`. Use `default` as the fallb
 
 `[permissions.tools]` is still accepted as a backward-compatible inline rule table, but new config should prefer named profiles plus `[[permissions.rules]]`.
 
-`[[permissions.rules]]` adds ordered policy rules. An explicit matching deny is a safety floor; among other matches, later rules win. `command` matches an exact `execute_command` string, and `command_prefix` matches shell command fields from the beginning. The `read_only` profile also has a hard non-mutation floor that allow/ask rules cannot override.
+`[[permissions.rules]]` adds ordered policy rules. Explicit matching denies
+take precedence. Among other matches, later rules win. The `read_only`
+profile blocks mutations even when an allow or ask rule matches.
+
+For `execute_command`, `command` matches the complete command text. With
+`command_prefix`, an `allow` applies only to the literal start of a single
+simple command. An `ask` or `deny` checks each recognized command in a
+compound request. For example, `action = "ask"` with
+`command_prefix = ["git", "status"]` prompts for `echo ready && git status`
+even in Auto and Bypass. Scripts and expansions can also trigger review
+when a match is uncertain. See [permission rules](security.md#rules).
 
 `[statusline]` configures an optional shell command that replaces the native statusline, which is enabled by default even when `command` is empty. See [Hooks and statusline](hooks-and-statusline.md).
 

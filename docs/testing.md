@@ -23,6 +23,28 @@ isolated home. Each native release check runs it. The Go suite also builds
 and drives the CLI as a subprocess, so command dispatch, exit codes, stdout,
 stderr, configuration, and saved state participate in the assertions.
 
+### Offline interactive restart
+
+```sh
+go test -count=1 ./cmd/packetcode -run '^TestOfflineInteractiveE2E$'
+```
+
+Two fresh processes share a disposable project and data home. The first
+has loopback provider definitions but no default. It completes the setup
+wizard, uses a stdio MCP fixture, changes provider, approves a write,
+reuses the session grant, injects one agent result and runs a two-phase
+workflow. The second uses `--continue` and rejects a new write. The test
+checks disk state, history, usage, credential storage, tool selection,
+completed jobs and request counts. It drives the real Bubble Tea update
+loop using messages, with terminal rendering disabled.
+
+The [ACP review](audit/acp-stdio-2026-12-17.md) describes the separate
+stdin subprocess check and operator ceiling tests. Run `go test -count=1
+./internal/permissions ./internal/app` for compound commands, logged
+mode transitions, grant lifetimes and redaction.
+
+### Browser and terminal checks
+
 For the HTML manual, install Node.js 20 or newer (Node.js 24 recommended), then run:
 
 ```text
@@ -40,8 +62,10 @@ check. These browser tests do not exercise the terminal agent.
 
 The [POSIX PTY gate](tui-parity-harness.md) runs `make tui-golden-check` with
 Python and `scripts/requirements-tui.txt`. It checks actual terminal output,
-resize, styled cells, and terminal protocol safety. Native Windows/ConPTY
-interaction remains a manual check.
+resize, styled cells, and terminal protocol safety. On Windows,
+`go test -count=1 ./cmd/packetcode -run '^TestTUIConPTY$'` checks a native
+pseudoconsole child, including paging, live resizing, keyboard decisions
+and recovery of the tool output after rejection.
 
 The harness refuses to run outside POSIX. From Windows without WSL, run it in a
 throwaway container against a cross-compiled Linux binary, from Git Bash:
@@ -296,9 +320,9 @@ go test -race -count=1 -run 'RunJSONL|ServerUsageReader' ./cmd/packetcode
 - Page through wrapped command text and diffs, resize, then check the
   selected decision and draft. Try a window below 12×5 and verify that
   hidden approval choices cannot be activated. Exercise exact commands,
-  prefixes, quoted arguments, compound denies and read-only mode. The
-  [PTY harness](tui-parity-harness.md) covers POSIX rendering. Repeat the
-  keyboard and resize checks manually under Windows ConPTY.
+  prefixes, quoted arguments, compound prompts, explicit denies and
+  read-only mode. The [terminal harness](tui-parity-harness.md) covers
+  POSIX rendering and native Windows ConPTY interaction.
 - Keep fixtures local. The MiniMax job test uses a loopback server and a
   tool follow-up at 512,000 and 512,001 input tokens. Compare both receipts
   with the job, session, daily and cumulative totals. Check that malformed
@@ -485,8 +509,8 @@ The following require their actual service, client, hardware, or credentials:
 - Sugar's member approval page, production device authorization, coding-task
   bridge, routing, and upstream compute. A local login fixture validates the
   client's request/poll/save sequence only.
-- Native terminal behavior on the user's emulator, especially Windows ConPTY,
-  clipboard integration, and terminal-specific shifted keys.
+- Emulator-specific clipboard, font rendering, native scrollback and
+  shifted keys in the user's terminal, including Windows Terminal.
 - FAT, UNC/network shares, and crash/power-loss durability. The Windows
   held-reader and contention regressions establish local filesystem behavior;
   filesystem-specific replacement support and external locking still vary.

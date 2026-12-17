@@ -77,6 +77,7 @@ func TestPermissionsExplainUsesLiteralCommandAndLivePolicy(t *testing.T) {
 		{"multiline deny", "echo private-value\ngit push origin main", "deny", "command prefix", denyPush},
 		{"indeterminate deny", "sh -c 'deploy private-value'", "ask", "deny floor may apply", denyPush},
 		{"allow prefix", "git status -s", "allow", "command prefix", normal.WithCommandPrefixRule([]string{"git", "status"}, permissions.DecisionAllow)},
+		{"compound ask in auto", "echo private-value && git status", "ask", "command prefix", normal.WithProfile(permissions.ProfileAuto).WithCommandPrefixRule([]string{"git", "status"}, permissions.DecisionAsk)},
 		{"compound never widens allow", "git status; echo private-value", "ask", "ask profile", normal.WithCommandPrefixRule([]string{"git", "status"}, permissions.DecisionAllow)},
 		{"safe profile", "git status", "deny", "safe profile", exactOnly.WithProfile(permissions.ProfileSafe)},
 	} {
