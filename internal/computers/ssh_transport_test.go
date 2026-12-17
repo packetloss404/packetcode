@@ -225,20 +225,21 @@ func TestSSHBackendCancelRunningCommand(t *testing.T) {
 	b := p.backend(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	done := peerCommand(ctx, b, io.Discard)
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	done := peerCommand(ctx, b, writer)
 	ch, reqs, err := receiveSSH(t, p.channels).Accept()
 	require.NoError(t, err)
 	defer ch.Close()
 	exec := receiveSSH(t, reqs)
 	require.Equal(t, "exec", exec.Type)
 	require.NoError(t, exec.Reply(true, nil))
-	// The client closes its empty stdin only after Start has succeeded.
-	stdin := make(chan error, 1)
-	go func() {
-		_, err := io.Copy(io.Discard, ch)
-		stdin <- err
-	}()
-	require.NoError(t, receiveSSH(t, stdin))
+	// A peer without the supervisor never acknowledges the challenge.
+	_, err = ch.Write([]byte("x"))
+	require.NoError(t, err)
+	_, err = io.ReadFull(reader, make([]byte, 1))
+	require.NoError(t, err)
 	cancel()
 	signal := receiveSSH(t, reqs)
 	require.Equal(t, "signal", signal.Type)
@@ -252,6 +253,60 @@ func TestSSHBackendCancelRunningCommand(t *testing.T) {
 	require.NotNil(t, result.Teardown)
 	require.False(t, result.Teardown.Confirmed)
 	require.NoError(t, b.WriteFile(t.Context(), "after", []byte("ok")))
+}
+
+func TestSSHGroupRequiresProof(t *testing.T) {
+	for _, mode := range []string{"verified", "stdout", "invalid", "trailing", "bad-exit", "missing-exit"} {
+		t.Run(mode, func(t *testing.T) {
+			p := newSSHPeer(t)
+			b := p.backend(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := peerCommand(ctx, b, cancelSSHOnOutput{cancel})
+			ch, reqs, err := receiveSSH(t, p.channels).Accept()
+			require.NoError(t, err)
+			defer ch.Close()
+			require.NoError(t, receiveSSH(t, reqs).Reply(true, nil))
+			_, err = ch.Write([]byte("ready"))
+			require.NoError(t, err)
+			proof, err := io.ReadAll(ch)
+			require.NoError(t, err)
+			require.Len(t, proof, 33)
+			dest := ch.Stderr()
+			var status uint32
+			switch mode {
+			case "stdout":
+				dest = ch
+			case "invalid":
+				proof[0] ^= 1
+			case "trailing":
+				proof = append(proof, '!')
+			case "bad-exit":
+				status = 1
+			}
+			_, err = dest.Write(proof[:4])
+			require.NoError(t, err)
+			_, err = dest.Write(proof[4:])
+			require.NoError(t, err)
+			if mode != "missing-exit" {
+				_, err = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
+				require.NoError(t, err)
+			}
+			require.NoError(t, ch.Close())
+			result := receiveSSH(t, done)
+			require.NoError(t, result.err)
+			require.Equal(t, -1, result.ExitCode)
+			require.NotNil(t, result.Teardown)
+			require.Equal(t, mode == "verified", result.Teardown.Confirmed)
+		})
+	}
+}
+
+type cancelSSHOnOutput struct{ cancel context.CancelFunc }
+
+func (w cancelSSHOnOutput) Write(data []byte) (int, error) {
+	w.cancel()
+	return len(data), nil
 }
 
 func TestSSHBackendCancelInitialSFTP(t *testing.T) {

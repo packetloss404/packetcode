@@ -106,6 +106,8 @@ func TestCLIEndToEnd(t *testing.T) {
 	t.Run("invalid_arguments_do_not_start_work", func(t *testing.T) {
 		for _, args := range [][]string{
 			{"--color=invalid"},
+			{"--continue", "--resume", "deadbeef"},
+			{"run", "--continue", "--resume", "deadbeef", "skip"},
 			{"--permission-mode", "read-only", "run", "should not execute"},
 			{"run"}, {"run", "--unknown"}, {"doctor", "unexpected"},
 			{"skills", "list", "unexpected"}, {"skills", "path", "unexpected"},
@@ -148,6 +150,11 @@ func TestCLIEndToEnd(t *testing.T) {
 		if !second.OK || second.SessionID != first.SessionID || second.Output != "e2e answer" {
 			t.Fatalf("resumed result = %+v", second)
 		}
+		stdout, _ = run(t, 0, "run", "--json", "--continue", "third e2e prompt")
+		var third runResult
+		if err := json.Unmarshal([]byte(stdout), &third); err != nil || !third.OK || third.SessionID != first.SessionID {
+			t.Fatalf("continued result = %+v, err = %v", third, err)
+		}
 		fixture.mu.Lock()
 		defer fixture.mu.Unlock()
 		last := fixture.requests[len(fixture.requests)-1]
@@ -155,6 +162,8 @@ func TestCLIEndToEnd(t *testing.T) {
 			{Role: "user", Content: "first e2e prompt"},
 			{Role: "assistant", Content: "e2e answer"},
 			{Role: "user", Content: "second e2e prompt"},
+			{Role: "assistant", Content: "e2e answer"},
+			{Role: "user", Content: "third e2e prompt"},
 		}) {
 			t.Fatalf("resumed wire history = %+v", last.Messages)
 		}

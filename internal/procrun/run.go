@@ -20,6 +20,8 @@ const (
 	KillMethodJobObject KillMethod = "job-object"
 	// KillMethodProcessGroup is a POSIX signal to the negative pgid.
 	KillMethodProcessGroup KillMethod = "process-group"
+	// KillMethodSSHGroup identifies an empty group verified by the remote supervisor.
+	KillMethodSSHGroup KillMethod = "ssh-process-group"
 	// KillMethodTreeWalk enumerated descendants and terminated them
 	// individually. It reaches only what the snapshot could see.
 	KillMethodTreeWalk KillMethod = "tree-walk"

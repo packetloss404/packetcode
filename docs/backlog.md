@@ -23,13 +23,81 @@ decision or an external dependency. This is the local engineering backlog.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Remote workspaces | P1 · partial | Verify remote process termination on cancellation. [SSH and worktree checks](testing.md#openssh-and-git-worktrees) cover transport and isolation. |
+| Reliability and daily use | P1 · implemented, unreleased | Items 1–6 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Continue with items 7–9 in order. |
+| Remote workspaces | P1 · implemented for supervised groups | [OpenSSH and worktree checks](testing.md#openssh-and-git-worktrees) cover remote child termination and transport reuse. Detached descendants remain outside the guarantee. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Interface and accessibility | P2 · planned | Add tall approval and narrow-screen keyboard cases before migrating terminal libraries. Validate POSIX and Windows console behavior. |
 | Features | P2 · planned | Cover queue edits and workflow pipelines with explicit confirmation and recovery tests. |
 | Testing and docs | P2 · planned | Exercise first-run through session resume and refresh the manual from those verified interactions. Use disposable accounts or offline fixtures. |
 | Technical debt | P2 · planned | Compare both filesystem confinement implementations on symlinks and non-regular files before consolidating. Upgrade Go after compatible lint tooling is available. |
-| Future integrations | P3 · deferred | Resolve protocol ownership and trust boundaries before remote MCP, a session daemon or durable handoff. Follow the linked contracts and cross-project dependencies below. |
+| Future integrations | P3 · deferred | HTTP MCP has an approved trust contract. Daemon work and durable handoff have separate cross-project dependencies. |
+
+## Agreed implementation order
+
+The December 16 review compared Codex CLI, Claude Code, Gemini CLI, GitHub
+Copilot CLI, OpenCode, Crush and Aider against PacketCode. This ordering takes
+precedence across the topic sections below. Items 1–6 and the parallel SSH
+P1 are implemented in [Unreleased](../CHANGELOG.md#unreleased). See
+[test coverage](testing.md#workspace-and-context-regressions) and the limits
+under [Packet Computers](#packet-computers). The release gate still applies.
+
+| Order | Priority | Scope and acceptance |
+| --- | --- | --- |
+| 1 | P1 | **Isolate sessions and workspaces.** On resume, fork, rewind, new chat or replacement after deletion, isolate temporary grants, bypass, shell handles, todos, queued inputs and loops. Preserve deny rules. Exercise local, worktree and SSH transitions. |
+| 2 | P1 | **Protect concurrent instances.** Verify ownership before recovering persisted jobs. A second terminal in the same project must leave live or uncertain owners alone. Allow explicit resubmission after confirmed interruption. |
+| 3 | P1 | **Surface provider refusals.** Handle split and terminal-only Responses refusals, including mixed tool events. Keep usage once and prevent retries, tool execution and false success. |
+| 4 | P1 | **Project-aware sessions.** Add `/new`, `--continue` and searchable, project-aware `/resume`. Separate worktrees and SSH targets. Exclude empty, job and unbound histories from automatic selection. Preserve explicit legacy access and the view-only `/clear`. |
+| 5 | P1 | **Trusted project guidance.** Discover root and nested `AGENTS.md` in scope. Inspect sources, refresh and disable through `/instructions`. Review changes before activation. Keep trust independent of permission bypass and compare existing project skills, commands and workflows. |
+| 6 | P1 | **Understand and recover context.** Show local estimates by category alongside available provider counts in `/context`. Preview compaction and retain a bounded per-session recovery copy. Restore without replaying tools or duplicating usage. |
+| 7 | P2 | **Editable queue.** Edit, reorder and reclaim drafts. Park cancelled prompts safely, require explicit resume and protect loop and goal metadata. |
+| 8 | P2 | **Interactive questions.** Add `ask_user` with choices, free text, cancellation and timeouts for foreground and background agents, including read-only jobs. Keep questions independent of approvals. |
+| 9 | P2 | **Plan review and verification.** Review, revise and approve plans separately from shell authority. Report approved local checks, exit status and evidence as passed, failed or unverified. The `/plan off` message now correctly describes restoring the previous profile. |
+
+### Following the first nine
+
+1. P2 — Opt-in screenshot and image attachments for verified vision models.
+2. P2 — Native web search alongside URL fetch, with source links and untrusted results.
+3. P2 — A repository map bounded by a token budget, respecting workspace exclusions.
+4. P2 — Keyboard scrolling for tall approvals and command-aware `/permissions explain`.
+   Test compound commands, narrow windows and resize before a terminal library migration.
+5. P2 — Reliable provider metadata, tiered per-request pricing and usage receipts
+   backed by sanitized replay fixtures. Prioritize existing providers.
+6. P2 — Versioned JSONL progress for headless automation with redacted errors.
+7. P2 — Per-session MCP tool selection and schema token budgets.
+8. P2 — Opt-in LM Studio discovery with verified capabilities and bounded probes.
+9. P3 — Optional OS sandbox profiles with clear containment limits.
+10. P3 — Streamable HTTP MCP under the [approved contract](mcp-http-trust-contract.md).
+    OAuth requires a separate amendment.
+
+Defer persistent daemons, major terminal rewrites, speculative providers,
+unrestricted executable plugins and large autonomous orchestration projects.
+Durable execution belongs to PacketAgent.
+
+### Comparison notes from December 16
+
+These references explain the priority decisions. Use PacketCode's own
+implementation and permission model.
+
+- [Codex 0.178.0](https://github.com/openai/codex/releases/tag/rust-v0.178.0)
+  and [OpenCode 2.5.1](https://opencode.ai/changelog/v2.5.1) informed the
+  session isolation and refusal tests.
+- [Claude Code sessions](https://code.claude.com/docs/en/sessions),
+  [Codex project guidance](https://developers.openai.com/codex/guides/agents-md/),
+  [Copilot CLI instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions)
+  and [Gemini trusted folders](https://geminicli.com/docs/cli/trusted-folders/)
+  informed the separation of workspace, guidance and tool authority.
+- [Claude Code commands](https://code.claude.com/docs/en/commands) and
+  [OpenCode compaction](https://opencode.ai/docs/compaction/) informed
+  context visibility. Recovery took precedence over queue editing because
+  compaction replaces saved history.
+- For items 7–9, compare [Claude Code interactive mode](https://code.claude.com/docs/en/interactive-mode),
+  [Gemini questions](https://geminicli.com/docs/tools/ask-user/),
+  [Gemini planning](https://geminicli.com/docs/cli/plan-mode/) and
+  [Aider verification](https://aider.chat/docs/usage/lint-test.html).
+- Later work draws on [Aider repository maps](https://aider.chat/docs/repomap.html),
+  [Crush provider updates](https://crush.charm.land/advanced/provider-updates/),
+  [Codex headless output](https://developers.openai.com/codex/noninteractive/)
+  and [OpenCode MCP configuration](https://opencode.ai/docs/mcp-servers/).
 
 ## v1 Release Readiness
 
@@ -95,7 +163,7 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 - Evaluate matching across wrapped lines in transcript search. Current
   results are per visible line. Keep the displayed position stable during
   resize and streaming updates before widening the matching scope.
-- Add queue reorder/edit controls; list, drop, and clear already ship.
+- Follow item 7 for queue editing and recovery. List, drop and clear already ship.
 - Improve visibility when cancellation is draining a provider or child process that has not exited yet.
 - Add golden coverage for very tall approval/tool blocks.
 - Continue comparing lifecycle states against Claude Code while preserving packetcode provider colors and multi-provider controls.
@@ -332,11 +400,10 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   observed response; confirm it, then decide whether to adopt
   `reasoning_split=true` + verbatim `reasoning_details` echo instead of
   reconstructing the tags.
-- Track MiniMax cached-input and long-context billing. `/cost` currently bills
-  M3 at a flat $0.30/$1.20: cached input reads are cheaper, and a request over
-  512K tokens bills entirely at the 2x long-context tier, so long sessions on a
-  1M window are under-reported. Needs `usage` cache fields parsed into
-  `provider.Usage` and a tiered entry in the MiniMax pricing table.
+- Verify MiniMax cached-input and long-context billing against receipts.
+  The shared OpenAI-compatible client already parses cached token counts.
+  Check provider-specific wire fields, rates and whole-request pricing at
+  tier boundaries with sanitized fixtures.
 - Map `/effort` onto MiniMax `thinking.type=disabled` so thinking can be turned
   off for cheap turns; MiniMax does not implement `ReasoningEffortController`.
 - Evaluate `api.minimax.io/anthropic` as an alternate MiniMax transport, where
@@ -373,26 +440,18 @@ is reported as abandoned.
   `AllowStreamLocalForwarding` on the remote sshd and must fail with a clear
   diagnostic rather than a hang; and try stdlib AF_UNIX on Windows before
   reaching for `go-winio`.
-- Add a data-dir advisory lock holding pid, start time, and workspace root.
-  Cross-project clobbering is fixed (job records now carry their owning project
-  root), but two instances rooted at the *same* project still cannot be told
-  apart, and a daemon sharing the jobs directory makes that case reachable.
-  Share one vocabulary across the lock, stale-socket classification, and the
-  `abandoned` state — all three are the same three-way "running / died / owned
-  by someone else" question.
+- Use the ownership semantics from P1 item 2 for future daemon recovery.
+  Same-project ownership is a local requirement independent of PCMP4.
 - Finish PCMP6/PCMP7 daemon parity: the foreground direct-SSH backend now
   supplies host verification and `RuntimeBackend` for core tools, but the
   planned SSH-forwarded daemon transport, backend parity suite, and remote code
   intelligence remain open. "Reconnect semantics" here means recovering a
   dropped transport *within* one session — reconnect after the app exits is out
   of scope per the PCMP9 ruling.
-- **Still open from PCMP10: remote cancellation evidence.** Local teardown now
-  reports the mechanism, whether containment was confirmed, and surviving PIDs;
-  POSIX process groups and Windows Job Objects are both covered. SSH can only
-  signal the channel leader and therefore always reports unconfirmed teardown;
-  there is no remote process-group mechanism or evidence path yet. Until that
-  exists, `transport-lost` is claimed only where a transport error was actually
-  observed.
+- PCMP10 remote cancellation evidence is implemented for supervised SSH
+  process groups. Keep [the verification contract](feature-packet-computers.md)
+  conservative for unsupported hosts, lost replies and detached descendants.
+  Extend coverage for site-specific policies and interruptions across machines.
 - Add a generation-aware SSH connection manager only with a no-replay rule for
   writes/commands; current jobs intentionally own independent connections.
 - Add asynchronous remote project workflow discovery and an explicit

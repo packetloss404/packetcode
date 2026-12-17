@@ -166,11 +166,11 @@ func (a *App) selectRewind(msg picker.SelectMsg) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem("rewind: " + a.deps.Config.OutputFilter().Text(err.Error()))
 		return a, nil
 	}
+	a.showResumedSession(next)
 	if err := a.rebindSessionScopedTools(next.ID); err != nil {
 		a.conversation.AppendSystem("rewind: " + err.Error())
 	}
-	a.marks = turnMarks{}
-	a.refreshTopBar()
+	a.resetChatState(nil, next.ID)
 	status := "files unchanged"
 	if checkpoint != nil {
 		status = "local files restored"

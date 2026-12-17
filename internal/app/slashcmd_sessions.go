@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,8 +21,7 @@ const resumeTranscriptLimit = 20
 
 // resumeSessionByID loads a saved session and makes it current. Both
 // `/sessions resume <id>` and the `/resume` picker use it, so the
-// workspace-identity check (a remote-bound transcript must not resume against
-// the local filesystem) and the restore-on-failure path live in one place.
+// workspace, provider and tool checks live in one place.
 // label names the command in messages.
 func (a *App) resumeSessionByID(fullID, label string) (tea.Model, tea.Cmd) {
 	if a.streaming {
@@ -29,46 +29,35 @@ func (a *App) resumeSessionByID(fullID, label string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	prev := a.deps.Sessions.Current()
-	s, loadErr := a.deps.Sessions.Load(fullID)
+	changed := prev == nil || prev.ID != fullID
+	s, loadErr := a.deps.Sessions.LoadChat(fullID, a.workspace(), func(next *session.Session) error {
+		if next.Provider == "" || next.Model == "" {
+			return fmt.Errorf("resumed session has no provider/model metadata")
+		}
+		previousProvider, previousModel := a.deps.Registry.Active()
+		if err := a.deps.Registry.SetActive(next.Provider, next.Model); err != nil {
+			return err
+		}
+		if changed {
+			if err := a.rebindSessionScopedTools(next.ID); err != nil {
+				if previousProvider != nil {
+					_ = a.deps.Registry.SetActive(previousProvider.Slug(), previousModel)
+				}
+				return err
+			}
+		}
+		return nil
+	})
 	if loadErr != nil {
 		a.conversation.AppendSystem(label + ": " + loadErr.Error())
 		return a, nil
 	}
-	if workspaceErr := session.ValidateWorkspace(s, a.deps.ComputerID, a.deps.WorkingDir, a.deps.WorkspaceIdentity); workspaceErr != nil {
-		a.restorePreviousSession(prev)
-		a.conversation.AppendSystem(label + ": " + workspaceErr.Error())
-		return a, nil
-	}
-	if s.Provider == "" || s.Model == "" {
-		a.restorePreviousSession(prev)
-		a.conversation.AppendSystem(label + ": resumed session has no provider/model metadata")
-		return a, nil
-	}
-	previousProvider, previousModel := a.deps.Registry.Active()
-	if err := a.deps.Registry.SetActive(s.Provider, s.Model); err != nil {
-		a.restorePreviousSession(prev)
-		a.conversation.AppendSystem(label + ": " + err.Error())
-		return a, nil
-	}
-	if err := a.rebindSessionScopedTools(s.ID); err != nil {
-		if previousProvider != nil {
-			_ = a.deps.Registry.SetActive(previousProvider.Slug(), previousModel)
-		}
-		a.restorePreviousSession(prev)
-		a.conversation.AppendSystem(label + ": " + err.Error())
-		return a, nil
-	}
-	// Detached forks can be resumed long after their creation. Clear
-	// approvals on entry and on return, including via the session picker.
-	if prev != nil && prev.ID != s.ID && (prev.ForkedFrom != "" || s.ForkedFrom != "") {
-		a.preTrustPolicy = nil
-		if a.planMode {
-			a.planPrevProfile = permissions.ProfileAsk
-		}
-		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().ForFork())
-	}
-	a.refreshTopBar()
 	a.showResumedSession(s)
+	if changed {
+		a.resetChatState(prev, s.ID)
+	} else {
+		a.refreshTopBar()
+	}
 	a.announceModelNotices()
 	return a, a.renderStatusLine(false)
 }
@@ -117,7 +106,11 @@ func (a *App) handleSessionsCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	fullID, resolveErr := a.resolveSessionID(id)
+	resolve := a.deps.Sessions.ResolveChatID
+	if sub == "delete" {
+		resolve = a.deps.Sessions.ResolveID
+	}
+	fullID, resolveErr := resolve(id)
 	if resolveErr != nil {
 		a.conversation.AppendSystem("sessions: " + resolveErr.Error())
 		return a, nil
@@ -155,36 +148,29 @@ func (a *App) handleSessionsCommand(args []string) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 			var newErr error
-			replacement, newErr = a.deps.Sessions.New(providerSlug, modelID)
+			replacement, newErr = a.deps.Sessions.NewForWorkspace(providerSlug, modelID, a.workspace())
 			if newErr != nil {
 				a.conversation.AppendSystem("sessions: create replacement session: " + newErr.Error())
 				return a, nil
 			}
-			if a.deps.ComputerID != "" {
-				if bindErr := a.deps.Sessions.BindWorkspace(a.deps.ComputerID, a.deps.WorkingDir, a.deps.WorkspaceIdentity); bindErr != nil {
-					a.conversation.AppendSystem("sessions: bind replacement workspace: " + bindErr.Error())
-					return a, nil
-				}
-			}
 		}
 		if delErr := a.deps.Sessions.Delete(fullID); delErr != nil {
 			if replacement != nil {
-				_, _ = a.deps.Sessions.Load(fullID)
-				_ = a.deps.Sessions.Delete(replacement.ID)
-				_ = a.rebindSessionScopedTools(fullID)
+				if _, restoreErr := a.deps.Sessions.Load(fullID); restoreErr == nil {
+					_ = a.deps.Sessions.Delete(replacement.ID)
+				} else {
+					a.activateFreshSession(current, replacement)
+				}
 			}
 			a.conversation.AppendSystem("sessions: " + delErr.Error())
 			return a, nil
 		}
+		delete(a.parkedInputs, fullID)
+		if replacement != nil {
+			a.activateFreshSession(nil, replacement)
+		}
 		if cleanupErr := a.cleanupSessionBackups(fullID); cleanupErr != nil {
 			a.conversation.AppendSystem("sessions: backup cleanup failed: " + cleanupErr.Error())
-			return a, nil
-		}
-		if replacement != nil {
-			if err := a.rebindSessionScopedTools(replacement.ID); err != nil {
-				a.conversation.AppendSystem("sessions: " + err.Error())
-				return a, nil
-			}
 		}
 		a.refreshTopBar()
 		a.conversation.AppendSystem("deleted session " + shortID(fullID))
@@ -196,11 +182,74 @@ func (a *App) handleSessionsCommand(args []string) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-func (a *App) restorePreviousSession(prev *session.Session) {
-	if prev == nil {
-		return
+func (a *App) workspace() session.Workspace {
+	return session.Workspace{ComputerID: a.deps.ComputerID, WorkingDir: a.deps.WorkingDir, WorkspaceIdentity: a.deps.WorkspaceIdentity}
+}
+
+func (a *App) activateFreshSession(previous, next *session.Session) {
+	a.handleClearCommand(nil)
+	if err := a.rebindSessionScopedTools(next.ID); err != nil {
+		a.conversation.AppendSystem("sessions: " + err.Error())
 	}
-	_, _ = a.deps.Sessions.Load(prev.ID)
+	a.resetChatState(previous, next.ID)
+}
+
+// Only user drafts can survive a switch. Automatic turns depend on the
+// originating loop or goal and must never start when a chat is reopened.
+// A nil previous session means it was deleted or there was no active chat.
+func (a *App) resetChatState(previous *session.Session, nextID string) {
+	a.clearInstructions()
+	if len(a.loops) > 0 {
+		a.stopLoop(nil)
+	}
+	a.activeLoopID = ""
+	a.goal = nil
+	drafts := slices.DeleteFunc(a.queuedInputs, func(q queuedInput) bool {
+		return q.goal != nil || q.SourceLoopID != "" || q.LoopID != ""
+	})
+	if previous != nil && len(drafts) > 0 {
+		if a.parkedInputs == nil {
+			a.parkedInputs = make(map[string][]queuedInput)
+		}
+		a.parkedInputs[previous.ID] = drafts
+		a.conversation.AppendSystem(fmt.Sprintf("Kept %d queued prompts in session %s until exit", len(drafts), shortID(previous.ID)))
+	}
+	a.queuedInputs = a.parkedInputs[nextID]
+	delete(a.parkedInputs, nextID)
+	a.queuePaused = len(a.queuedInputs) > 0
+	if a.queuePaused {
+		a.conversation.AppendSystem("Saved prompts are paused. Use /queue to review and /queue resume to send.")
+	}
+	if a.side != nil {
+		a.side.cancel()
+		a.side = nil
+	}
+	if a.review != nil {
+		a.review.cancel()
+		a.review = nil
+	}
+	a.input.Reset()
+	a.promptHistory, a.historyIdx, a.historyDraft = nil, 0, ""
+	a.lastAgentText = ""
+	a.marks = turnMarks{}
+	a.transfer = transferPreview{}
+	a.statusSeq++
+	a.statusLineInFlight = 0
+	a.statusLineLastRun = time.Time{}
+	a.topbar.SetCustomLine("")
+
+	policy := a.sessionPermissionPolicy().ForFork()
+	a.activeSkillGrant = nil
+	a.preTrustPolicy = nil
+	// Leaving plan mode in the next chat cannot restore a bypass or
+	// weaken a read-only profile that was active before planning began.
+	if a.planPrevProfile != permissions.ProfileSafe {
+		a.planPrevProfile = permissions.ProfileAsk
+	}
+	if a.approver != nil {
+		a.approver.SetTrust(false)
+	}
+	a.setSessionPermissionPolicy(policy)
 }
 
 func (a *App) rebindSessionScopedTools(sessionID string) error {
@@ -209,12 +258,13 @@ func (a *App) rebindSessionScopedTools(sessionID string) error {
 		bk = a.deps.Backups
 	}
 	if bk == nil {
+		tools.ResetSession(a.deps.Tools, sessionID)
 		return nil
 	}
 	if err := bk.SwitchSession(sessionID); err != nil {
 		return fmt.Errorf("rebind backups: %w", err)
 	}
-	tools.ResetShellJobs(a.deps.Tools, sessionID)
+	tools.ResetSession(a.deps.Tools, sessionID)
 	a.backups = bk
 	a.deps.Backups = bk
 	if a.deps.Tools != nil {
@@ -320,13 +370,6 @@ func matchingToolResult(messages []provider.Message, start int, call provider.To
 	return provider.Message{}, 0, false
 }
 
-// resolveSessionID accepts either a full session ID (exact match) or a
-// unique 8-character prefix. Returns an error when nothing matches or
-// when the prefix is ambiguous.
-func (a *App) resolveSessionID(prefix string) (string, error) {
-	return a.deps.Sessions.ResolveID(prefix)
-}
-
 // renderSessionsTable formats bare /sessions output. Widths: id=8,
 // name=32, age=6, message/token/cost counts, prov/model=22, active=5. The top 20 sessions render;
 // any overflow is dropped silently (we only expose this list to guide
@@ -365,9 +408,13 @@ func renderSessionsTable(summaries []session.Summary, currentID string) string {
 		}
 		age := roundedAge(s.UpdatedAt, now)
 		tokens := s.TokenUsage.TotalInput + s.TokenUsage.TotalOutput
+		ref := shortID(s.ID)
+		if session.IsJobID(s.ID) {
+			ref = "job"
+		}
 		fmt.Fprintf(&b, "%s%s %s %s %s %s %s %s %s\n",
 			marker,
-			padRight(shortID(s.ID), 8),
+			padRight(ref, 8),
 			padRight(name, 32),
 			padRight(age, 6),
 			padRight(fmt.Sprintf("%d", s.MessageCount), 5),
@@ -376,6 +423,9 @@ func renderSessionsTable(summaries []session.Summary, currentID string) string {
 			padRight(trunc(provModel, 22), 22),
 			padRight(active, 5),
 		)
+		if session.IsJobID(s.ID) {
+			fmt.Fprintf(&b, "    Snapshot ID %s\n", s.ID)
+		}
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -425,19 +475,55 @@ func roundedAge(t, now time.Time) string {
 	}
 }
 
-// handleResumeCommand is the front door for /resume. Bare, it opens a picker;
-// with an argument it behaves exactly like /sessions resume, so muscle memory
-// from either form works.
+func (a *App) handleNewCommand(args []string) (tea.Model, tea.Cmd) {
+	if len(args) > 0 {
+		a.conversation.AppendSystem("usage: /new")
+		return a, nil
+	}
+	if a.streaming || a.fork != nil || a.worktreeBusy {
+		a.conversation.AppendSystem("new: finish or cancel active work first")
+		return a, nil
+	}
+	p, model := a.deps.Registry.Active()
+	if p == nil || model == "" {
+		a.conversation.AppendSystem("new: choose a provider and model first")
+		return a, nil
+	}
+	prev := a.deps.Sessions.Current()
+	next, err := a.deps.Sessions.NewForWorkspace(p.Slug(), model, a.workspace())
+	if err != nil {
+		a.conversation.AppendSystem("new: " + err.Error())
+		return a, nil
+	}
+	a.activateFreshSession(prev, next)
+	a.conversation.AppendSystem(fmt.Sprintf("New chat %s · %s/%s · /resume to return to a saved chat", shortID(next.ID), next.Provider, next.Model))
+	a.announceModelNotices()
+	return a, tea.Batch(tea.ClearScreen, a.renderStatusLine(false))
+}
+
+// The picker defaults to this project. A typed ID remains an explicit
+// request and undergoes the same validation as /sessions resume.
 func (a *App) handleResumeCommand(args []string) (tea.Model, tea.Cmd) {
+	if len(args) > 1 {
+		a.conversation.AppendSystem("usage: /resume [ID | --legacy]")
+		return a, nil
+	}
+	if len(args) == 1 && args[0] == "--legacy" {
+		if a.deps.ComputerID != "" {
+			a.conversation.AppendSystem("resume: unbound local chats cannot be opened over SSH")
+			return a, nil
+		}
+		return a, a.openSessionPicker(true)
+	}
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
-		fullID, err := a.resolveSessionID(strings.TrimSpace(args[0]))
+		fullID, err := a.deps.Sessions.ResolveChatID(strings.TrimSpace(args[0]))
 		if err != nil {
 			a.conversation.AppendSystem("resume: " + err.Error())
 			return a, nil
 		}
 		return a.resumeSessionByID(fullID, "resume")
 	}
-	return a, a.openSessionPicker()
+	return a, a.openSessionPicker(false)
 }
 
 // reportSessionProblems names session files that could not be read. It names
@@ -469,23 +555,38 @@ func (a *App) reportSessionProblems(label string, problems []string) {
 // the list eagerly rather than through the picker's async Loader: sessions
 // come off local disk, so a spinner would only add a frame, and an empty list
 // reads better as a message than as an empty overlay.
-func (a *App) openSessionPicker() tea.Cmd {
+func (a *App) openSessionPicker(legacy bool) tea.Cmd {
 	a.autocomplete.Close()
-	summaries, problems, err := a.deps.Sessions.ListWithProblems()
+	summaries, problems, err := a.deps.Sessions.ListWorkspace(a.workspace(), legacy)
 	if err != nil {
 		a.conversation.AppendSystem("resume: list failed: " + err.Error())
 		return nil
 	}
 	a.reportSessionProblems("resume", problems)
+	title := "Resume session · current workspace"
+	hint := "Type to search by name, ID or model"
+	if legacy {
+		title = "Resume unbound local session"
+		hint = "Check the chat belongs here before continuing"
+	} else if a.deps.ComputerID == "" {
+		hint += " · /resume --legacy for older unbound chats"
+	}
 	if len(summaries) == 0 {
-		a.conversation.AppendSystem("resume: no saved sessions yet")
+		message := "resume: no saved sessions in this workspace"
+		if legacy {
+			message = "resume: no unbound local sessions"
+		} else if a.deps.ComputerID == "" {
+			message += " · use /resume --legacy for older unbound chats"
+		}
+		a.conversation.AppendSystem(message)
 		return nil
 	}
 	currentID := ""
 	if cur := a.deps.Sessions.Current(); cur != nil {
 		currentID = cur.ID
 	}
-	a.picker = picker.New("session", "Resume session")
+	a.picker = picker.New("session", title)
+	a.picker.SetSubtitle(hint)
 	a.picker.Resize(a.width, a.height)
 	a.picker.SetItems(sessionItems(summaries, currentID, time.Now()))
 	a.picker.SetActive(currentID)

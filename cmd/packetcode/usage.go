@@ -111,6 +111,7 @@ type cliFlags struct {
 	provider       *string
 	model          *string
 	resume         *string
+	continueLast   *bool
 	trust          *bool
 	permissionMode *string
 	computer       *string
@@ -129,6 +130,7 @@ func registerFlags(fs *flag.FlagSet) *cliFlags {
 		provider:       fs.String("provider", "", "override default provider for this session"),
 		model:          fs.String("model", "", "override default model for this session"),
 		resume:         fs.String("resume", "", "resume a saved session by ID"),
+		continueLast:   fs.Bool("continue", false, "resume the latest nonempty chat in this workspace"),
 		trust:          fs.Bool("trust", false, "auto-approve all tool actions for this session"),
 		permissionMode: fs.String("permission-mode", "", "override permission profile for this session (ask, accept-edits, auto, read-only, bypass)"),
 		computer:       fs.String("computer", "", "use a registered SSH computer as the active workspace"),

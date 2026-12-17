@@ -110,6 +110,24 @@ uses 20 ms. The Git test checks real success and an expired context
 separately. The eleven focused cases also passed ten times each on Windows
 and Linux with default Go concurrency and no injected storage delay.
 
+## Workspace and context regressions
+
+Run these local tests sequentially. They use temporary data, loopback
+providers and child processes. Live provider access is unnecessary.
+
+```text
+go test -count=1 ./internal/session ./internal/instructions ./internal/app ./cmd/packetcode
+go test -count=1 ./internal/jobs ./internal/provider/responses ./internal/agent
+```
+
+Coverage includes workspace-filtered continuation and legacy access, chat
+changes with paused drafts and temporary approvals, edited instruction
+chains, provider refusals containing tools, cross-process job locks and
+compaction recovery across reloads. Verify that later turns, provider
+receipts and billing survive restoration, and that the preview sends no
+request. Test crashes with a disposable jobs directory. Older binaries do
+not participate in the per-record lease protocol.
+
 ## SSH cancellation and late replies
 
 Run `go test -race -count=20 -timeout=200s -run '^TestSSH' ./internal/computers`
@@ -144,11 +162,13 @@ scripted provider and a disposable repository. It checks that a write job
 creates a Git worktree from committed HEAD, a read-only verifier sees the
 candidate without editing it, and the primary checkout stays clean. It
 also checks refusal outside Git, file replacement with permissions preserved,
-and reuse of SSH and SFTP after command cancellation. Ordinary Go tests
-exclude this fixture.
+and reuse of SSH and SFTP after command cancellation. The cancellation
+fixture runs the production job watcher, waits for a child process to start,
+requires an acknowledged empty group and independently checks the child PID.
+The image needs `/usr/bin/python3`. Ordinary Go tests exclude this fixture.
 
-On 2026-12-14 all four scenarios passed three consecutive runs with OpenSSH
-9.2 and Git 2.39.5. Site-specific SSH policies, network failures between
+On 2026-12-16 all four scenarios passed with OpenSSH 9.2 and Git 2.39.5,
+including the supervised cancellation check. Site-specific SSH policies, network failures between
 machines and cleanup of detached processes still need separate checks.
 
 ## SubQ Savant remediation

@@ -38,6 +38,7 @@ type runCommandOptions struct {
 	Model          string
 	PermissionMode string
 	ResumeID       string
+	ContinueLast   bool
 	JSON           bool
 	Prompt         string
 }
@@ -74,6 +75,7 @@ func runRunCommand(args []string, stdout, stderr io.Writer) int {
 	modelFlag := fs.String("model", "", "override the configured model")
 	permissionFlag := fs.String("permission-mode", "", "override permission profile (ask, accept-edits, auto, read-only, bypass)")
 	resumeFlag := fs.String("resume", "", "resume a saved session by ID")
+	continueFlag := fs.Bool("continue", false, "resume the latest nonempty chat in this workspace")
 	jsonFlag := fs.Bool("json", false, "write one machine-readable JSON result")
 	// stdout is the answer stream for automation, so usage goes there only
 	// when it was asked for; a flag error prints it to stderr.
@@ -84,9 +86,13 @@ func runRunCommand(args []string, stdout, stderr io.Writer) int {
 		}
 		return runExitUsage
 	}
+	if *continueFlag && *resumeFlag != "" {
+		fmt.Fprintln(stderr, "packetcode run: choose either --continue or --resume ID")
+		return runExitUsage
+	}
 	if fs.NArg() == 0 || strings.TrimSpace(strings.Join(fs.Args(), " ")) == "" {
 		fmt.Fprintln(stderr, "packetcode run: prompt is required")
-		fmt.Fprintln(stderr, "usage: packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID] [--json] <prompt...>")
+		fmt.Fprintln(stderr, "usage: packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>")
 		return runExitUsage
 	}
 	if *permissionFlag != "" {
@@ -101,6 +107,7 @@ func runRunCommand(args []string, stdout, stderr io.Writer) int {
 		Model:          *modelFlag,
 		PermissionMode: *permissionFlag,
 		ResumeID:       *resumeFlag,
+		ContinueLast:   *continueFlag,
 		JSON:           *jsonFlag,
 		Prompt:         strings.Join(fs.Args(), " "),
 	}
@@ -165,7 +172,7 @@ func writeRunFailure(w io.Writer, result runResult, err error) {
 
 func printRunUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID] [--json] <prompt...>
+  packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>
 
 Run one agent turn without the interactive interface. If the permission policy
 requires a user decision, the action is rejected and the command exits 3.
@@ -175,6 +182,7 @@ Flags:
   --model MODEL            override the configured model
   --permission-mode MODE   ask, accept-edits, auto, read-only, or bypass
   --resume ID              resume a saved session by ID
+  --continue               resume the latest nonempty chat in this workspace
   --json                   write one machine-readable JSON result
 `)
 }
@@ -237,6 +245,7 @@ func executeRunWithRuntime(ctx context.Context, opts runCommandOptions, stderr i
 		ProviderOverride:  opts.Provider,
 		ModelOverride:     opts.Model,
 		ResumeID:          opts.ResumeID,
+		ContinueLast:      opts.ContinueLast,
 		PermissionPolicy:  policy,
 		SessionsDir:       sessionsDir,
 		BackupsDir:        backupsDir,

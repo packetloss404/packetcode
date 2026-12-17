@@ -74,6 +74,7 @@ packetcode --trust
 
 # Resume by full session id (or use /sessions inside the TUI)
 packetcode --resume <session-id>
+packetcode --continue
 
 # Build/version diagnostics
 packetcode --version
@@ -86,11 +87,17 @@ packetcode acp
 packetcode sugar login
 ```
 
+Use `--continue` to reopen the last nonempty chat in this workspace. Start
+a separate chat with `/new`, use `/resume` to search or `/resume --legacy`
+to browse older local histories. In a local chat, `/instructions review [dir]`
+shows the scoped AGENTS.md chain. Use `/instructions allow <code>` after
+inspection. Changes require review again. `/instructions off` disables guidance.
+
 Supported command-line permission names are `ask`, `accept-edits`, `auto`, `read-only`, and `bypass`. `doctor --check` accepts a section or exact check ID, can be repeated, and can contain comma-separated values.
 
 The public command families are `run`, `doctor`, `skills`, `acp`, and `sugar`.
 `packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE]
-[--resume ID] [--json] <prompt...>` executes one non-interactive turn through
+[--resume ID | --continue] [--json] <prompt...>` executes one non-interactive turn through
 the runtime shared with the TUI and ACP paths. The prompt is positional; stdin,
 `--trust`, `--computer`, and ephemeral-session modes are intentionally absent.
 An unavailable approval fails closed with exit 3, cancellation exits 130, and
@@ -500,8 +507,11 @@ are subsets of input tokens, not addends; the uncached input is the remainder.
 The request estimate includes the system prompt, transcript, tool-call arguments/results, tool schemas, and pending additions such as expanded `@file` context. Provider-reported usage replaces the estimate when available. Unknown model context windows produce no meaningful percentage.
 
 ```text
-/compact                    summarize older context; keep 10 recent messages
+/context                    compare local estimates and recorded usage
+/compact --preview          show the retained tail without a provider call
+/compact                    summarize older context and keep 10 recent messages
 /compact --keep 20          preserve a larger recent tail
+/compact --restore          recover the prior transcript and keep later turns
 /cost                       show the top cost entries and total
 /cost reset --yes           irreversibly reset the cost tally
 ```
@@ -680,8 +690,8 @@ Know which protections are policy, containment, or display hardening:
 - `execute_command`, hooks, statusline commands, and MCP servers run with your OS account's authority.
 - Cancelled local commands report the teardown mechanism, confirmation state,
   and surviving PIDs. POSIX process groups and Windows Job Objects provide that
-  evidence; SSH can only signal the channel leader and is reported as
-  unconfirmed.
+  evidence. SSH hosts with `/usr/bin/python3` can confirm an empty supervised
+  process group. Detached processes and unconfirmed exits require inspection.
 - Read-only agents use policy denial, while write agents add git-worktree isolation.
 - A worktree isolates repository files but not network access, credentials, or arbitrary paths available to an allowed shell command.
 - Custom model endpoints receive conversation content, system instructions, tool schemas, and tool results.

@@ -37,6 +37,7 @@ type packetRuntimeConfig struct {
 	DefaultProvider  string
 	DefaultModel     string
 	ResumeID         string
+	ContinueLast     bool
 	PermissionPolicy *permissions.Policy
 
 	SessionsDir string
@@ -155,19 +156,27 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 		}
 	}
 	selectPair(opts.DefaultProvider, opts.DefaultModel)
+	workspace := session.Workspace{ComputerID: opts.ComputerID, WorkingDir: opts.Root, WorkspaceIdentity: opts.WorkspaceIdentity}
 	var resumed *session.Session
-	if opts.ResumeID != "" {
-		resolvedID, resolveErr := rt.Sessions.ResolveID(opts.ResumeID)
+	if opts.ContinueLast {
+		if opts.ResumeID != "" {
+			return nil, errors.New("choose either --continue or --resume ID")
+		}
+		resumed, err = rt.Sessions.Continue(workspace)
+		if err != nil {
+			return nil, fmt.Errorf("continue: %w", err)
+		}
+	} else if opts.ResumeID != "" {
+		resolvedID, resolveErr := rt.Sessions.ResolveChatID(opts.ResumeID)
 		if resolveErr != nil {
 			return nil, fmt.Errorf("resume %s: %w", opts.ResumeID, resolveErr)
 		}
-		resumed, err = rt.Sessions.Load(resolvedID)
+		resumed, err = rt.Sessions.LoadChat(resolvedID, workspace, nil)
 		if err != nil {
 			return nil, fmt.Errorf("resume %s: %w", opts.ResumeID, err)
 		}
-		if err = session.ValidateWorkspace(resumed, opts.ComputerID, opts.Root, opts.WorkspaceIdentity); err != nil {
-			return nil, fmt.Errorf("resume %s: %w", opts.ResumeID, err)
-		}
+	}
+	if resumed != nil {
 		selectPair(resumed.Provider, resumed.Model)
 		rt.Resumed = true
 	}
@@ -240,15 +249,11 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 	rt.Provider, rt.Model = activeProvider, activeModel
 
 	if resumed == nil {
-		if _, createErr := rt.Sessions.New(activeProvider, activeModel); createErr != nil {
+		created, createErr := rt.Sessions.NewForWorkspace(activeProvider, activeModel, workspace)
+		if createErr != nil {
 			return nil, fmt.Errorf("create session: %w", createErr)
 		}
-		if opts.ComputerID != "" {
-			if err = rt.Sessions.BindWorkspace(opts.ComputerID, opts.Root, opts.WorkspaceIdentity); err != nil {
-				return nil, fmt.Errorf("bind remote session: %w", err)
-			}
-		}
-		rt.SessionID = rt.Sessions.Current().ID
+		rt.SessionID = created.ID
 	} else {
 		rt.SessionID = resumed.ID
 	}

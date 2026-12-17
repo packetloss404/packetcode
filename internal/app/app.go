@@ -179,6 +179,7 @@ type Deps struct {
 }
 
 type App struct {
+	instructions   instructionState
 	worktreeBusy   bool
 	worktreeCancel context.CancelFunc
 	transfer       transferPreview
@@ -311,7 +312,8 @@ type App struct {
 	operationLabel   string
 	operationStarted time.Time
 	queuedInputs     []queuedInput
-	queuePaused      bool // failures retain pending prompts until /queue resume
+	parkedInputs     map[string][]queuedInput // manual drafts by inactive session, in memory only
+	queuePaused      bool                     // failures retain pending prompts until /queue resume
 	preflight        *pendingPreflight
 
 	// /loop state. loops holds active loops by id; activeLoopID names the loop
@@ -521,6 +523,7 @@ func New(deps Deps) (*App, error) {
 		}
 	}
 	app.announceModelNotices()
+	app.announceInstructions()
 	return app, nil
 }
 

@@ -7,6 +7,14 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- Start a separate chat with `/new`, search the current workspace with
+  `/resume` and reopen its latest nonempty chat with `--continue`, including
+  in `packetcode run`. Browse unbound local history with `/resume --legacy`.
+- Review and approve local `AGENTS.md` files with `/instructions`. Approval
+  is scoped to the current chat and the exact text reviewed.
+- Compare local token estimates with request counts using `/context`.
+  Preview compaction with `/compact --preview` and recover the last
+  pre-compaction transcript with `/compact --restore`.
 - Guard local native writes against changes since the last read. Extend
   `/rewind` to eligible foreground shell edits, deletions and renames with
   private Git checkpoints and conflict checks.
@@ -39,6 +47,14 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Keep temporary permissions, queued prompts, loop state and tool handles
+  from following users between chats. Retain explicit denies.
+- Protect live jobs and resubmissions across simultaneous terminals.
+- Surface OpenAI Responses and Codex refusals, account for reported usage
+  once and suppress tool execution on declined responses.
+- Verify remote process group cancellation on supported SSH hosts and
+  allow time for the check before a background job closes its connection.
+- Clarify that `/plan off` restores the previous permission profile.
 - Pickers prioritize exact model IDs and keep the highlighted row when
   results refresh. Stale key checks and picker replies are ignored.
 - Switching models updates the saved session and default without saving

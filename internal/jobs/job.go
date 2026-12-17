@@ -184,6 +184,8 @@ func normalizeResultStatus(s ResultStatus) ResultStatus {
 type Job struct {
 	summarized    bool
 	boundProvider provider.Provider // runtime only, never persisted
+	ownerLease    string            // identity of the per-job lock file
+	injecting     bool              // a result consumer is running outside the manager lock
 
 	ID               string   // 8-char short id, also the subsession suffix
 	SessionID        string   // full id of the job's underlying session.Session

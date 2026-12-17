@@ -267,6 +267,7 @@ execution takes the prompt as positional arguments:
 packetcode run --provider codex --model gpt-6.3-astra "summarize the README"
 packetcode run --permission-mode read-only --json "summarize this repository"
 packetcode run --resume <session-id> "continue with the next step"
+packetcode run --continue "summarize the outstanding tests"
 ```
 
 `run` uses the same provider/session/tool/policy runtime as the TUI and ACP
@@ -372,6 +373,10 @@ from a local session use `/spawn --computer production ...` or `/workflows run
 --computer production review`. Every remote job owns an SSH connection, and a
 write job fails closed unless it can create an isolated remote Git worktree.
 
+On POSIX hosts with `/usr/bin/python3`, cancellation checks that the remote
+process group stopped. Inspect unconfirmed outcomes and detached processes
+before repeating work. [SSH cancellation details](docs/feature-packet-computers.md)
+
 This is not daemon durability: closing PacketCode does not reconnect or resume
 agent loops and cannot guarantee supervision of detached remote descendants.
 Remote `/undo`, code-intelligence tools, `@file` expansion, project hooks, and
@@ -380,6 +385,20 @@ See [Packet Computers](docs/feature-packet-computers.md) for security details
 and exact boundaries.
 
 ## Terminal Workflow
+
+Use `packetcode --continue` to reopen this project's latest nonempty chat.
+Inside the terminal, `/new` starts a separate chat and `/resume` searches
+this workspace. Linked worktrees and SSH targets have separate histories.
+Use `/resume --legacy` to browse older unbound local chats.
+
+For repository guidance, run `/instructions review` and check the local
+`AGENTS.md` text before entering the displayed approval code. Approval
+applies to the current chat and leaves tool permissions unchanged.
+
+Use `/context` to compare estimated system, history and tool costs in tokens
+with the last recorded request. `/compact --preview` is local. `/compact`
+requests a summary. `/compact --restore` recovers the preceding history
+and retains subsequent turns. See [sessions and recovery](docs/manual.md#manage-sessions).
 
 The default view groups routine reads and searches, shortens long successful
 command output and hides provider reasoning. Approvals, diffs, errors and
@@ -523,6 +542,8 @@ In `/transcript` or `/agents <id>`, press `/` and type a search. Enter keeps
 the matches, `n` and `N` move between them, and Esc clears the search.
 Use `G` or End to return to the latest output and resume following it.
 
+Concurrent instances leave each other's live jobs alone. Keep job lock files
+beside their JSON records and exit older versions before upgrading.
 After an app exit, running jobs are recorded as abandoned and jobs that never
 started as cancelled. `/jobs resubmit` lists eligible saved prompts with full
 IDs. Inspect `/jobs <id>` before `/jobs resubmit <id>` starts a new run;
@@ -605,7 +626,10 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/plan [on\|off]` | Toggle read-only planning mode. |
 | `/queue [drop <n>\|resume\|clear]` | Inspect, resume, or clear queued prompts. |
 | `/sessions` | List, resume, rename, or delete sessions. |
-| `/compact [--keep N]` | Summarize older context. |
+| `/new`, `/resume [id\|--legacy]` | Start a fresh chat or find a previous one. |
+| `/instructions [review [dir]\|allow <code>\|refresh\|off]` | Review and enable local AGENTS.md guidance. |
+| `/context` | Show local token estimates and request counts. |
+| `/compact [--preview] [--keep N]`, `/compact --restore` | Preview, summarize or recover history. |
 | `/undo` | Restore the latest file backup. |
 | `/cost` | Show or reset tracked API cost. |
 | `/permissions` | Inspect or change tool policy; `reset` revokes session rules. |

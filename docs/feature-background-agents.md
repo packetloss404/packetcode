@@ -210,11 +210,18 @@ Loop bodies can spawn agents or invoke workflows.
   closes belongs to PacketAgent (ruled 2026-08-14). Recovered jobs are reported
   as abandoned if they had started, or cancelled if still queued, and eligible
   saved prompts can be explicitly resubmitted as new runs.
-- packetcode cannot confirm that a detached remote descendant stopped. That is
-  reported honestly rather than papered over: such a job is `abandoned`, not
-  `cancelled`. Local commands do have structured teardown evidence — mechanism,
-  confirmation, and surviving PIDs from POSIX process groups or Windows Job
-  Objects — but SSH can only signal the channel leader and remains unconfirmed.
+- Concurrent processes use a per-job OS lock through the terminal write.
+  Another manager skips live jobs and leaves unverifiable owners alone.
+  Keep `.job.<id>.lock` alongside the corresponding JSON record. Close older
+  versions before upgrading because legacy jobs have no ownership evidence.
+  Locked resubmission links each original to at most one successor and
+  rechecks the selected workspace. A result injection holds the job lock
+  while the receiving session records the result. The transcript and job
+  status use separate files. After a crash during injection, inspect the
+  receiving transcript before retrying.
+- SSH cancellation allows time for [remote process group verification](feature-packet-computers.md).
+  Detached descendants, unsupported hosts and transport loss still require
+  inspection. Job status alone cannot prove that all side effects stopped.
 - Sub-agent transcript output is not streamed into foreground conversation.
 - Background agents cannot yet ask arbitrary user clarification questions.
 - Explicit workflow pipeline stages beyond ordered phases/steps are deferred.

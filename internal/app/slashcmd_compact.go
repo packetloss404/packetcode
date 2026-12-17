@@ -14,6 +14,7 @@ import (
 
 type compactDoneMsg struct {
 	sessionID   string
+	plan        *session.PreparedCompaction
 	beforeTok   int
 	keep        int
 	after       []provider.Message
@@ -33,6 +34,13 @@ func (a *App) handleCompactCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	if len(args) == 1 && args[0] == "--restore" {
+		return a.restoreCompact()
+	}
+	preview := len(args) > 0 && args[0] == "--preview"
+	if preview {
+		args = args[1:]
+	}
 	keep, err := parseCompactFlags(args)
 	if err != nil {
 		a.conversation.AppendSystem("compact: " + err.Error())
@@ -50,7 +58,22 @@ func (a *App) handleCompactCommand(args []string) (tea.Model, tea.Cmd) {
 	}
 
 	before := cur.Messages
-	beforeTok := a.contextMgr.EstimateTokens(before)
+	n, retained := a.contextMgr.CompactionSplit(before, keep)
+	if n == 0 {
+		a.conversation.AppendSystem("compact: nothing to summarize with this tail size. No request sent.")
+		return a, nil
+	}
+	beforeTok := a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, before, a.activeToolDefinitions()).Total
+	if preview {
+		if _, err := session.PrepareCompaction(cur.ID, before); err != nil {
+			a.conversation.AppendSystem("compact: " + err.Error() + ". No request sent.")
+			return a, nil
+		}
+		first := len(before) - n - retained
+		tokens := a.contextMgr.EstimateTokens(before[first : first+n])
+		a.conversation.AppendSystem(fmt.Sprintf("Compaction preview · local only\nSummarize %d older %s (~%d tokens), keep %d recent %s and the system prompt.\n/compact --keep %d sends one summary request and replaces the previous recovery copy.", n, plural(n, "message", "messages"), tokens, retained, plural(retained, "message", "messages"), keep))
+		return a, nil
+	}
 	a.conversation.AppendSystem(fmt.Sprintf("compacting context... (~%d tokens)", beforeTok))
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -58,7 +81,7 @@ func (a *App) handleCompactCommand(args []string) (tea.Model, tea.Cmd) {
 	a.cancelTurn = cancel
 	a.setOperation("compacting")
 
-	cmd := runCompact(ctx, a.contextMgr, prov, modelID, cur.ID, before, beforeTok, keep)
+	cmd := runCompact(ctx, a.contextMgr, prov, modelID, cur.ID, before, beforeTok, retained)
 	return a, tea.Batch(a.spinner.Start("Compacting…"), cmd)
 }
 
@@ -74,10 +97,18 @@ func runCompact(
 ) tea.Cmd {
 	before = append([]provider.Message(nil), before...)
 	return func() tea.Msg {
+		plan, err := session.PrepareCompaction(sessionID, before)
+		if err != nil {
+			return compactDoneMsg{sessionID: sessionID, err: fmt.Errorf("cannot preserve history, no request sent: %w", err)}
+		}
+		if err := ctx.Err(); err != nil {
+			return compactDoneMsg{sessionID: sessionID, err: err}
+		}
 		after, usage, err := contextMgr.CompactSession(ctx, prov, modelID, sessionID, before, keep)
 
 		return compactDoneMsg{
 			sessionID:   sessionID,
+			plan:        plan,
 			beforeTok:   beforeTok,
 			keep:        keep,
 			after:       after,
@@ -131,17 +162,19 @@ func (a *App) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		a.pauseQueuedInputs()
 		return a, nil
 	}
-	if saveErr := a.deps.Sessions.ReplaceMessagesAfterCompaction(msg.after); saveErr != nil {
+	saved, saveErr := a.deps.Sessions.CommitCompaction(msg.plan, msg.after)
+	if saveErr != nil {
 		a.conversation.AppendSystem("compact: save failed: " + saveErr.Error())
 		a.pauseQueuedInputs()
 		return a, nil
 	}
-	afterTok := a.contextMgr.EstimateRequest(a.deps.SystemPrompt, msg.after, a.activeToolDefinitions()).Total
+	prov, _ := a.deps.Registry.Active()
+	afterTok := a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, saved.Messages, a.activeToolDefinitions()).Total
 	if usageErr := a.deps.Sessions.SetContextTokens(afterTok); usageErr != nil {
 		a.conversation.AppendSystem("compact: context update failed: " + usageErr.Error())
 	}
 	a.conversation.AppendSystem(fmt.Sprintf(
-		"compacted: %d -> %d tokens (kept %d recent messages)",
+		"compacted: ~%d -> ~%d tokens (kept %d recent messages) · /compact --restore to recover history",
 		msg.beforeTok, afterTok, msg.keep,
 	))
 	a.refreshTopBar()

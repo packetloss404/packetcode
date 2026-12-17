@@ -22,6 +22,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -432,6 +433,8 @@ type sseEvent struct {
 	Type        string       `json:"type"`
 	OutputIndex int          `json:"output_index"`
 	Delta       string       `json:"delta"`
+	Refusal     string       `json:"refusal"`
+	Part        *ssePart     `json:"part"`
 	Item        *sseItem     `json:"item"`
 	Response    *sseResponse `json:"response"`
 	Message     string       `json:"message"` // top-level "error" events
@@ -448,11 +451,17 @@ type sseEvent struct {
 }
 
 type sseItem struct {
-	Type      string `json:"type"` // function_call | message | reasoning
-	ID        string `json:"id"`
-	CallID    string `json:"call_id"`
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
+	Type      string    `json:"type"` // function_call | message | reasoning
+	Content   []ssePart `json:"content"`
+	ID        string    `json:"id"`
+	CallID    string    `json:"call_id"`
+	Name      string    `json:"name"`
+	Arguments string    `json:"arguments"`
+}
+
+type ssePart struct {
+	Type    string `json:"type"`
+	Refusal string `json:"refusal"`
 }
 
 type sseResponse struct {
@@ -460,6 +469,7 @@ type sseResponse struct {
 		Reason string `json:"reason"`
 	} `json:"incomplete_details"`
 	Status string    `json:"status"`
+	Output []sseItem `json:"output"`
 	Usage  *sseUsage `json:"usage"`
 	Error  *sseError `json:"error"`
 }
@@ -496,6 +506,80 @@ type callState struct {
 	gotDelta bool
 }
 
+// ErrRefusal marks a declined generation even when the response status is completed.
+var ErrRefusal = errors.New("declined the request (refusal)")
+
+const maxRefusalBytes = 4096
+
+// A refusal may appear as deltas, a complete part, or only in the final
+// response. Wait for the terminal receipt and never concatenate snapshots.
+type refusalState struct {
+	seen     bool
+	deltas   strings.Builder
+	snapshot string
+	overflow bool
+}
+
+func (r *refusalState) observe(ev *sseEvent) {
+	switch ev.Type {
+	case "response.refusal.delta":
+		r.seen = true
+		if r.deltas.Len()+len(ev.Delta) > maxRefusalBytes {
+			r.overflow = true
+		} else if !r.overflow {
+			r.deltas.WriteString(ev.Delta)
+		}
+	case "response.refusal.done":
+		r.observePart(ssePart{Type: "refusal", Refusal: ev.Refusal})
+	case "response.content_part.added", "response.content_part.done":
+		if ev.Part != nil {
+			r.observePart(*ev.Part)
+		}
+	case "response.output_item.added", "response.output_item.done":
+		if ev.Item != nil {
+			for _, part := range ev.Item.Content {
+				r.observePart(part)
+			}
+		}
+	case "response.completed":
+		if ev.Response != nil {
+			for _, item := range ev.Response.Output {
+				for _, part := range item.Content {
+					r.observePart(part)
+				}
+			}
+		}
+	}
+}
+
+func (r *refusalState) observePart(part ssePart) {
+	if part.Type != "refusal" {
+		return
+	}
+	r.seen = true
+	if part.Refusal != "" {
+		if len(part.Refusal) > maxRefusalBytes {
+			r.overflow = true
+			r.snapshot = ""
+		} else {
+			r.snapshot = part.Refusal
+		}
+	}
+}
+
+func (r *refusalState) decline(backend Backend, credentials []string) error {
+	detail := r.snapshot
+	if detail == "" && !r.overflow {
+		detail = r.deltas.String()
+	}
+	// Never display a truncated credential or let a large description
+	// displace the refusal itself when the sink caps diagnostics.
+	if detail = provider.SanitizeDiagnostic(detail, credentials...); detail != "" {
+		return fmt.Errorf("%s %w: %s", backend.name(), ErrRefusal, detail)
+	}
+	return fmt.Errorf("%s %w", backend.name(), ErrRefusal)
+}
+
 // parseSSE reads Responses-API server-sent events and translates them into the
 // provider.StreamEvent sequence. It closes ch and body before returning.
 func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interface{ Read([]byte) (int, error) }, ch chan<- provider.StreamEvent, backend Backend, credentials ...string) {
@@ -512,6 +596,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interf
 	defer guard.Stop()
 
 	calls := map[int]*callState{}
+	var refusal refusalState
 
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -551,6 +636,18 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interf
 				if ev.Response.Error != nil {
 					ev.Type = "response.failed"
 				}
+			}
+		}
+		refusal.observe(&ev)
+		if refusal.seen {
+			switch ev.Type {
+			case "response.completed":
+				sink.Send(provider.StreamEvent{Type: provider.EventError, Error: refusal.decline(backend, credentials), Usage: ev.Response.receipt()})
+				return
+			case "response.failed", "response.incomplete", "response.cancelled", "error":
+				// Preserve the terminal failure and its receipt below.
+			default:
+				continue // Ignore further text and tools while waiting for usage.
 			}
 		}
 		switch ev.Type {
@@ -673,7 +770,7 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interf
 			return
 		}
 		// All other event types (response.created, reasoning_summary_part.*,
-		// content_part.*, output_text.done, etc.) are intentionally ignored.
+		// output_text.done, etc.) are intentionally ignored.
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -691,5 +788,10 @@ func parseSSE(ctx, sctx context.Context, guard *provider.StallGuard, body interf
 	// Individual output items can finish before the response itself fails or
 	// becomes incomplete. Only response.completed authorizes success, even if
 	// every tool item's arguments have already arrived.
+	if refusal.seen {
+		// An interrupted detail could contain only part of a credential.
+		sink.Fail(fmt.Errorf("%s %w (missing response.completed)", backend.name(), ErrRefusal))
+		return
+	}
 	sink.Send(provider.StreamEvent{Type: provider.EventError, Error: fmt.Errorf("%s stream ended before completion (missing response.completed)", backend.name())})
 }

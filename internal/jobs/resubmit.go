@@ -1,7 +1,9 @@
 package jobs
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 )
 
@@ -151,36 +153,97 @@ func (m *Manager) Resubmit(id string) (Snapshot, *SpawnError) {
 		}
 	}
 
-	snap, perr := m.Spawn(req)
-	if perr != nil {
-		return Snapshot{}, perr
-	}
+	return m.spawn(req, id)
+}
 
-	// Link both directions and persist. The successor's link is set before
-	// it can finish, and the predecessor is rewritten in place so a restart
-	// still shows the lineage.
-	m.mu.Lock()
-	var oldPersisted, newPersisted persistedJob
-	var haveOld, haveNew bool
-	if o, ok := m.jobs[id]; ok {
-		o.ResubmittedAs = snap.ID
-		o.UpdatedAt = time.Now().UTC()
-		oldPersisted, haveOld = toPersisted(o), true
+// The local reservation covers model validation. Take the cross-process lock
+// only at commit time, then recheck the original record under that lock.
+// Caller holds m.mu.
+func (m *Manager) claimResubmitLocked(id string, selected Workspace) (persistedJob, *jobLease, *SpawnError) {
+	if id == "" {
+		return persistedJob{}, nil, nil
 	}
-	if n, ok := m.jobs[snap.ID]; ok {
-		n.ResubmitOf = id
-		newPersisted, haveNew = toPersisted(n), true
-		snap = snapshotOf(n)
+	old := m.jobs[id]
+	// An SSH registration can change after preflight. Compare the actual
+	// spawn target, including inherited parent placement, before committing.
+	// Only unbound legacy local jobs inherit the current local directory.
+	expected := workspaceOfJob(old, m.cfg.Root)
+	if old.ComputerID == "" && old.WorkingDir == "" {
+		expected.WorkingDir = selected.WorkingDir
 	}
-	m.mu.Unlock()
+	if !sameWorkspace(expected, selected) {
+		return persistedJob{}, nil, &SpawnError{Code: "workspace_identity_mismatch", Reason: fmt.Sprintf("job %s workspace changed during resubmission", id)}
+	}
+	if m.cfg.JobsDir == "" {
+		return persistedJob{}, nil, nil
+	}
+	p, lease, err := lockTerminal(m.cfg.JobsDir, id, old.ownerLease, true)
+	if errors.Is(err, errLeaseBusy) {
+		return persistedJob{}, nil, &SpawnError{Code: "resubmit_in_progress", Reason: "another instance is updating this job"}
+	}
+	if err != nil {
+		return persistedJob{}, nil, &SpawnError{Code: "persistence_failed", Reason: err.Error()}
+	}
+	if p.ResubmittedAs != "" {
+		lease.release()
+		old.ResubmittedAs = p.ResubmittedAs
+		return persistedJob{}, nil, &SpawnError{Code: "already_resubmitted", Reason: fmt.Sprintf("job %s was already resubmitted as %s", id, p.ResubmittedAs)}
+	}
+	if p.Prompt != old.Prompt || p.Provider != old.Provider || p.Model != old.Model || p.AllowWrite != old.AllowWrite ||
+		p.WorkingDir != old.WorkingDir || p.WorkspaceIdentity != old.WorkspaceIdentity || p.ComputerID != old.ComputerID {
+		lease.release()
+		return persistedJob{}, nil, &SpawnError{Code: "persistence_failed", Reason: "saved job changed during resubmission"}
+	}
+	return p, lease, nil
+}
 
-	if haveOld {
-		_ = m.savePersistedSnapshotImmediate(oldPersisted)
+// Both links must be durable before the worker can start. A crash between
+// these writes leaves a draft which reconcileJob refuses to resubmit.
+func (m *Manager) persistNewJobLocked(j *Job, previous persistedJob) error {
+	if err := saveSnapshot(m.cfg.JobsDir, j); err != nil {
+		return err
 	}
-	if haveNew {
-		_ = m.savePersistedSnapshotImmediate(newPersisted)
+	if j.ResubmitOf != "" {
+		previous.ResubmittedAs = j.ID
+		previous.UpdatedAt = time.Now().UTC()
+		if err := savePersistedSnapshot(m.cfg.JobsDir, previous); err != nil {
+			return err
+		}
+		old := m.jobs[j.ResubmitOf]
+		old.ResubmittedAs = j.ID
+		old.UpdatedAt = previous.UpdatedAt
 	}
-	return snap, nil
+	return nil
+}
+
+func lockTerminal(dir, id, token string, recovered bool) (persistedJob, *jobLease, error) {
+	lease, err := acquireJobLease(dir, id, token, false)
+	if err != nil {
+		return persistedJob{}, nil, err
+	}
+	p, state, bad := decodeRecordFile(filepath.Join(dir, id+".json"))
+	if bad != nil || p.ID != id || p.OwnerLease != token || p.Recovered != recovered || !state.IsTerminal() {
+		lease.release()
+		return persistedJob{}, nil, errors.New("cannot verify terminal job")
+	}
+	return p, lease, nil
+}
+
+// An old terminal snapshot (e.g. marking a result seen in a second terminal)
+// must never erase a successor committed by another instance.
+func saveJobUpdate(dir string, p persistedJob, owned bool) error {
+	if dir != "" && !owned && (p.Recovered || p.OwnerLease != "") && parseState(p.State).IsTerminal() {
+		latest, lease, err := lockTerminal(dir, p.ID, p.OwnerLease, p.Recovered)
+		if err != nil {
+			return err
+		}
+		defer lease.release()
+		p.ResubmittedAs = latest.ResubmittedAs
+		if resultStatusFinal(parseResultStatus(latest.ResultStatus)) {
+			p.ResultStatus = latest.ResultStatus
+		}
+	}
+	return savePersistedSnapshot(dir, p)
 }
 
 // RecoveredResubmittable lists recovered jobs that have not yet been

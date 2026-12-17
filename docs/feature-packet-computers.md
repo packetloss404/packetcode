@@ -30,6 +30,20 @@ their own deadlines. If the server has received the command but has yet to
 acknowledge it, PacketCode attempts to signal and close that channel.
 Check the remote process and any side effects before repeating a command.
 
+For acknowledged commands on POSIX hosts with `/usr/bin/python3`, PacketCode
+runs an embedded supervisor in isolated mode. The command uses the account's
+shell in a new process group with empty stdin. Cancellation uses the private
+SSH input channel. The supervisor signals its own group of child processes,
+checks for an empty group and returns a fresh challenge on the control stream.
+Confirmation requires both the exact reply and a successful SSH exit status.
+No process IDs from command output are used. The client waits at most two
+seconds for cancellation and transport cleanup. It never retries the command.
+
+Hosts without that interpreter use a direct shell. Channel signals, lost
+replies and timeouts leave teardown unconfirmed. Confirmation covers only
+the supervised process group. A process that detached from the group can
+survive. Check side effects and any partially created worktrees manually.
+
 ## Feature gate
 
 Packet Computers is enabled by default for compatibility. A standalone local

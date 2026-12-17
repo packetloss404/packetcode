@@ -20,7 +20,7 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	// Extra text must not accidentally discard work or undo an edit.
 	if len(args) > 0 {
 		switch cmd {
-		case "exit", "quit", "clear", "undo":
+		case "exit", "quit", "clear", "undo", "context":
 			a.conversation.AppendSystem("usage: /" + cmd)
 			return a, nil
 		}
@@ -66,6 +66,10 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a.handleEffortCommand(args)
 	case "sessions":
 		return a.handleSessionsCommand(args)
+	case "new":
+		return a.handleNewCommand(args)
+	case "instructions":
+		return a.handleInstructionsCommand(args)
 	case "skills":
 		return a.handleSkillsCommand(args)
 	case "resume":
@@ -78,6 +82,8 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a.handleUndoCommand(args)
 	case "compact":
 		return a.handleCompactCommand(args)
+	case "context":
+		return a.handleContext()
 	case "stats":
 		return a.handleStats(args)
 	case "limits":

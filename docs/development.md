@@ -17,7 +17,10 @@ not instructions to reapply old patches.
 | Local budgets, daily stats and provider headers | `internal/app/slashcmd_stats.go`, `internal/cost/history.go`, `internal/provider/rate_limit.go` | `stats_test.go`, `history_test.go`, `limits_test.go` |
 | Background job lines and Agent View | `internal/app/app_jobs.go`, `internal/ui/components/agentview`, `workflowview` | `app_worktree_test.go`, `app_jobs_e2e_test.go`, `agentview_test.go` |
 | Transcript search, scrolling and refresh | `internal/ui/components/jobs` | `search_test.go`, `refresh_test.go`, `BenchmarkRefreshJobStatus` |
-| SSH cancellation | `internal/computers/ssh_backend.go` | `ssh_cancel_test.go` and `ssh_transport_test.go` cover [late replies and shared connections](testing.md#ssh-cancellation-and-late-replies) |
+| Workspace and project guidance | `internal/session/workspace.go`, `internal/instructions`, `internal/app/slashcmd_sessions.go` | `workspace_test.go`, `session_isolation_test.go`, `slashcmd_instructions_test.go` |
+| Context inspection and recovery | `internal/session/compaction.go`, `internal/app/slashcmd_context.go` | `compaction_test.go`, `slashcmd_context_test.go` |
+| Concurrent job ownership | `internal/jobs/lease.go`, `persistence.go`, `resubmit.go` | `lease_test.go` |
+| SSH cancellation | `internal/computers/ssh_backend.go`, `ssh_supervisor.go`, embedded `ssh_supervisor.py` | `ssh_cancel_test.go`, `ssh_transport_test.go` and [OpenSSH verification](testing.md#openssh-and-git-worktrees) |
 | Provider HTTP diagnostics | `internal/provider/errors.go` | `errors_test.go`, `openaicompat/diagnostics_test.go` |
 | Sugar catalog and selection | `internal/provider/sugar/catalog.go`, `internal/agent/agent.go`, `internal/app/picker_items.go`, `internal/ui/components/picker` | `catalog_test.go`, `sugar_catalog_test.go`, `sugar_picker_test.go`, `sugar_login_test.go` |
 | Approval display and remembered scope | `internal/ui/components/approval`, `internal/app/app_approval.go`, `approval_remember.go` | `clarity_test.go`, `approval_remember_test.go`, `approval_queue_test.go` |

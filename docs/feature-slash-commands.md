@@ -30,7 +30,9 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/rewind` | Preview checkpoints and choose what to restore. |
 | `/stats [days]` | Show up to 90 days of local usage. |
 | `/limits [budget <USD\|off> [percent]]` | Show provider reports and configure local warnings. |
-| `/resume [id]` | Choose a saved session or resume by ID. |
+| `/new` | Start a fresh chat in the same workspace. |
+| `/resume [id\|--legacy]` | Search this workspace, explicitly browse unbound local history or open a saved ID. |
+| `/instructions [review [dir]\|allow <code>\|refresh\|off]` | Inspect and approve the exact local AGENTS.md chain for this chat. |
 | `/sessions` | List sessions. |
 | `/sessions resume <id>` | Resume by full ID or unique prefix. |
 | `/sessions rename <name>` | Rename current session. |
@@ -39,7 +41,9 @@ Slash commands are parsed and handled locally before a prompt reaches the model.
 | `/queue drop <n>` | Drop one queued prompt. |
 | `/queue resume` | Continue a paused queue while idle. |
 | `/queue clear` | Clear queued prompts. |
-| `/compact [--keep N]` | Summarize older context. |
+| `/context` | Show estimated context by category and the latest recorded request counts. |
+| `/compact [--preview] [--keep N]` | Preview the retained tail locally or request a summary. |
+| `/compact --restore` | Restore the last saved pre-compaction transcript, keeping subsequent turns. |
 | `/undo` | Restore the latest file backup. |
 | `/cost` / `/cost reset --yes` | Show/reset API cost totals. |
 | `/transcript` | Open the saved transcript. |

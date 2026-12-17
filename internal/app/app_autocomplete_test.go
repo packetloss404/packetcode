@@ -56,6 +56,21 @@ func TestApp_Autocomplete_NarrowsAsUserTypes(t *testing.T) {
 	}
 }
 
+func TestProjectCommandsAreDiscoverable(t *testing.T) {
+	for _, verb := range []string{"new", "resume", "instructions", "context", "compact"} {
+		t.Run(verb, func(t *testing.T) {
+			r := newTestApp(t)
+			typeRunes(t, r.app, "/"+verb)
+			if got := r.app.autocomplete.SelectedVerb(); got != verb {
+				t.Fatalf("selected /%s when typing /%s", got, verb)
+			}
+			if cmd, ok := r.app.slashRegistry().Lookup(verb); !ok || !cmd.Builtin {
+				t.Fatalf("/%s missing from built-in commands", verb)
+			}
+		})
+	}
+}
+
 // TestApp_Autocomplete_ClosesOnSpaceAfterVerb — as soon as the first
 // whitespace lands, the popup dismisses.
 func TestApp_Autocomplete_ClosesOnSpaceAfterVerb(t *testing.T) {

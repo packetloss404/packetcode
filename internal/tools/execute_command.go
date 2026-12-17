@@ -371,6 +371,9 @@ func describeTeardown(outcome *procrun.KillOutcome) string {
 		return "process tree cancellation requested, outcome unknown"
 	}
 	if outcome.Confirmed {
+		if outcome.Method == procrun.KillMethodSSHGroup {
+			return "remote process group stopped (ssh-process-group), detached processes outside the group are unverified"
+		}
 		return "process tree stopped (" + string(outcome.Method) + ")"
 	}
 	detail := outcome.Reason

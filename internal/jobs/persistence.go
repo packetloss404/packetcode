@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,6 +66,7 @@ type persistedJob struct {
 	WorkingDir        string            `json:"working_dir,omitempty"`
 	WorkspaceIdentity string            `json:"workspace_identity,omitempty"`
 	OwnerRoot         string            `json:"owner_root,omitempty"`
+	OwnerLease        string            `json:"owner_lease,omitempty"`
 	ComputerPolicy    *computers.Policy `json:"computer_policy,omitempty"`
 	ResultStatus      string            `json:"result_status,omitempty"`
 	Artifacts         []Artifact        `json:"artifacts,omitempty"`
@@ -113,6 +115,7 @@ func toPersisted(j *Job) persistedJob {
 		WorkingDir:        j.WorkingDir,
 		WorkspaceIdentity: j.WorkspaceIdentity,
 		OwnerRoot:         j.OwnerRoot,
+		OwnerLease:        j.ownerLease,
 		ComputerPolicy:    persistedComputerPolicy(j),
 		ResultStatus:      normalizeResultStatus(j.ResultStatus).String(),
 		Artifacts:         cloneArtifacts(j.Artifacts),
@@ -207,6 +210,7 @@ func fromPersisted(p persistedJob) *Job {
 		WorkingDir:        p.WorkingDir,
 		WorkspaceIdentity: p.WorkspaceIdentity,
 		OwnerRoot:         p.OwnerRoot,
+		ownerLease:        p.OwnerLease,
 		ComputerPolicy:    computerPolicyFromPersisted(p.ComputerPolicy),
 		ResultStatus:      parseResultStatus(p.ResultStatus),
 		Artifacts:         cloneArtifacts(p.Artifacts),
@@ -366,12 +370,7 @@ func decodeRecordFile(path string) (persistedJob, State, *UnreadableRecord) {
 // InspectRecords reports how many job records in jobsDir this build can read
 // and which it cannot, without loading, reconciling, or writing anything.
 //
-// The read-only guarantee is the entire point. NewManager reconciles: it
-// rewrites records left queued or running by a previous exit and saves them
-// back. A diagnostic that went through NewManager would therefore mark a
-// live instance's in-flight jobs as abandoned merely by being run, and the
-// owner-root scoping does not help when the diagnostic shares that root.
-// Callers that only want to report on the directory must use this.
+// Unlike NewManager, inspection never attempts a lease or rewrites records.
 func InspectRecords(jobsDir string) (readable int, unreadable []UnreadableRecord, err error) {
 	if jobsDir == "" {
 		return 0, nil, nil
@@ -448,49 +447,85 @@ func loadPersistedJobs(jobsDir, ownerRoot string) ([]*Job, []*Job, []UnreadableR
 			unreadable = append(unreadable, *bad)
 			continue
 		}
-		if (state == StateQueued || state == StateRunning) && !ownedByRoot(p, ownerRoot) {
-			// Another instance created this job and may still be running it.
-			// Rewriting it here would report someone else's live work as
-			// abandoned and make it eligible for a duplicate resubmit.
+		if !validJobID(p.ID) || e.Name() != p.ID+".json" {
+			unreadable = append(unreadable, UnreadableRecord{Path: path, Reason: "job id does not match filename"})
 			continue
 		}
-		j := fromPersisted(p)
-		if state == StateQueued || state == StateRunning {
-			// A queued job never left the semaphore, so "it did not run" is
-			// a confirmed outcome and Cancelled is honest. A running job had
-			// started work that nothing here witnessed the end of, so the
-			// only truthful verdict is Abandoned — packetcode does not resume
-			// it and must not claim it was cancelled on purpose.
-			if state == StateRunning {
-				j.State = StateAbandoned
-				j.AbandonCause = AbandonCauseAppExit
-			} else {
-				j.State = StateCancelled
-			}
-			j.Recovered = true
-			j.Reason = "previous app exit"
-			if j.FinishedAt.IsZero() {
-				j.FinishedAt = time.Now().UTC()
-			}
-			if j.UpdatedAt.IsZero() || j.FinishedAt.After(j.UpdatedAt) {
-				j.UpdatedAt = j.FinishedAt
-			}
-			j.LastActivity = j.State.String()
-			j.LastMessage = j.Reason
-			j.NeedsInput = false
-			j.NeedsApproval = false
-			if err := saveSnapshot(jobsDir, j); err != nil {
-				unreadable = append(unreadable, UnreadableRecord{
-					Path:   path,
-					Reason: "could not record abandonment: " + err.Error(),
-				})
-				continue
-			}
+		if state.IsTerminal() {
+			loaded = append(loaded, fromPersisted(p))
+			continue
+		}
+		if !ownedByRoot(p, ownerRoot) {
+			continue
+		}
+		j, changed, err := reconcileJob(path, p)
+		if errors.Is(err, errLeaseBusy) {
+			continue // A live owner, or another manager already reconciling it.
+		}
+		if err != nil {
+			unreadable = append(unreadable, UnreadableRecord{Path: path, Reason: "cannot reconcile job: " + err.Error()})
+			continue
+		}
+		if changed {
 			recovered = append(recovered, j)
 		}
 		loaded = append(loaded, j)
 	}
 	return loaded, recovered, unreadable, nil
+}
+
+func reconcileJob(path string, initial persistedJob) (*Job, bool, error) {
+	dir := filepath.Dir(path)
+	lease, err := acquireJobLease(dir, initial.ID, initial.OwnerLease, false)
+	if err != nil {
+		return nil, false, err
+	}
+	defer lease.release()
+	// The owner may have completed between the directory scan and the lock.
+	p, state, bad := decodeRecordFile(path)
+	if bad != nil {
+		return nil, false, errors.New(bad.Reason)
+	}
+	if p.ID != initial.ID || p.OwnerLease != initial.OwnerLease || p.OwnerRoot != initial.OwnerRoot {
+		return nil, false, errors.New("job ownership changed while acquiring lease")
+	}
+	j := fromPersisted(p)
+	if state.IsTerminal() {
+		return j, false, nil
+	}
+	// The successor is written first. A crash before committing the forward
+	// link must not make both the original and this draft resubmittable.
+	if p.OwnerLease != "" && p.ResubmitOf != "" {
+		if !validJobID(p.ResubmitOf) {
+			return nil, false, errors.New("invalid resubmission predecessor")
+		}
+		old, ok := readPersistedJob(filepath.Join(dir, p.ResubmitOf+".json"))
+		if !ok || old.ID != p.ResubmitOf || old.ResubmittedAs != p.ID {
+			return nil, false, errors.New("unconfirmed resubmission, inspect the original job")
+		}
+	}
+	if state == StateRunning {
+		j.State = StateAbandoned
+		j.AbandonCause = AbandonCauseAppExit
+	} else {
+		j.State = StateCancelled
+	}
+	j.Recovered = true
+	j.Reason = "previous app exit"
+	if j.FinishedAt.IsZero() {
+		j.FinishedAt = time.Now().UTC()
+	}
+	if j.UpdatedAt.IsZero() || j.FinishedAt.After(j.UpdatedAt) {
+		j.UpdatedAt = j.FinishedAt
+	}
+	j.LastActivity = j.State.String()
+	j.LastMessage = j.Reason
+	j.NeedsInput = false
+	j.NeedsApproval = false
+	if err := saveSnapshot(dir, j); err != nil {
+		return nil, false, fmt.Errorf("could not record abandonment: %w", err)
+	}
+	return j, true, nil
 }
 
 // ownedByRoot reports whether a record belongs to the instance rooted at

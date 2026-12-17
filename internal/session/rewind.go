@@ -106,6 +106,16 @@ func (m *Manager) Rewind(id string, version time.Time, index int, root string, f
 		CreatedAt: now, UpdatedAt: now, Provider: cur.Provider, Model: cur.Model,
 		ComputerID: cur.ComputerID, WorkingDir: cur.WorkingDir, WorkspaceIdentity: cur.WorkspaceIdentity,
 		Messages: cloneMessages(cur.Messages[:index])}
+	if next.ComputerID == "" && root != "" {
+		if err := ValidateWorkspace(next, "", root); err != nil {
+			return nil, err
+		}
+		dir, err := CanonicalLocalRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		next.WorkingDir = dir
+	}
 	save := func() error { return writeSessionFile(m.dir, next) }
 	if files != nil {
 		if cur.ComputerID != "" || files.owner == nil || root == "" {

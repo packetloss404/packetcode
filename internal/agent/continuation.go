@@ -72,6 +72,13 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 		}
 		return nil
 	}
+	plan, err := session.PrepareCompaction(cur.ID, cur.Messages)
+	if err != nil {
+		return fmt.Errorf("automatic compaction skipped before sending a summary request: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	after, usage, err := cm.CompactSession(ctx, prov, model, cur.ID, cur.Messages, keep)
 	if usage != nil || err == nil || errors.Is(err, ErrUnconfirmedUsage) {
 		err = errors.Join(err, a.recordTurnUsage(prov, model, cur.ID, usage, session.RequestContext{Unconfirmed: usage == nil}, events))
@@ -97,8 +104,15 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 	if next >= window {
 		return fmt.Errorf("tool follow-up still needs approximately %d tokens after compaction (window %d), try a larger context", next, window)
 	}
-	if err := a.session.ReplaceMessagesAfterCompaction(after); err != nil {
+	saved, err := a.session.CommitCompaction(plan, after)
+	if err != nil {
 		return fmt.Errorf("save automatic compaction: %w", err)
+	}
+	if len(saved.Messages) != len(after) {
+		next = a.continuationTokens(prov, model, saved, 0)
+		if next >= window {
+			return errors.New("additional messages filled the context window during automatic compaction")
+		}
 	}
 	return a.session.SetContextTokens(next)
 }
@@ -121,7 +135,7 @@ func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *se
 			return n
 		}
 	}
-	return a.contextMgr.EstimateRequest("", req.Messages, req.Tools).Total
+	return a.contextMgr.EstimateProviderRequest(prov, "", req.Messages, req.Tools).Total
 }
 
 type goalBudgetKey struct{}

@@ -79,6 +79,7 @@ func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 	}
+	a.revalidateInstructions()
 	text := opt.text
 	// Resolve model-facing additions before checking the threshold. Large file
 	// mentions and the plan-mode instruction must count toward the upcoming
@@ -205,7 +206,11 @@ func (a *App) localInputTokens(text string, used int, history []provider.Message
 		}
 	}
 	if used > 0 {
-		return used + a.contextMgr.EstimateTokens([]provider.Message{{Role: provider.RoleUser, Content: text}})
+		used += a.contextMgr.EstimateTokens([]provider.Message{{Role: provider.RoleUser, Content: text}})
+		// A newly enabled instruction chain may postdate the last receipt.
+		if !a.instructions.active {
+			return used
+		}
 	}
 	messages := append([]provider.Message(nil), history...)
 	messages = append(messages, provider.Message{Role: provider.RoleUser, Content: text})
@@ -213,7 +218,7 @@ func (a *App) localInputTokens(text string, used int, history []provider.Message
 	if a.deps.Tools != nil && prov.SupportsTools(modelID) {
 		definitions = a.deps.Tools.Definitions()
 	}
-	return a.contextMgr.EstimateRequest(a.deps.SystemPrompt, messages, definitions).Total
+	return max(used, a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, messages, definitions).Total)
 }
 
 func (a *App) queueInput(text string) {

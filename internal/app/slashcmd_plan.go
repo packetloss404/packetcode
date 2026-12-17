@@ -30,7 +30,7 @@ func (a *App) handlePlanCommand(args []string) (tea.Model, tea.Cmd) {
 
 	if want == a.planMode {
 		if a.planMode {
-			a.conversation.AppendSystem("plan mode is already on — /plan off to approve and execute")
+			a.conversation.AppendSystem("plan mode is already on — /plan off restores your previous permission profile")
 		} else {
 			a.conversation.AppendSystem("plan mode is already off")
 		}
@@ -49,13 +49,13 @@ func (a *App) handlePlanCommand(args []string) (tea.Model, tea.Cmd) {
 		a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(permissions.ProfileSafe))
 		a.planMode = true
 		a.refreshTopBar()
-		a.conversation.AppendSystem("plan mode ON — read-only. The model will research and propose a plan; edits and commands are disabled. Type /plan off to approve and execute.")
+		a.conversation.AppendSystem("plan mode ON — read-only. The model will research and propose a plan. Use /plan off to restore your previous permission profile, then send any instructions to proceed.")
 		return a, nil
 	}
 
 	a.setSessionPermissionPolicy(a.sessionPermissionPolicy().WithProfile(a.planPrevProfile))
 	a.planMode = false
 	a.refreshTopBar()
-	a.conversation.AppendSystem("plan mode OFF — editing enabled (profile: " + permissions.ProfileConfigName(a.planPrevProfile) + ")")
+	a.conversation.AppendSystem("plan mode OFF — restored " + permissions.ProfileConfigName(a.planPrevProfile) + ". No plan was executed.")
 	return a, nil
 }

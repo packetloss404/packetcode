@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sync/atomic"
@@ -190,6 +192,39 @@ func TestBuildPacketRuntimeResumeAndExplicitOverrides(t *testing.T) {
 	if overridden.Provider != "codex" || overridden.Model != "codex-test" {
 		t.Fatalf("override selected %s/%s", overridden.Provider, overridden.Model)
 	}
+}
+
+func TestRuntimeLocalWorkspaceBinding(t *testing.T) {
+	_, opts := testRuntimeConfig(t)
+	first, err := buildPacketRuntime(t.Context(), opts)
+	require.NoError(t, err)
+	opts.ResumeID = first.SessionID
+	require.NoError(t, first.Close())
+	opts.Root = t.TempDir()
+	_, err = buildPacketRuntime(t.Context(), opts)
+	require.ErrorContains(t, err, "belongs to local workspace")
+}
+
+func TestRuntimeJobSessionCannotActivateOrShadowParent(t *testing.T) {
+	_, opts := testRuntimeConfig(t)
+	parent, err := session.NewManager(opts.SessionsDir).NewForWorkspace("ollama", "llama-test", session.Workspace{WorkingDir: opts.Root})
+	require.NoError(t, err)
+	job := session.Session{ID: parent.ID + "-job-1234", Provider: parent.Provider, Model: parent.Model, WorkingDir: parent.WorkingDir}
+	data, err := json.Marshal(job)
+	require.NoError(t, err)
+	path := filepath.Join(opts.SessionsDir, job.ID+".json")
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	opts.ResumeID = parent.ID[:8]
+	rt, err := buildPacketRuntime(t.Context(), opts)
+	require.NoError(t, err)
+	require.Equal(t, parent.ID, rt.SessionID)
+	require.NoError(t, rt.Close())
+	opts.ResumeID = job.ID
+	_, err = buildPacketRuntime(t.Context(), opts)
+	require.ErrorContains(t, err, "/fork "+job.ID)
+	unchanged, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, data, unchanged)
 }
 
 func TestPacketRuntimeCloseIsReverseOrderAndIdempotent(t *testing.T) {

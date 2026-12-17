@@ -25,11 +25,14 @@ import (
 )
 
 const (
-	sshDialTimeout        = 10 * time.Second
-	sshKeepaliveEvery     = 30 * time.Second
-	sshCancelDrainTimeout = 2 * time.Second
-	sshMaxPendingSetups   = 8
-	sshMaxReadFileBytes   = maxReadFileBytes
+	sshDialTimeout      = 10 * time.Second
+	sshKeepaliveEvery   = 30 * time.Second
+	sshMaxPendingSetups = 8
+	sshMaxReadFileBytes = maxReadFileBytes
+
+	// SSHCancelDrainTimeout bounds command cancellation, including the
+	// supervisor acknowledgement. Job owners allow this before force-close.
+	SSHCancelDrainTimeout = 2 * time.Second
 )
 
 // SSHBackend maintains one authenticated SSH connection and one SFTP client.
@@ -667,7 +670,7 @@ func (b *SSHBackend) execute(ctx context.Context, command, cwd string, output io
 
 	locked := &lockedWriter{dst: output}
 	defer locked.detach()
-	remoteCommand := "cd -- " + shellQuote(resolved) + " && " + command
+	remoteCommand := supervisedSSHCommand("cd -- " + shellQuote(resolved) + " || exit 1\n" + command)
 	session, err := b.startCommand(setup, remoteCommand, locked)
 	if err != nil {
 		result := ExecResult{ExitCode: -1}
@@ -694,10 +697,6 @@ func (b *SSHBackend) execute(ctx context.Context, command, cwd string, output io
 		}
 		return ExecResult{}, runErr
 	case <-ctx.Done():
-		// One SIGTERM to the channel leader, which many sshd configurations
-		// ignore outright, and no remote process group to fall back on. This
-		// is reported as unconfirmed rather than success-shaped, because a
-		// detached remote descendant may still be running.
 		outcome := stopSSHCommand(session, done)
 		return ExecResult{ExitCode: -1, Teardown: outcome}, nil
 	}
@@ -706,7 +705,7 @@ func (b *SSHBackend) execute(ctx context.Context, command, cwd string, output io
 // NewSession and Start both wait for the peer without accepting a context.
 // Hand off the channel before issuing exec. If cancellation wins before
 // handoff, the worker owns any late channel and must only close it.
-func (b *SSHBackend) startCommand(ctx context.Context, command string, out io.Writer) (*ssh.Session, error) {
+func (b *SSHBackend) startCommand(ctx context.Context, command string, out io.Writer) (*sshCommand, error) {
 	select {
 	case b.setupSlots <- struct{}{}:
 	case <-ctx.Done():
@@ -714,7 +713,7 @@ func (b *SSHBackend) startCommand(ctx context.Context, command string, out io.Wr
 	case <-b.closed:
 		return nil, net.ErrClosed
 	}
-	opened := make(chan *ssh.Session)
+	opened := make(chan *sshCommand)
 	started := make(chan error, 1)
 	go func() {
 		defer func() { <-b.setupSlots }()
@@ -730,9 +729,17 @@ func (b *SSHBackend) startCommand(ctx context.Context, command string, out io.Wr
 			_ = session.Close()
 			return
 		}
-		session.Stdout, session.Stderr = out, out
+		control, err := session.StdinPipe()
+		if err != nil {
+			_ = session.Close()
+			started <- fmt.Errorf("open SSH control pipe: %w", err)
+			return
+		}
+		cmd := &sshCommand{Session: session, control: control}
+		cmd.proof.output = out
+		session.Stdout, session.Stderr = out, &cmd.proof
 		select {
-		case opened <- session:
+		case opened <- cmd:
 		case <-ctx.Done():
 			_ = session.Close()
 			return
@@ -747,7 +754,7 @@ func (b *SSHBackend) startCommand(ctx context.Context, command string, out io.Wr
 		}
 	}()
 
-	var session *ssh.Session
+	var session *sshCommand
 	select {
 	case session = <-opened:
 	case err := <-started:
@@ -768,8 +775,13 @@ func (b *SSHBackend) startCommand(ctx context.Context, command string, out io.Wr
 
 // Share one drain budget between transport writes and an active Wait.
 // When exec is still pending there is no Wait to drain.
-func stopSSHCommand(session *ssh.Session, done <-chan error) *procrun.KillOutcome {
-	deadline := time.Now().Add(sshCancelDrainTimeout)
+func stopSSHCommand(session *sshCommand, done <-chan error) *procrun.KillOutcome {
+	deadline := time.Now().Add(SSHCancelDrainTimeout)
+	if done != nil {
+		if outcome := session.cancelGroup(done, deadline.Add(-500*time.Millisecond)); outcome != nil {
+			return outcome
+		}
+	}
 	stopped := make(chan error, 1)
 	go func() {
 		err := session.Signal(ssh.SIGTERM)
@@ -787,10 +799,7 @@ func stopSSHCommand(session *ssh.Session, done <-chan error) *procrun.KillOutcom
 	}
 }
 
-// sshTeardownOutcome describes a remote cancellation honestly. There is no
-// remote job object and no remote process group here, so nothing this
-// function can say is ever Confirmed; the value exists so callers can tell
-// "we could not verify" apart from "there was nothing to stop".
+// A channel signal alone never establishes group termination.
 func sshTeardownOutcome(signalErr error) *procrun.KillOutcome {
 	reason := "SIGTERM was sent to the remote session, but sshd may ignore channel signals and detached descendants may still be running"
 	if signalErr != nil {

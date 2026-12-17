@@ -91,7 +91,11 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 		return
 	}
 
-	m.markRunning(j)
+	// Recovery interprets a persisted queue entry as proof work never ran.
+	if err := m.markRunning(j); err != nil {
+		m.markTerminal(j, StateFailed, "", err.Error(), "could not persist job start", 0, 0, 0, nil, nil)
+		return
+	}
 	var jobRoot string
 	if j.ComputerID != "" {
 		var backendErr error

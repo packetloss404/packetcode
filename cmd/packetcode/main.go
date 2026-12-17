@@ -108,7 +108,11 @@ func main() {
 		}
 		return
 	}
-	if err := run(*providerFlag, *modelFlag, *resumeFlag, *trustFlag, *permissionFlag, *computerFlag); err != nil {
+	if *f.continueLast && *resumeFlag != "" {
+		fmt.Fprintln(os.Stderr, "packetcode: choose either --continue or --resume ID")
+		os.Exit(2)
+	}
+	if err := run(*providerFlag, *modelFlag, *resumeFlag, *f.continueLast, *trustFlag, *permissionFlag, *computerFlag); err != nil {
 		fmt.Fprintf(os.Stderr, "packetcode: %s\n", err)
 		os.Exit(1)
 	}
@@ -129,7 +133,7 @@ func dispatchSubcommand(args []string, stdout, stderr io.Writer) (int, bool) {
 	return 0, false
 }
 
-func run(providerOverride, modelOverride, resumeID string, trust bool, permissionMode, computerName string) error {
+func run(providerOverride, modelOverride, resumeID string, continueLast, trust bool, permissionMode, computerName string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -177,7 +181,7 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 	// configured" error below instead of forcing unrelated setup.
 	// A saved session owns its provider too. An unrelated unconfigured
 	// default must not put the first-run wizard in front of --resume.
-	if shouldRunSetup(cfg, providerOverride, resumeID) {
+	if !continueLast && shouldRunSetup(cfg, providerOverride, resumeID) {
 		_, err := app.RunSetup(os.Stdin, os.Stdout, cfg, factories)
 		if err != nil {
 			return err
@@ -275,6 +279,7 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 		ProviderOverride:     providerOverride,
 		ModelOverride:        modelOverride,
 		ResumeID:             resumeID,
+		ContinueLast:         continueLast,
 		PermissionPolicy:     permissionPolicy,
 		SessionsDir:          sessionsDir,
 		BackupsDir:           backupsDir,
@@ -508,7 +513,7 @@ func run(providerOverride, modelOverride, resumeID string, trust bool, permissio
 		Hooks:             hookRunner,
 		Version:           welcomeVersion(),
 		Factories:         runtime.Factories,
-		ResumeHydrate:     resumeID != "",
+		ResumeHydrate:     runtime.Resumed,
 		AgentFactory:      runtime.NewAgent,
 	})
 	if err != nil {

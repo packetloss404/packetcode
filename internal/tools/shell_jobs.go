@@ -72,6 +72,27 @@ func ShellJobsFor(reg *Registry) *ShellJobs {
 	return nil
 }
 
+// ResetSession clears conversational tool state even when there is no
+// backup manager or local shell (for example, on an SSH workspace).
+func ResetSession(reg *Registry, sessionID string) {
+	if reg == nil {
+		return
+	}
+	if raw, ok := reg.Get("todo_write"); ok {
+		if todo, ok := raw.(*TodoWriteTool); ok {
+			todo.store.Replace(nil)
+		}
+	}
+	ResetShellJobs(reg, sessionID)
+	if raw, ok := reg.Get("read_tool_output"); ok {
+		if reader, ok := raw.(*ReadToolOutputTool); ok {
+			if cmd := shellTool(reg); cmd == nil || cmd.output != reader.store {
+				reader.store.Reset()
+			}
+		}
+	}
+}
+
 // ResetShellJobs invalidates both job IDs and previous spill handles. A
 // fork's copied history must not grant access to the original chat's logs.
 func ResetShellJobs(reg *Registry, sessionID string) {

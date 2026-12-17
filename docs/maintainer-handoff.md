@@ -274,8 +274,8 @@ The August 14–31 passes materially changed the product and supersede the old
   syntax.
 - Local command teardown now reports structured kill evidence. POSIX
   process-group release and Windows Job Objects are covered; MCP process release
-  uses the same containment primitives, while SSH teardown is still explicitly
-  unconfirmed.
+  uses the same containment primitives. SSH can verify a supervised group
+  on supported POSIX hosts. See [the SSH contract](feature-packet-computers.md).
 - ACP gained saved-session, model, usage, permission, MCP, project-file, and
   Markdown prompt-command extensions plus explicit close. Skills reach ACP
   agents through the shared index/tool path, though user-invocable skills are
@@ -509,8 +509,11 @@ For documentation changes, check:
 
 ## Recommended Next Work
 
-The authoritative queue is [backlog.md](backlog.md). The highest-leverage next
-steps are:
+Follow [the agreed backlog order](backlog.md#agreed-implementation-order).
+The first six items and the parallel SSH cancellation work are implemented
+in source. The next three are editable queues, interactive agent questions,
+then plan review and verification. Keep the following checks and dependencies
+in view as that work progresses.
 
 1. Run the [OpenSSH and Git worktree check](testing.md#openssh-and-git-worktrees)
    for remote workspace changes. The disposable server covers real SSH,
@@ -519,9 +522,8 @@ steps are:
 2. Add broader end-to-end smoke coverage for first-run setup, provider
    switching, session resume, approvals, agents, workflows, and MCP. The run
    command already has contract tests and native help smoke coverage.
-3. Return to the Bubble Tea v2 migration for enhanced key reporting and
-   synchronized output against the committed golden/protocol contract; add tall
-   approval/tool fixtures and a native ConPTY evidence lane alongside it.
+3. Cover tall approvals, keyboard scrolling, narrow terminals and native ConPTY
+   before reconsidering a Bubble Tea v2 migration.
 4. Update provider catalogue metadata, add opt-in live contract tests and
    review count caps for search and directory results.
 5. Implement Streamable HTTP MCP only against `packetcode-mcp-http-trust-v1`.

@@ -152,10 +152,23 @@ The optional `context_samples` history and `token_usage.context_estimated`
 flag are additive. Older files load without a history. Older binaries may
 discard these fields on save. Billing totals are independent of both fields.
 
+New local chats record their canonical working directory. Explicit ID
+selection or `/resume --legacy` still opens unbound local history.
+Automatic continuation requires a matching workspace. The optional
+`compaction_backup` field stores one compressed pre-compaction message list
+and a digest identifying the compacted prefix. The session and backup share
+an atomic write. Restoring advances the cache generation and preserves all
+billing counters. Older writers can discard the recovery field.
+
 ### session 1, job 1, computer registry 1, skill approvals 1, workflow 1 — initial
 
 The first versioned form of each. Records written before their format carried a
 version decode as 0 and are treated as version 1.
+
+New job records include `owner_lease`. The matching `.job.<id>.lock` file
+anchors an OS lock across JSON replacements. Missing or mismatched ownership
+evidence prevents recovery. Legacy records use the older recovery rules.
+Exit older writers before upgrading and move lock files with the job data.
 
 ### config 1 — 2026-08-30
 

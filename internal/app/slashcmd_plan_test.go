@@ -19,6 +19,7 @@ func TestPlanMode_TogglesReadOnlyAndRestores(t *testing.T) {
 	}
 
 	r.app.handleSlashCommand("plan", []string{"off"}, "/plan off")
+	convContains(t, r.app, "No plan was executed")
 	if r.app.planMode {
 		t.Fatal("plan mode should be off")
 	}

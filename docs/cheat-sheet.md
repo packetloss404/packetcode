@@ -8,6 +8,7 @@ packetcode --provider codex                     # Codex/ChatGPT login
 packetcode --provider codex --model gpt-6.3-astra
 packetcode --provider ollama                    # local Ollama, no key
 packetcode --resume <session-id>
+packetcode --continue
 packetcode --permission-mode auto               # also: ask, accept-edits, read-only, bypass
 packetcode --trust                              # bypass (deny rules still apply)
 packetcode doctor --check providers             # also: permissions, mcp
@@ -19,7 +20,7 @@ packetcode sugar login                          # optional Sugar integration
 ```
 
 Headless form: `packetcode run [--provider NAME] [--model MODEL]
-[--permission-mode MODE] [--resume ID] [--json] <prompt...>`. Approval-required
+[--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>`. Approval-required
 runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 
 ## Type these in packetcode
@@ -44,7 +45,9 @@ runs exit 3; cancellation exits 130. Plain stdout is the final response only.
 | Local shells | `/shell`, `/shell output <id>`, `/shell stop <id> --yes` |
 | Worktrees | `/worktree list`, `/worktree apply <id>`, `/worktree merge <id>`, `/worktree cleanup <id>`. Repeat with `--yes` after preview. |
 | Pending prompts | `/queue`, `/queue drop <n>`, `/queue resume`, `/queue clear` |
-| Sessions/context | `/sessions`, `/sessions resume <id>`, `/sessions rename <name>`, `/compact --keep 10` |
+| Sessions | `/new`, `/resume`, `/resume --legacy`, `/sessions`, `/sessions resume <id>`, `/sessions rename <name>` |
+| Project guidance | `/instructions review [dir]`, `/instructions allow <code>`, `/instructions refresh`, `/instructions off` |
+| Context | `/context`, `/compact --preview`, `/compact --keep 10`, `/compact --restore` |
 | Usage/recovery | `/cost`, `/cost reset --yes`, `/undo`, `/transcript` |
 | Ollama | `/ollama status`, `/ollama models`, `/ollama ps`, `/ollama pull <model>` |
 | MCP | `/mcp`, `/mcp status <name>`, `/mcp tools <name>`, `/mcp logs <name>`, `/mcp restart <name>` (stdio only) |

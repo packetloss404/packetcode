@@ -50,6 +50,8 @@ type Session struct {
 	TokenUsage        TokenUsage                 `json:"token_usage"`
 	ContextSamples    []ContextSample            `json:"context_samples,omitempty"`
 	Cost              CostInfo                   `json:"cost"`
+	// Immutable, disk-only recovery state. Never export it as chat content.
+	recovery *compactionBackup
 }
 
 // currentFormatVersion is defined by the compatibility contract rather than
@@ -57,9 +59,8 @@ type Session struct {
 // docs/compatibility.md.
 const currentFormatVersion = compat.SessionVersion
 
-// CacheState is the persisted cache lineage for a conversation. The session
-// ID remains stable across resumes; only explicit transcript compaction
-// advances the generation.
+// CacheState is the persisted cache lineage for a conversation. Compaction
+// and restoration advance the generation without changing the session ID.
 type CacheState struct {
 	CompactionGeneration int `json:"compaction_generation,omitempty"`
 }
@@ -102,15 +103,17 @@ type CostInfo struct {
 
 // Summary is a lightweight projection of Session for list views.
 type Summary struct {
-	ID           string
-	Name         string
-	UpdatedAt    time.Time
-	Provider     string
-	Model        string
-	WorkingDir   string
-	MessageCount int
-	TokenUsage   TokenUsage
-	Cost         CostInfo
+	ID                string
+	Name              string
+	UpdatedAt         time.Time
+	Provider          string
+	Model             string
+	ComputerID        string
+	WorkspaceIdentity string
+	WorkingDir        string
+	MessageCount      int
+	TokenUsage        TokenUsage
+	Cost              CostInfo
 }
 
 // Manager owns the active session and reads/writes session files.
@@ -144,34 +147,60 @@ func NewManagerWithModelToolResultLimit(dir string, limit int) *Manager {
 // New creates a fresh session with a UUID and the given provider/model
 // pair, sets it as current, and persists an initial empty record.
 func (m *Manager) New(providerSlug, model string) (*Session, error) {
+	return m.NewForWorkspace(providerSlug, model, Workspace{})
+}
+
+// Workspace is the checkout or registered SSH target a chat can operate on.
+// Leave it empty only when constructing an unbound transcript.
+type Workspace struct {
+	ComputerID        string
+	WorkingDir        string
+	WorkspaceIdentity string
+}
+
+// CanonicalLocalRoot resolves aliases without collapsing linked Git worktrees.
+func CanonicalLocalRoot(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// NewForWorkspace persists the binding in the first write. A failed create
+// leaves the previous chat active, including when replacing a deleted chat.
+func (m *Manager) NewForWorkspace(providerSlug, model string, ws Workspace) (*Session, error) {
+	if ws.ComputerID == "" && ws.WorkingDir != "" {
+		root, err := CanonicalLocalRoot(ws.WorkingDir)
+		if err != nil {
+			return nil, fmt.Errorf("bind local session: %w", err)
+		}
+		ws.WorkingDir = root
+	}
 	now := time.Now().UTC()
 	s := &Session{
-		FormatVersion: currentFormatVersion,
-		ID:            uuid.NewString(),
-		Name:          "untitled",
-		CreatedAt:     now,
-		UpdatedAt:     now,
-		Provider:      providerSlug,
-		Model:         model,
-		Messages:      []provider.Message{},
+		FormatVersion:     currentFormatVersion,
+		ID:                uuid.NewString(),
+		Name:              "untitled",
+		CreatedAt:         now,
+		UpdatedAt:         now,
+		Provider:          providerSlug,
+		Model:             model,
+		ComputerID:        ws.ComputerID,
+		WorkingDir:        ws.WorkingDir,
+		WorkspaceIdentity: ws.WorkspaceIdentity,
+		Messages:          []provider.Message{},
 	}
 	m.mu.Lock()
-	m.current = s
-	m.mu.Unlock()
-	if err := m.Save(); err != nil {
+	defer m.mu.Unlock()
+	if err := writeSessionFile(m.dir, s); err != nil {
 		return nil, err
 	}
-	// A copy, matching Current. Returning the manager's own *Session let a
-	// caller mutate state the manager guards with a mutex, from outside it --
-	// and Save writes whatever m.current points at, so such a mutation would
-	// silently persist. Current was already careful about this; New and Load
-	// were the two doors left open.
+	m.current = s
 	return cloneSession(s), nil
 }
 
-// BindWorkspace records the remote computer identity for the active session.
-// Local sessions deliberately remain unbound for backward compatibility with
-// PacketCode's historically portable local transcripts.
+// BindWorkspace records an explicit binding on an existing session.
 func (m *Manager) BindWorkspace(computerID, workingDir string, workspaceIdentity ...string) error {
 	m.mu.Lock()
 	if m.current == nil {
@@ -185,25 +214,33 @@ func (m *Manager) BindWorkspace(computerID, workingDir string, workspaceIdentity
 	return m.Save()
 }
 
-// ValidateWorkspace prevents a remote transcript from being resumed against a
-// different computer (or against the local filesystem) and prevents an older
-// local transcript from being silently attached to a remote machine.
+// ValidateWorkspace permits explicit local resume of older unbound histories.
+// Bound local sessions, including linked worktrees, require the same directory.
 func ValidateWorkspace(s *Session, computerID, workingDir string, workspaceIdentity ...string) error {
 	if s == nil {
 		return fmt.Errorf("session is nil")
 	}
 	computerID = strings.TrimSpace(computerID)
-	workingDir = strings.TrimSpace(workingDir)
 	identity := optionalIdentity(workspaceIdentity)
+	if IsJobID(s.ID) && (s.ComputerID == "" && !filepath.IsAbs(s.WorkingDir) ||
+		s.ComputerID != "" && (s.WorkingDir == "" || s.WorkspaceIdentity == "")) {
+		return fmt.Errorf("cannot verify this job's workspace. Inspect it in /jobs")
+	}
 	if s.ComputerID == "" {
 		if computerID != "" {
 			return fmt.Errorf("session %s is not bound to a Packet Computer; start a new SSH session", s.ID)
 		}
-		if s.WorkspaceIdentity == forkWorkspace {
+		if s.WorkspaceIdentity != "" && s.WorkspaceIdentity != forkWorkspace {
+			return fmt.Errorf("session %s has an unrecognized local workspace identity", s.ID)
+		}
+		if s.WorkingDir != "" || s.WorkspaceIdentity == forkWorkspace {
 			expected, err := os.Stat(s.WorkingDir)
 			actual, otherErr := os.Stat(workingDir)
 			if err != nil || otherErr != nil || !expected.IsDir() || !os.SameFile(expected, actual) {
-				return fmt.Errorf("resume this fork in its Git worktree at %s", s.WorkingDir)
+				if s.WorkspaceIdentity == forkWorkspace {
+					return fmt.Errorf("resume this fork in its Git worktree at %s", s.WorkingDir)
+				}
+				return fmt.Errorf("session %s belongs to local workspace %s", s.ID, s.WorkingDir)
 			}
 		}
 		return nil
@@ -214,7 +251,7 @@ func ValidateWorkspace(s *Session, computerID, workingDir string, workspaceIdent
 	if s.ComputerID != computerID {
 		return fmt.Errorf("session %s belongs to Packet Computer %s, not %s", s.ID, s.ComputerID, computerID)
 	}
-	if s.WorkingDir != "" && workingDir != "" && s.WorkingDir != workingDir {
+	if s.WorkingDir != "" && s.WorkingDir != workingDir {
 		return fmt.Errorf("session %s belongs to remote root %s, not %s", s.ID, s.WorkingDir, workingDir)
 	}
 	if s.WorkspaceIdentity != "" && s.WorkspaceIdentity != identity {
@@ -253,13 +290,25 @@ func (m *Manager) UsageTarget(id string) (*Manager, error) {
 
 // Load reads a session by ID and sets it as current.
 func (m *Manager) Load(id string) (*Session, error) {
+	return m.LoadChecked(id, nil)
+}
+
+// LoadChecked activates the exact snapshot that passed check. Refusing a
+// workspace or provider leaves the original chat untouched, even if its
+// file has since become unreadable.
+func (m *Manager) LoadChecked(id string, check func(*Session) error) (*Session, error) {
 	s, err := m.read(id, true)
 	if err != nil {
 		return nil, err
 	}
+	copy := cloneSession(s)
+	if check != nil {
+		if err := check(copy); err != nil {
+			return nil, err
+		}
+	}
 	m.mu.Lock()
 	m.current = s
-	copy := cloneSession(s)
 	m.mu.Unlock()
 	return copy, nil
 }
@@ -286,9 +335,11 @@ func (m *Manager) read(id string, upgrade bool) (*Session, error) {
 		return nil, fmt.Errorf("load session: %w", err)
 	}
 	var s Session
-	if err := json.Unmarshal(data, &s); err != nil {
+	record := diskSession{Session: &s}
+	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, fmt.Errorf("decode session: %w", err)
 	}
+	s.recovery = record.Recovery
 	if err := validateSessionID(s.ID); err != nil {
 		return nil, fmt.Errorf("decode session: %w", err)
 	}
@@ -490,12 +541,15 @@ func (m *Manager) ReplaceMessages(messages []provider.Message) error {
 		return fmt.Errorf("replace messages: no current session")
 	}
 	previousMessages := m.current.Messages
+	previousRecovery := m.current.recovery
+	m.current.recovery = nil
 	previousUpdatedAt := m.current.UpdatedAt
 	m.current.Messages = cloneMessages(messages)
 	ensureModelProjections(m.current.Messages, m.modelToolResultLimit)
 	m.current.UpdatedAt = time.Now().UTC()
 	if err := writeSessionFile(m.dir, m.current); err != nil {
 		m.current.Messages = previousMessages
+		m.current.recovery = previousRecovery
 		m.current.UpdatedAt = previousUpdatedAt
 		return err
 	}
@@ -505,25 +559,16 @@ func (m *Manager) ReplaceMessages(messages []provider.Message) error {
 // ReplaceMessagesAfterCompaction atomically swaps the transcript and advances
 // its cache lineage. A failed disk write rolls both changes back in memory.
 func (m *Manager) ReplaceMessagesAfterCompaction(messages []provider.Message) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.current == nil {
+	cur := m.Current()
+	if cur == nil {
 		return fmt.Errorf("replace messages after compaction: no current session")
 	}
-	previousMessages := m.current.Messages
-	previousCache := m.current.Cache
-	previousUpdatedAt := m.current.UpdatedAt
-	m.current.Messages = cloneMessages(messages)
-	ensureModelProjections(m.current.Messages, m.modelToolResultLimit)
-	m.current.Cache.CompactionGeneration++
-	m.current.UpdatedAt = time.Now().UTC()
-	if err := writeSessionFile(m.dir, m.current); err != nil {
-		m.current.Messages = previousMessages
-		m.current.Cache = previousCache
-		m.current.UpdatedAt = previousUpdatedAt
-		return err
+	plan, err := PrepareCompaction(cur.ID, cur.Messages)
+	if err != nil {
+		return fmt.Errorf("preserve original transcript: %w", err)
 	}
-	return nil
+	_, err = m.CommitCompaction(plan, messages)
+	return err
 }
 
 // List returns every session sorted newest-first.
@@ -589,18 +634,23 @@ func (m *Manager) ListWithProblems() ([]Summary, []string, error) {
 			continue
 		}
 		out = append(out, Summary{
-			ID:           s.ID,
-			Name:         s.Name,
-			UpdatedAt:    s.UpdatedAt,
-			Provider:     s.Provider,
-			Model:        s.Model,
-			WorkingDir:   s.WorkingDir,
-			MessageCount: len(s.Messages),
-			TokenUsage:   s.TokenUsage,
-			Cost:         s.Cost,
+			ID:                s.ID,
+			Name:              s.Name,
+			UpdatedAt:         s.UpdatedAt,
+			Provider:          s.Provider,
+			Model:             s.Model,
+			ComputerID:        s.ComputerID,
+			WorkspaceIdentity: s.WorkspaceIdentity,
+			WorkingDir:        s.WorkingDir,
+			MessageCount:      len(s.Messages),
+			TokenUsage:        s.TokenUsage,
+			Cost:              s.Cost,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+			return out[i].ID < out[j].ID
+		}
 		return out[i].UpdatedAt.After(out[j].UpdatedAt)
 	})
 	sort.Strings(problems)
@@ -610,6 +660,17 @@ func (m *Manager) ListWithProblems() ([]Summary, []string, error) {
 // ResolveID accepts either a full session ID (exact match) or a unique
 // 8-character prefix.
 func (m *Manager) ResolveID(ref string) (string, error) {
+	return m.resolveID(ref, true)
+}
+
+// ResolveChatID ignores job suffixes when resolving a parent chat's short
+// ID. Full job IDs remain addressable for read-only snapshot forks. Delete
+// deliberately uses ResolveID so an ambiguous target is never guessed.
+func (m *Manager) ResolveChatID(ref string) (string, error) {
+	return m.resolveID(ref, false)
+}
+
+func (m *Manager) resolveID(ref string, includeJobPrefixes bool) (string, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return "", fmt.Errorf("empty session id")
@@ -628,7 +689,7 @@ func (m *Manager) ResolveID(ref string) (string, error) {
 	}
 	var matches []string
 	for _, s := range summaries {
-		if strings.HasPrefix(s.ID, ref) {
+		if strings.HasPrefix(s.ID, ref) && (includeJobPrefixes || !IsJobID(s.ID)) {
 			matches = append(matches, s.ID)
 		}
 	}
@@ -756,7 +817,7 @@ func writeSessionFile(dir string, s *Session) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
+	data, err := json.MarshalIndent(diskSession{Session: s, Recovery: s.recovery}, "", "  ")
 	if err != nil {
 		return err
 	}

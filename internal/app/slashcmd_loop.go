@@ -148,8 +148,17 @@ func (a *App) runLoopBody(ls *loopState) tea.Cmd {
 
 	// Command bodies have no turn completion callback. The interval drives them.
 	if cmd, cargs, ok := a.slashRegistry().Parse(body); ok {
+		if cmd == "instructions" {
+			a.finishLoop(ls, "review and approve project instructions directly")
+			return nil
+		}
 		before := len(a.queuedInputs)
 		_, teacmd := a.handleSlashCommand(cmd, cargs, body)
+		// A session switch stops this loop and may restore a different
+		// chat's paused drafts. Those drafts do not belong to this loop.
+		if ls.stopped {
+			return teacmd
+		}
 		for i := before; i < len(a.queuedInputs); i++ {
 			if a.queuedInputs[i].SourceLoopID == "" {
 				a.queuedInputs[i].SourceLoopID = ls.id

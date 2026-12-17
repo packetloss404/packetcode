@@ -70,6 +70,18 @@ func (cm *ContextManager) EstimateRequest(systemPrompt string, messages []provid
 	return RequestTokens{SystemPrompt: system, Transcript: transcript, ToolSchemas: schemas, Total: system + transcript + schemas}
 }
 
+// EstimateProviderRequest includes provider-specific assistant history
+// that the neutral estimate intentionally leaves out.
+func (cm *ContextManager) EstimateProviderRequest(p provider.Provider, system string, history []provider.Message, tools []provider.ToolDefinition) RequestTokens {
+	est := cm.EstimateRequest(system, history, tools)
+	if replay, ok := p.(interface{ ReasoningReplayBytes([]provider.Message) int }); ok {
+		added := estimateChars(replay.ReasoningReplayBytes(history))
+		est.Transcript += added
+		est.Total += added
+	}
+	return est
+}
+
 // Estimate only missing counts on a completed turn. The assembled request
 // already includes system messages, projected results and the active schemas.
 func estimateMissingCounts(req provider.ChatRequest, reply provider.Message, usage *provider.Usage) session.RequestContext {
@@ -275,17 +287,22 @@ func (cm *ContextManager) CompactSession(ctx context.Context, prov provider.Prov
 // before automatic compaction so a short but token-heavy conversation does not
 // run a no-op summary request on every subsequent turn.
 func (cm *ContextManager) CanCompact(messages []provider.Message, keepRecent int) bool {
-	if keepRecent <= 0 {
-		return false
-	}
+	n, _ := cm.CompactionSplit(messages, keepRecent)
+	return n > 0
+}
+
+// CompactionSplit previews the same group-aware cut as CompactSession.
+// Neither count includes a leading system message, which is always retained.
+func (cm *ContextManager) CompactionSplit(messages []provider.Message, keepRecent int) (summarized, kept int) {
 	body := messages
 	if len(body) > 0 && body[0].Role == provider.RoleSystem {
 		body = body[1:]
 	}
-	if len(body) <= keepRecent {
-		return false
+	if keepRecent <= 0 || len(body) <= keepRecent {
+		return 0, len(body)
 	}
-	return compactTailStart(body, len(body)-keepRecent) > 0
+	n := compactTailStart(body, len(body)-keepRecent)
+	return n, len(body) - n
 }
 
 func buildSummaryPrompt(messages []provider.Message) string {

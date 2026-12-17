@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/packetcode/packetcode/internal/cost"
 	"github.com/packetcode/packetcode/internal/diaglog"
@@ -83,6 +84,7 @@ type Agent struct {
 	policyMu      sync.RWMutex
 	policy        *permissions.Policy
 	systemPrompt  string
+	projectPrompt atomic.Pointer[string]
 	hooks         *hooks.Runner
 	tokenBudget   int
 	contextMgr    *ContextManager
@@ -191,6 +193,29 @@ func (a *Agent) SetPolicy(policy *permissions.Policy) {
 	a.policyMu.Lock()
 	a.policy = policy
 	a.policyMu.Unlock()
+}
+
+// SetProjectGuidance installs a reviewed block between foreground turns.
+// An empty block restores the runtime prompt exactly. Return the effective
+// prompt so local context estimates and provider preflight agree.
+func (a *Agent) SetProjectGuidance(block string) string {
+	if block == "" {
+		a.projectPrompt.Store(nil)
+		return a.systemPrompt
+	}
+	prompt := block
+	if a.systemPrompt != "" {
+		prompt = a.systemPrompt + "\n\n" + block
+	}
+	a.projectPrompt.Store(&prompt)
+	return prompt
+}
+
+func (a *Agent) effectiveSystemPrompt() string {
+	if p := a.projectPrompt.Load(); p != nil {
+		return *p
+	}
+	return a.systemPrompt
 }
 
 func (a *Agent) currentPolicy() *permissions.Policy {
@@ -352,12 +377,13 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	}
 	if cur != nil && a.sugarCache.Enabled && prov.Slug() == sugar.Slug {
 		stablePrefixMessages := 0
-		if a.systemPrompt != "" {
+		systemPrompt := a.effectiveSystemPrompt()
+		if systemPrompt != "" {
 			stablePrefixMessages = 1
 		}
 		req.SugarCache = &provider.SugarCacheMetadata{
 			ConversationID:       cur.ID,
-			PrefixFingerprint:    provider.CachePrefixFingerprint(a.systemPrompt, req.Tools),
+			PrefixFingerprint:    provider.CachePrefixFingerprint(systemPrompt, req.Tools),
 			StablePrefixMessages: stablePrefixMessages,
 			CompactionGeneration: cur.Cache.CompactionGeneration,
 			Mode:                 a.sugarCache.Mode,
@@ -827,10 +853,10 @@ func (a *Agent) buildMessages() []provider.Message {
 
 func (a *Agent) messagesFor(cur *session.Session) []provider.Message {
 	var msgs []provider.Message
-	if a.systemPrompt != "" {
+	if prompt := a.effectiveSystemPrompt(); prompt != "" {
 		msgs = append(msgs, provider.Message{
 			Role:    provider.RoleSystem,
-			Content: a.systemPrompt,
+			Content: prompt,
 		})
 	}
 	if cur != nil {

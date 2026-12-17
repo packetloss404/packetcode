@@ -64,7 +64,7 @@ func (a *App) handleFork(args []string) (tea.Model, tea.Cmd) {
 		defer cancel()
 		msg := forkReady{request: pending, source: cur}
 		if ref != "" {
-			id, err := sm.ResolveID(ref)
+			id, err := sm.ResolveChatID(ref)
 			if err != nil {
 				msg.err = err
 				return msg
@@ -75,6 +75,11 @@ func (a *App) handleFork(args []string) (tea.Model, tea.Cmd) {
 			}
 		}
 		msg.err = session.ValidateWorkspace(msg.source, computer, root, identity)
+		// Forks of legacy transcripts get today's binding. The source
+		// snapshot is a private copy, so the original stays portable.
+		if msg.err == nil && !worktree && computer == "" && msg.source.WorkingDir == "" {
+			msg.source.WorkingDir, msg.err = session.CanonicalLocalRoot(root)
+		}
 		if msg.err != nil || !worktree {
 			return msg
 		}
@@ -129,7 +134,7 @@ func (a *App) finishFork(msg forkReady) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := a.resumeSessionByID(child.ID, "fork")
 	if active := a.deps.Sessions.Current(); active != nil && active.ID == child.ID {
-		a.conversation.AppendSystem("Fork active · original /resume " + shortID(msg.source.ID) + " · session approvals cleared")
+		a.conversation.AppendSystem("Fork active · previous chat /resume " + shortID(cur.ID) + " · session approvals cleared")
 	}
 	return a, cmd
 }

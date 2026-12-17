@@ -246,6 +246,21 @@ func MarshalChatRequest(req provider.ChatRequest) ([]byte, error) {
 	return marshalChatRequest(chatBody(req), nil)
 }
 
+// ReasoningReplayBytes measures only the added content on transports that
+// re-send assistant reasoning. Display-only summaries contribute nothing.
+func (c *Client) ReasoningReplayBytes(messages []provider.Message) int {
+	if !c.SendReasoning {
+		return 0
+	}
+	total := 0
+	for _, m := range messages {
+		if m.Role == provider.RoleAssistant && m.Reasoning != "" {
+			total += len(openTag) + len(m.Reasoning) + len(closeTag)
+		}
+	}
+	return total
+}
+
 // toWireMessages converts unified messages to the wire format. When
 // sendReasoning is set, an assistant turn's stored reasoning is re-wrapped in
 // <think> tags and prepended to its content, reconstructing the exact shape the

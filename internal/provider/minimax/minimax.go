@@ -45,8 +45,11 @@ func NewWithBaseURL(baseURL, apiKey string) *Provider {
 	return &Provider{client: client}
 }
 
-func (p *Provider) Name() string               { return displayName }
-func (p *Provider) Slug() string               { return slug }
+func (p *Provider) Name() string { return displayName }
+func (p *Provider) Slug() string { return slug }
+func (p *Provider) ReasoningReplayBytes(messages []provider.Message) int {
+	return p.client.ReasoningReplayBytes(messages)
+}
 func (p *Provider) BrandColor() lipgloss.Color { return brandColor }
 
 func (p *Provider) ValidateKey(ctx context.Context, apiKey string) error {

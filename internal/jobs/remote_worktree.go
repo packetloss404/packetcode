@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -149,9 +150,11 @@ func createRemoteWorktree(ctx context.Context, backend computers.RuntimeBackend,
 
 	command := "git -C " + quotePOSIX(repoRoot) + " worktree add -b " + quotePOSIX(branch) + " " + quotePOSIX(worktreePath) + " " + quotePOSIX(base)
 	if _, err := remoteCommandOutput(ctx, backend, command); err != nil {
-		// Remove only the exact empty directory created above. rmdir refuses
-		// non-empty paths, so a partial worktree is preserved for inspection.
-		_, _ = remoteCommandOutput(context.Background(), backend, "rmdir -- "+quotePOSIX(worktreePath))
+		// A cancelled or timed-out git process may still be using the
+		// directory. Never launch another remote command on its behalf.
+		if ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			_, _ = remoteCommandOutput(ctx, backend, "rmdir -- "+quotePOSIX(worktreePath))
+		}
 		return info, fmt.Errorf("remote git worktree add: %w", err)
 	}
 	jobRoot := worktreePath
@@ -208,9 +211,9 @@ func remoteRepoWorktreeKey(repoRoot string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// closeBackendOnCancel ensures a remote transport does not outlive its job
-// context. Close implementations must be idempotent; the worker also defers a
-// normal Close for the non-cancelled path.
+// Force-close a stalled job transport only after Execute has had time to
+// request and verify cancellation over the same connection. The worker
+// closes its own backend immediately on normal completion.
 func closeBackendOnCancel(ctx context.Context, backend computers.RuntimeBackend) func() {
 	stop := make(chan struct{})
 	done := make(chan struct{})
@@ -218,7 +221,11 @@ func closeBackendOnCancel(ctx context.Context, backend computers.RuntimeBackend)
 		defer close(done)
 		select {
 		case <-ctx.Done():
-			_ = backend.Close()
+			select {
+			case <-time.After(computers.SSHCancelDrainTimeout):
+				_ = backend.Close()
+			case <-stop:
+			}
 		case <-stop:
 		}
 	}()

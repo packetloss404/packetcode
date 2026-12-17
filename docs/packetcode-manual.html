@@ -469,6 +469,7 @@ packetcode --provider codex</code></pre>
 packetcode --provider codex
 packetcode --provider codex --model gpt-6.3-astra
 packetcode --resume &lt;session-id&gt;
+packetcode --continue
 packetcode --permission-mode ask
 packetcode --permission-mode accept-edits
 packetcode --permission-mode auto
@@ -484,7 +485,7 @@ packetcode sugar login</code></pre>
         <p><code>--provider</code> and <code>--model</code> override the saved default for one launch. <code>--resume</code> opens a saved session. <code>--trust</code> starts in Bypass Permissions mode.</p>
         <h3 id="headless-run">Headless execution</h3>
         <p>A failed run reports its session ID and an interactive resume command when a session exists. Open saved history from the same directory before continuing. Completed tool actions are not rolled back, and opening a session does not repeat the failed prompt.</p>
-        <pre><code>packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID] [--json] &lt;prompt...&gt;</code></pre>
+        <pre><code>packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] &lt;prompt...&gt;</code></pre>
         <p><code>run</code> executes one non-interactive agent turn through the provider, session, tool, policy, MCP, and compatibility runtime shared with the TUI and ACP server. The prompt is positional; stdin, <code>--trust</code>, <code>--computer</code>, and ephemeral-session modes are intentionally absent. An unavailable approval fails closed with exit 3; cancellation exits 130. Plain stdout contains only the sanitized final response. JSON is one <code>schema_version: 1</code> object with <code>ok</code>, session/provider/model identity, output, total elapsed milliseconds, per-run input/output/cache usage, and an error on failure.</p>
       </section>
 
@@ -680,13 +681,22 @@ action = "ask"</code></pre>
       <section id="sessions" aria-labelledby="sessions-title">
         <h2 id="sessions-title"><span class="section-no">05</span><a class="anchor-link" href="#sessions">Sessions, context, cost, and recovery</a></h2>
         <h3 id="session-management">Manage saved sessions</h3>
-        <pre><code>/sessions
+        <p>Start a fresh chat with <code>/new</code>. Type in the <code>/resume</code> picker to search this workspace. Linked worktrees and SSH targets have separate histories. Use <code>/resume --legacy</code> for older unbound local conversations. Switching chats clears temporary approvals, bypass, loops and tool handles. Manual drafts stay paused with their original chat until exit.</p>
+        <p>Use <code>packetcode --continue</code> or <code>packetcode run --continue "summarize the tests"</code> to reopen the last nonempty chat in the current workspace. This skips job transcripts and unbound history. Choose <code>--resume ID</code> for an explicit selection.</p>
+        <p>Inspect background transcripts with <code>/jobs</code>. Use <code>/fork &lt;full-job-session-id&gt;</code> to copy a snapshot in a matching workspace. Workers retain ownership of their original transcripts.</p>
+        <pre><code>/new
+/resume
+/resume --legacy
+/sessions
 /sessions resume &lt;id-or-unique-prefix&gt;
 /sessions rename Fix authentication race
 /sessions delete &lt;id-or-prefix&gt; --yes</code></pre>
         <p>Sessions are listed newest first. Resume and delete accept a full ID or unique prefix. Deletion is irreversible and requires <code>--yes</code>; deleting the active session first creates a replacement.</p>
 
+        <h3 id="project-guidance">Review project guidance</h3>
+        <p>In a local chat, use <code>/instructions review</code> to inspect the AGENTS.md files from the workspace root to the launch directory. Use <code>/instructions review internal/app</code> for a different subtree. Enter <code>/instructions allow &lt;code&gt;</code> with the displayed code to include the reviewed text in foreground requests for this chat. This grants no tool permissions. Changed files require fresh review. Use <code>/instructions refresh</code> to check again or <code>/instructions off</code> to disable.</p>
         <h3 id="context-model">Understand the counters</h3>
+        <p><code>/context</code> shows local estimates for the system prompt, history and tool schemas alongside the latest recorded request counts. Cached input and reasoning are included in those counts.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Counter</th><th>Meaning</th></tr></thead>
@@ -700,8 +710,12 @@ action = "ask"</code></pre>
         <p>The request estimate includes the system prompt, transcript, tool arguments/results, tool schemas, and pending additions such as expanded <code>@file</code> context. Unknown model windows cannot show a meaningful percentage.</p>
 
         <h3 id="compaction">Compact long conversations</h3>
-        <pre><code>/compact
-/compact --keep 15</code></pre>
+        <pre><code>/context
+/compact --preview --keep 15
+/compact
+/compact --keep 15
+/compact --restore</code></pre>
+        <p>The preview is local. Each successful compaction saves one recovery copy in the session, up to 64 MiB of JSON and 16 MiB compressed. If the copy cannot be saved, the original stays intact. Restore recovers that history and keeps later turns without replaying tools or duplicating charges. It consumes the copy.</p>
         <p>Budgeted jobs and workflows stop when provider usage is unconfirmed. Parents release their worker slot while waiting on children. A generation with uncertain delivery is never automatically replayed. Anthropic output follows model limits and estimated remaining space. Set <code>max_tokens</code> under <code>[providers.anthropic]</code> to lower the ceiling.</p>
         <p>Compaction makes a real request to the active model, records that request's usage, summarizes older history, and preserves the chosen recent tail plus complete tool-call/result groups. The default keeps 10 recent messages. Automatic compaction checks the threshold before prompts and between tool rounds. At capacity it can keep a shorter tail. If an automatic summary fails, <code>/queue resume</code> skips the summary once for that prompt. <kbd>Ctrl</kbd>+<kbd>C</kbd> cancels an in-progress compaction.</p>
         <p>Older oversized tool results may be shortened only in the model-facing copy; complete persisted transcript content remains available.</p>
@@ -1012,7 +1026,7 @@ Bubble Tea app ---- provider registry ---- active model stream
           <li>Read tools bound output and avoid binary content where appropriate.</li>
           <li>Permission policy gates invocation; an allowed process runs with your account's authority.</li>
           <li><code>execute_command</code>, hooks, statusline commands, and MCP servers are not OS-sandboxed.</li>
-          <li>Cancelled local commands report the teardown mechanism, confirmation state, and surviving PIDs. POSIX process groups and Windows Job Objects provide that evidence; SSH teardown remains explicitly unconfirmed.</li>
+          <li>Cancelled local commands report teardown evidence from POSIX process groups or Windows Job Objects. On SSH hosts with <code>/usr/bin/python3</code>, PacketCode can verify an empty supervised process group. Check unconfirmed outcomes and detached processes manually.</li>
           <li>Worktrees isolate repository files, not network access, credentials, or arbitrary paths reachable by an allowed shell.</li>
           <li>Custom model endpoints receive system instructions, conversation content, tool schemas, and tool results.</li>
           <li><code>@file</code> expansion sends the selected file content to the active provider.</li>
@@ -1197,7 +1211,9 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/loop [interval] &lt;prompt|/command&gt;</code></td><td>Repeat work; use <code>list</code> or <code>stop</code>.</td></tr>
               <tr><td><code>/queue [drop &lt;n&gt;|resume|clear]</code></td><td>Inspect, resume, or clear queued foreground prompts.</td></tr>
               <tr><td><code>/sessions</code>, <code>resume</code>, <code>rename</code>, <code>delete &lt;id&gt; --yes</code></td><td>Manage saved sessions.</td></tr>
-              <tr><td><code>/compact [--keep N]</code>, <code>/cost [reset [--yes]]</code>, <code>/undo</code></td><td>Manage context, usage, and latest native backup.</td></tr>
+              <tr><td><code>/new</code>, <code>/resume</code>, <code>/instructions</code></td><td>Start or select a chat and inspect project guidance.</td></tr>
+              <tr><td><code>/context</code>, <code>/compact [--preview] [--keep N]</code>, <code>/compact --restore</code></td><td>Check token counts, preview, compact or recover history.</td></tr>
+              <tr><td><code>/cost [reset [--yes]]</code>, <code>/undo</code></td><td>Manage usage and latest native backup.</td></tr>
               <tr><td><code>/plan [on|off]</code>, <code>/permissions ...</code>, <code>/trust [on|off]</code></td><td>Control session policy.</td></tr>
               <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;]</code></td><td>Inspect or manage Ollama.</td></tr>
               <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect, or restart stdio MCP servers.</td></tr>

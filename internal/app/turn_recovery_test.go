@@ -14,6 +14,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/session"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
 )
 
@@ -172,7 +173,9 @@ func TestCompactionSaveFailurePausesPendingPrompts(t *testing.T) {
 	require.NoError(t, os.Mkdir(path, 0o700))
 	r.app.streaming = true
 	r.app.queueInput("pending")
-	r.app.handleCompactDone(compactDoneMsg{sessionID: cur.ID, after: []provider.Message{{Role: provider.RoleUser, Content: "summary"}}})
+	plan, err := session.PrepareCompaction(cur.ID, cur.Messages)
+	require.NoError(t, err)
+	r.app.handleCompactDone(compactDoneMsg{sessionID: cur.ID, plan: plan, after: []provider.Message{{Role: provider.RoleUser, Content: "summary"}}})
 	require.True(t, r.app.queuePaused)
 	require.Len(t, r.app.queuedInputs, 1)
 	convContains(t, r.app, "compact: save failed")
@@ -187,10 +190,21 @@ func TestSessionSwitchDoesNotResumePausedQueue(t *testing.T) {
 	require.NoError(t, err)
 	r.app.queueInput("old pending prompt")
 	r.app.pauseQueuedInputs()
+	r.app.handleLoopCommand([]string{"1m", "repeat"})
+	require.Len(t, r.app.queuedInputs, 2)
 	r.app.resumeSessionByID(next.ID, "resume")
 	require.Equal(t, next.ID, r.sessions.Current().ID)
+	require.False(t, r.app.queuePaused)
+	require.Empty(t, r.app.queuedInputs)
+	require.Empty(t, r.app.loops)
+	_, cmd := r.app.updateInner(loopTickMsg{id: "loop1"})
+	require.Nil(t, cmd)
+	r.app.handleQueueCommand([]string{"resume"})
+	require.False(t, r.app.streaming)
+	r.app.resumeSessionByID(previous, "resume")
 	require.True(t, r.app.queuePaused)
 	require.Len(t, r.app.queuedInputs, 1)
+	require.Equal(t, "old pending prompt", r.app.queuedInputs[0].Text)
 	require.False(t, r.app.streaming)
 }
 

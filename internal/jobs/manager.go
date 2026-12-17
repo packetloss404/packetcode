@@ -245,6 +245,7 @@ type Manager struct {
 	verifyRoots    map[string]worktreeBinding
 	persistMu      sync.Mutex
 	persistSeq     map[string]int64
+	persistLeases  map[string]*jobLease
 	persistPending map[string]persistedJob
 	persistTimers  map[string]*time.Timer
 	persistDelay   time.Duration
@@ -300,6 +301,7 @@ func NewManager(cfg Config) (*Manager, int, error) {
 		worktreeRoots:  map[string]worktreeBinding{},
 		verifyRoots:    map[string]worktreeBinding{},
 		persistSeq:     map[string]int64{},
+		persistLeases:  map[string]*jobLease{},
 		persistPending: map[string]persistedJob{},
 		persistTimers:  map[string]*time.Timer{},
 		persistDelay:   100 * time.Millisecond,
@@ -673,30 +675,43 @@ func (m *Manager) MarkResultInjected(id string) (Result, bool) {
 	return m.markResultStatus(id, ResultStatusInjected)
 }
 
-// InjectResult atomically appends a terminal result through consume and marks
-// it injected. If consume fails, the result remains pending/seen so the user can
-// retry or ignore it later.
+// InjectResult reserves the result before calling consume. A failed consumer
+// leaves it available for an explicit retry.
 func (m *Manager) InjectResult(id string, consume func(Result) error) (Result, bool, error) {
 	if consume == nil {
 		return Result{}, false, fmt.Errorf("nil result consumer")
 	}
 	m.mu.Lock()
 	j, ok := m.jobs[id]
-	if !ok || !j.State.IsTerminal() {
+	if !ok || !j.State.IsTerminal() || j.injecting {
 		m.mu.Unlock()
 		return Result{}, false, nil
 	}
-	current := normalizeResultStatus(j.ResultStatus)
-	if resultStatusFinal(current) {
+	if resultStatusFinal(j.ResultStatus) {
 		res := resultFromJob(j)
 		m.mu.Unlock()
 		return res, false, nil
 	}
+	lease, err := m.claimInjectionLocked(j)
 	res := resultFromJob(j)
-	if err := consume(res); err != nil {
+	if err != nil || resultStatusFinal(j.ResultStatus) {
 		m.mu.Unlock()
 		return res, false, err
 	}
+	j.injecting = true
+	m.mu.Unlock()
+	// Keep the per-job lease through the terminal write, but never run
+	// application code under either manager mutex.
+	defer func() {
+		lease.release()
+		m.mu.Lock()
+		j.injecting = false
+		m.mu.Unlock()
+	}()
+	if err := consume(res); err != nil {
+		return res, false, err
+	}
+	m.mu.Lock()
 	j.ResultStatus = ResultStatusInjected
 	m.stampSnapshotLocked(j, time.Now().UTC(), "result injected", "", false, false)
 	m.removeQueuedResultLocked(id)
@@ -705,9 +720,47 @@ func (m *Manager) InjectResult(id string, consume func(Result) error) (Result, b
 	persisted := toPersisted(j)
 	m.mu.Unlock()
 
-	_ = m.savePersistedSnapshot(persisted)
+	m.persistMu.Lock()
+	if lease != nil {
+		// On storage failure, keep the lease with the pending snapshot
+		// until a successful retry. The session already contains the result.
+		m.persistLeases[id] = lease
+		lease = nil
+	}
+	err = m.savePersistedSnapshotLocked(persisted)
+	m.persistMu.Unlock()
 	m.fanOut(snap, subs)
-	return res, true, nil
+	return res, true, err
+}
+
+// Caller holds m.mu. Check durable finality before making a side effect.
+func (m *Manager) claimInjectionLocked(j *Job) (*jobLease, error) {
+	if m.cfg.JobsDir == "" {
+		return nil, nil
+	}
+	// A newly finished job can be visible just before its owner writes the
+	// terminal snapshot. Finish that transition before taking a result lease.
+	m.persistMu.Lock()
+	if m.persistLeases[j.ID] != nil {
+		if err := m.savePersistedSnapshotLocked(toPersisted(j)); err != nil {
+			m.persistMu.Unlock()
+			return nil, err
+		}
+	}
+	m.persistMu.Unlock()
+	latest, lease, err := lockTerminal(m.cfg.JobsDir, j.ID, j.ownerLease, j.Recovered)
+	if err != nil {
+		return nil, err
+	}
+	j.ResubmittedAs = latest.ResubmittedAs
+	j.Seq = max(j.Seq, latest.Seq)
+	if status := parseResultStatus(latest.ResultStatus); resultStatusFinal(status) {
+		j.ResultStatus = status
+		m.removeQueuedResultLocked(j.ID)
+		lease.release()
+		return nil, nil
+	}
+	return lease, nil
 }
 
 // Result returns the current terminal result payload without changing
@@ -731,7 +784,7 @@ func (m *Manager) markResultStatus(id string, status ResultStatus) (Result, bool
 	status = normalizeResultStatus(status)
 	m.mu.Lock()
 	j, ok := m.jobs[id]
-	if !ok || !j.State.IsTerminal() {
+	if !ok || !j.State.IsTerminal() || j.injecting {
 		m.mu.Unlock()
 		return Result{}, false
 	}
@@ -783,8 +836,13 @@ func (m *Manager) DrainResults(n int) []Result {
 	toSave := make([]persistedJob, 0, n)
 	var snaps []Snapshot
 	subs := snapshotCallbacks(m.subscribers)
+	kept := m.results[:0]
 	for _, r := range m.results[:n] {
 		if j := m.jobs[r.JobID]; j != nil && j.State.IsTerminal() {
+			if j.injecting {
+				kept = append(kept, r)
+				continue
+			}
 			j.ResultStatus = ResultStatusInjected
 			m.stampSnapshotLocked(j, time.Now().UTC(), "result injected", "", false, false)
 			out = append(out, resultFromJob(j))
@@ -795,7 +853,7 @@ func (m *Manager) DrainResults(n int) []Result {
 			out = append(out, r)
 		}
 	}
-	m.results = m.results[n:]
+	m.results = append(kept, m.results[n:]...)
 	m.mu.Unlock()
 
 	for _, p := range toSave {
@@ -905,6 +963,9 @@ func (m *Manager) WaitForJobContext(ctx context.Context, id string) (Result, boo
 // queued result for that job, if markTerminal has already enqueued it.
 // Caller must hold m.mu for writing.
 func (m *Manager) consumeResultLocked(j *Job, status ResultStatus) Result {
+	if j.injecting {
+		return resultFromJob(j)
+	}
 	j.ResultStatus = normalizeResultStatus(status)
 	m.stampSnapshotLocked(j, time.Now().UTC(), "result "+j.ResultStatus.String(), "", false, false)
 	for i, r := range m.results {
@@ -1016,6 +1077,10 @@ func resultFromJob(j *Job) Result {
 // receive a *SpawnError (not a generic error) so they can switch on
 // Code without string parsing.
 func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
+	return m.spawn(req, "")
+}
+
+func (m *Manager) spawn(req SpawnRequest, resubmitOf string) (Snapshot, *SpawnError) {
 	depth := req.ParentDepth
 	if req.ParentJobID != "" {
 		// When spawned by another job, depth is parent + 1.
@@ -1050,9 +1115,16 @@ func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
 		return Snapshot{}, perr
 	}
 
-	id := newShortID()
-	for _, exists := m.jobs[id]; exists; _, exists = m.jobs[id] {
-		id = newShortID()
+	previous, claim, perr := m.claimResubmitLocked(resubmitOf, workspace)
+	if perr != nil {
+		m.mu.Unlock()
+		return Snapshot{}, perr
+	}
+	defer claim.release()
+	id, token, lease, err := m.reserveIDLocked()
+	if err != nil {
+		m.mu.Unlock()
+		return Snapshot{}, &SpawnError{Code: "persistence_failed", Reason: err.Error()}
 	}
 
 	mainID := "main"
@@ -1066,12 +1138,15 @@ func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
 	now := time.Now().UTC()
 	job := &Job{
 		ID:                id,
+		ownerLease:        token,
+		ResubmitOf:        resubmitOf,
 		SessionID:         subID,
 		ParentJobID:       req.ParentJobID,
 		summarized:        req.Summarized,
 		Prompt:            req.Prompt,
 		Provider:          binding.provider,
 		Model:             binding.model,
+		boundProvider:     binding.snapshot,
 		modelNotices:      binding.notices,
 		State:             StateQueued,
 		CreatedAt:         now,
@@ -1088,21 +1163,19 @@ func (m *Manager) Spawn(req SpawnRequest) (Snapshot, *SpawnError) {
 		// section, so the field is never reassigned once the worker starts.
 		todos: tools.NewTodoStore(),
 	}
-	if m.cfg.Registry != nil {
-		p, _ := m.cfg.Registry.Get(job.Provider)
-		if snapshot, ok := p.(interface{ ForJob() provider.Provider }); ok {
-			job.boundProvider = snapshot.ForJob()
-		}
-	}
 	m.stampSnapshotLocked(job, now, "queued", req.Prompt, false, false)
 	// Do not start work that cannot be recovered. Keep the job private until
 	// its initial record is durable, while the manager lock excludes shutdown.
-	if err := m.savePersistedSnapshotImmediate(toPersisted(job)); err != nil {
-		m.persistMu.Lock()
-		delete(m.persistPending, id)
-		m.persistMu.Unlock()
+	if err := m.persistNewJobLocked(job, previous); err != nil {
+		lease.release()
 		m.mu.Unlock()
 		return Snapshot{}, &SpawnError{Code: "persistence_failed", Reason: err.Error()}
+	}
+	if lease != nil {
+		m.persistMu.Lock()
+		m.persistLeases[id] = lease
+		m.persistSeq[id] = job.Seq
+		m.persistMu.Unlock()
 	}
 	// Allocate the per-job ctx and cancel func eagerly so /cancel works
 	// while the job is still in StateQueued (i.e. before its worker has
@@ -1177,6 +1250,7 @@ func (m *Manager) buildJobProviderRegistry(j *Job) (*provider.Registry, error) {
 type modelBinding struct {
 	provider, model string
 	notices         []string
+	snapshot        provider.Provider
 }
 
 // SetProviderDefaultModel records the model to use when a job names a
@@ -1236,6 +1310,10 @@ func (m *Manager) resolveProviderModel(req SpawnRequest) (modelBinding, *SpawnEr
 		// Capture the job's notices before a foreground model or effort change.
 		if n, ok := prov.(provider.ModelNoticer); ok {
 			binding.notices = slices.Clone(n.ModelNotices(modelID))
+		}
+		// Freeze the validated provider before entering the commit lock.
+		if snapshot, ok := prov.(interface{ ForJob() provider.Provider }); ok {
+			binding.snapshot = snapshot.ForJob()
 		}
 	}
 	binding.model = modelID
@@ -1411,11 +1489,11 @@ func (m *Manager) markTerminalCause(j *Job, newState State, cause AbandonCause, 
 }
 
 // markRunning flips the job from Queued to Running and fans out.
-func (m *Manager) markRunning(j *Job) {
+func (m *Manager) markRunning(j *Job) error {
 	m.mu.Lock()
 	if j.State.IsTerminal() {
 		m.mu.Unlock()
-		return
+		return errors.New("job is already terminal")
 	}
 	j.State = StateRunning
 	now := time.Now().UTC()
@@ -1425,8 +1503,11 @@ func (m *Manager) markRunning(j *Job) {
 	snap := snapshotOf(j)
 	persisted := toPersisted(j)
 	m.mu.Unlock()
-	_ = m.savePersistedSnapshotImmediate(persisted)
+	if err := m.savePersistedSnapshotImmediate(persisted); err != nil {
+		return err
+	}
 	m.fanOut(snap, subs)
+	return nil
 }
 
 func (m *Manager) updateActivity(j *Job, activity, message string, needsInput, needsApproval bool) {
@@ -1535,7 +1616,7 @@ func (m *Manager) savePersistedSnapshotLocked(p persistedJob) error {
 		}
 		return nil
 	}
-	if err := savePersistedSnapshot(m.cfg.JobsDir, p); err != nil {
+	if err := saveJobUpdate(m.cfg.JobsDir, p, m.persistLeases[p.ID] != nil); err != nil {
 		// Retain the newest failed write for the next update or shutdown to
 		// retry. A failed write must not advance the durable sequence or be
 		// forgotten before Shutdown can report the outstanding failure.
@@ -1546,6 +1627,10 @@ func (m *Manager) savePersistedSnapshotLocked(p persistedJob) error {
 	}
 	if p.Seq > m.persistSeq[p.ID] {
 		m.persistSeq[p.ID] = p.Seq
+	}
+	if parseState(p.State).IsTerminal() {
+		m.persistLeases[p.ID].release()
+		delete(m.persistLeases, p.ID)
 	}
 	if pending, ok := m.persistPending[p.ID]; ok && pending.Seq <= p.Seq {
 		delete(m.persistPending, p.ID)

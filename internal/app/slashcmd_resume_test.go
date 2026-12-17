@@ -29,7 +29,7 @@ func TestResume_NoSavedSessionsReportsInsteadOfOpening(t *testing.T) {
 // The bare form opens a picker over saved sessions.
 func TestResume_OpensAPickerOverSavedSessions(t *testing.T) {
 	rig := newTestApp(t)
-	if _, err := rig.app.deps.Sessions.New("fake", "fake-model"); err != nil {
+	if _, err := rig.app.deps.Sessions.NewForWorkspace("fake", "fake-model", rig.app.workspace()); err != nil {
 		t.Fatalf("New: %v", err)
 	}
 

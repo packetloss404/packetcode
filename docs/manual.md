@@ -118,7 +118,7 @@ packetcode acp
 packetcode sugar login
 ```
 
-`--provider` and `--model` override the saved default for this launch. `--resume` accepts a saved session ID. `--trust` starts in Bypass Permissions mode, so use it only in a project you trust.
+`--provider` and `--model` override the saved default for this launch. Choose `--resume ID` for a specific chat or `--continue` for the latest nonempty chat in the current workspace. `--trust` starts in Bypass Permissions mode, so use it only in a project you trust.
 
 The default invocation opens the TUI. The five public command families are
 `run` (one headless agent turn), `doctor` (diagnostics), `skills` (Agent Skills
@@ -131,7 +131,7 @@ flags.
 Use `run` from scripts, CI, benchmarks, or another agent:
 
 ```text
-packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID] [--json] <prompt...>
+packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json] <prompt...>
 ```
 
 It shares provider, session, tool, policy, MCP, and compatibility setup with the
@@ -446,7 +446,9 @@ Plan the migration and identify every affected file.
 Implement the plan.
 ```
 
-Bare `/plan` toggles the mode. You must finish or cancel an active foreground turn before changing Plan mode with the command.
+Bare `/plan` toggles the mode. Finish or cancel the foreground turn first.
+`/plan off` restores the previous permission profile. Send a separate prompt
+when you want the agent to proceed. Existing approvals still apply.
 
 ## 4. Providers, Models, and Reasoning Effort
 
@@ -556,6 +558,17 @@ For [context diagnostics](testing.md#context-token-accounting), the session file
 
 ### Manage sessions
 
+Use `/new` for a fresh conversation in this workspace. Open `/resume` and
+type a name, ID or model to search. Linked worktrees have separate histories.
+SSH history is scoped to the registered machine, endpoint identity and root.
+`/resume --legacy` shows older unbound local chats. Check their contents
+before using them in the current project.
+
+Changing chats clears temporary grants, bypass, project guidance, loop and
+goal state, todos and shell output handles. Deny rules remain in force.
+Queued manual prompts stay with the old chat in memory until exit. Use
+`/queue` and `/queue resume` after returning. Deleting a chat drops its drafts.
+
 ```text
 /sessions
 /sessions resume <id-or-unique-prefix>
@@ -565,18 +578,62 @@ For [context diagnostics](testing.md#context-token-accounting), the session file
 
 The list is newest first. Resume and delete accept a full ID or unique eight-character prefix. Renaming changes the current session. Deletion is irreversible and refuses to proceed without `--yes`; deleting the active session creates a replacement session first.
 
+Background transcripts belong to their workers. Use `/jobs` to inspect
+them or `/fork <full-job-session-id>` for a snapshot in a verified matching
+workspace. A chat's short resume ID ignores job suffixes. Use the full
+session ID for deletion when a prefix also matches job records.
+
 You can also resume directly at startup:
 
 ```bash
 packetcode --resume <session-id>
+packetcode --continue
+packetcode run --continue "Summarize the outstanding tests"
 ```
+
+`--continue` skips empty, background job and unbound histories. It stops with
+an error if no eligible chat exists. Choose either `--continue` or `--resume`.
+
+### Review project guidance
+
+In a local interactive chat, `/instructions` shows the applicable `AGENTS.md`
+files. Use `/instructions review` to inspect the quoted, redacted text from
+the project root through the launch directory. For a different subtree, use
+`/instructions review internal/app`. More specific guidance applies within
+its directory. The chain is limited to 32 KiB and 32 nested directories.
+Symbolic links and non-regular files are refused.
+
+Type `/instructions allow <code>` with the displayed one-time code to send
+that guidance with foreground prompts in this chat. This grants no tool
+permissions. `/trust` controls bypass separately. Use `/instructions refresh`
+to recheck files or `/instructions off` to disable guidance. A changed chain
+is disabled before the next turn and requires a fresh review. Background
+jobs, SSH, headless runs and ACP do not inherit the approval.
 
 ### Compact long conversations
 
 ```text
+/context
+/compact --preview --keep 15
 /compact
 /compact --keep 15
+/compact --restore
 ```
+
+`/context` estimates system instructions, saved history and tool schemas
+locally. The history estimate includes reasoning replayed by MiniMax.
+Compare these with the last recorded request. Cached tokens and
+reasoning are subsets of those counts. `/compact --preview` shows the actual
+cut without a model call, including any complete tool groups crossing it.
+
+Each successful compaction saves one recovery copy inside the session file.
+`/compact --restore` replaces the summary with the prior messages and keeps
+later turns. It sends no requests, runs no tools and preserves charges. Stop
+active goals and loops first. Restoring consumes the copy. The next compaction
+can replace it. If the original exceeds 64 MiB of JSON or 16 MiB compressed,
+PacketCode skips the summary request and keeps the original. A later disk
+write failure can still leave a charge for a completed request. Deleting
+the session also deletes its recovery copy.
 
 Compaction summarizes older history while keeping complete recent exchanges. The default is to preserve 10 recent messages. Automatic compaction checks the configured threshold before interactive prompts and between tool rounds. If the next request would fill the window, PacketCode can keep a shorter tail with the latest complete tool exchange. A provider stall or Ctrl+C can interrupt a summary. Active summaries have no fixed two-minute limit.
 
@@ -1187,9 +1244,10 @@ Type `/` or run `/help` for the runtime command list. Check custom command filen
 
 When cancellation interrupts a local command, the result names the teardown
 mechanism, whether the process tree was confirmed stopped, and any surviving
-PIDs. POSIX process groups and Windows Job Objects supply that evidence. SSH
-can only signal the channel leader, so remote teardown is reported as
-unconfirmed and detached descendants may require operator cleanup.
+PIDs. POSIX process groups and Windows Job Objects supply that evidence.
+On SSH hosts with `/usr/bin/python3`, PacketCode can verify that the remote
+process group stopped. Detached processes can survive. Check the host after
+an unconfirmed result, including on systems without that interpreter.
 
 Background jobs are separate from foreground generation. Cancel them explicitly before exiting when you do not want them to continue during shutdown:
 
@@ -1241,11 +1299,14 @@ Before destructive or broad work, a safe rhythm is:
 | `/workflows [run [--computer name] <name>\|validate <name>\|list\|stop [id\|all]\|<id>]` | Validate, run, or inspect local or remote workflows. |
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop [id\|all]`. |
 | `/queue [drop <n>\|resume\|clear]` | Inspect, resume, or clear queued foreground prompts. |
+| `/new`, `/resume [id\|--legacy]` | Start a chat or search saved sessions. |
+| `/instructions [review [dir]\|allow <code>\|refresh\|off]` | Inspect or enable local project guidance. |
 | `/sessions` | List sessions. |
 | `/sessions resume <id>` | Resume by full ID or unique prefix. |
 | `/sessions rename <name>` | Rename the current session. |
 | `/sessions delete <id> --yes` | Irreversibly delete a session. |
-| `/compact [--keep N]` | Summarize older context. |
+| `/context` | Inspect the local breakdown and last recorded request. |
+| `/compact [--preview] [--keep N]`, `/compact --restore` | Preview, summarize or recover history. |
 | `/undo` | Restore the latest native file backup. |
 | `/cost [reset [--yes]]` | Show or reset tracked API cost. |
 | `/plan [on\|off]` | Toggle read-only planning mode. |
