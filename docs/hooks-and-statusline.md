@@ -141,7 +141,7 @@ Tool hook stdin:
 ```
 
 Stdout and stderr are capped at 64 KB per hook or statusline command.
-Source builds after v0.8.0 mask known credentials on both output channels.
+PacketCode v0.9.0 and later mask known credentials on both output channels.
 Hook errors show the hook's one-based position in its event list. Inspect the
 matching configuration entry locally. Commands still run with your account's
 access. See [output redaction](security.md#output-redaction) for limitations.

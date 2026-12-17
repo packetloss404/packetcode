@@ -5,6 +5,8 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-17
+
 ### Added
 
 - Opt into a Linux shell sandbox with `[sandbox] profile = "read-only"` or

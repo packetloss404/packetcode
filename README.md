@@ -14,15 +14,17 @@ Codex subscription, another hosted provider, or a local model through Ollama or 
 [User manual](docs/manual.md)
 
 **[Download the latest release](https://github.com/packetloss404/packetcode/releases/latest)**
-for macOS, Windows, or Linux. Version 0.8.0 adds optional
-[SubQ Savant](docs/providers.md#subq-savant) support with a 4M-token context
-window, streaming tool calls and adjustable reasoning. Your existing provider
-selection stays the same. See the [changelog](CHANGELOG.md).
+for macOS, Windows, or Linux. **PacketCode 0.9.0** keeps productive tasks
+running past 25 tool rounds and groups routine activity into a quieter view.
+Use `/steer` to guide a running task, `/diff` to inspect its changes and
+`/rewind` to recover eligible edits, including changes made by local commands.
 
-**In the [source build](#build-from-source)** you can recover local shell
-edits with `/rewind`, manage background commands with `/shell` and bring
-a write agent's changes back with `/worktree`. The [unreleased changes](CHANGELOG.md#unreleased)
-also include optional language-server checks and protection against stale edits.
+Resume the last chat in this project with `packetcode --continue`. Manage
+background commands with `/shell` and bring a write agent's changes back
+with `/worktree`. You can also opt into [LM Studio discovery](docs/configuration.md#local-discovery),
+[Streamable HTTP MCP](docs/mcp.md#streamable-http) and a
+[Linux shell sandbox](docs/security.md#local-shell-sandbox).
+See the [full changelog](CHANGELOG.md#090---2026-12-17).
 
 ## Quick start
 
@@ -139,16 +141,16 @@ PacketADE also checks that documented location.
 
 To pin a version, check that its tag appears on the
 [releases page](https://github.com/packetloss404/packetcode/releases) first.
-For example, to install v0.8.0 on macOS or Linux, run
+For example, to install v0.9.0 on macOS or Linux, run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.8.0 bash
+curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.9.0 bash
 ```
 
 On Windows, run
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.8.0
+& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.9.0
 ```
 
 Set a version for scripts that need a fixed release. Omit it to install the
@@ -1044,7 +1046,7 @@ See [MCP servers](docs/mcp.md), [Hooks and statusline](docs/hooks-and-statusline
 - PacketCode is pre-1.0. Inspect proposed commands and edits before approving.
   Hosted providers receive the context you send. Review [security](docs/security.md)
   before enabling hooks, MCP servers, or remote execution.
-- Source builds mask known credentials in selected output paths. Review the
+- PacketCode masks known credentials in selected output paths. Review the
   [redaction limits](docs/security.md#output-redaction) before sharing job
   records, transcripts or logs.
 - A background job cannot keep running after the CLI exits. Inspect abandoned

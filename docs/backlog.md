@@ -23,7 +23,7 @@ decision or an external dependency. This is the local engineering backlog.
 | Area | Priority and status | Completion criteria and dependencies |
 | --- | --- | --- |
 | Release blockers | P0 · per release | Complete the [clean native checks](testing.md#publication-gate) and verify the signed artifacts on the exact release commit. |
-| Reliability and daily use | P1–P3 · implemented, unreleased | Items 1–19 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Verify platform prerequisites before release. |
+| Reliability and daily use | P1–P3 · v0.9.0 | Items 1–19 in [the agreed sequence](#agreed-implementation-order) have local regression coverage. Verify platform prerequisites before release. |
 | Remote workspaces | P1 · implemented for supervised groups | [OpenSSH and worktree checks](testing.md#openssh-and-git-worktrees) cover remote child termination and transport reuse. Detached descendants remain outside the guarantee. |
 | Infrastructure | P2 · needs credentials | Validate signed, notarized Mac and Authenticode Windows binaries on clean machines. Depends on certificate access and a Windows signing integration. |
 | Interface and accessibility | P2 · partial | Tall approval and narrow-screen keyboard cases have component coverage. Check native Windows console behavior before migrating terminal libraries. |
@@ -37,7 +37,7 @@ decision or an external dependency. This is the local engineering backlog.
 The December 16 review compared Codex CLI, Claude Code, Gemini CLI, GitHub
 Copilot CLI, OpenCode, Crush and Aider against PacketCode. This ordering takes
 precedence across the topic sections below. Items 1–19 and the parallel SSH
-P1 are implemented in [Unreleased](../CHANGELOG.md#unreleased). See
+P1 are included in [v0.9.0](../CHANGELOG.md#090---2026-12-17). See
 [test coverage](testing.md#workspace-and-context-regressions) and the limits
 under [Packet Computers](#packet-computers). The release gate still applies.
 

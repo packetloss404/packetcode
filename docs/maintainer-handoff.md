@@ -1,6 +1,6 @@
 # Packetcode Maintainer Handoff
 
-Updated 2026-12-16
+Updated 2026-12-17
 
 ## December 2026 state
 
@@ -19,7 +19,13 @@ signed checksums. The [gallery captures](images/README.md) use the published
 Linux x86-64 executable. Run all three native checks again on the next
 release commit.
 
-### Unreleased CLI work
+### PacketCode v0.9.0
+
+The [release changelog](../CHANGELOG.md#090---2026-12-17) covers all
+19 items in the [agreed backlog sequence](backlog.md#agreed-implementation-order).
+The [Linux shell sandbox](security.md#local-shell-sandbox) defaults to off.
+[Streamable HTTP MCP](mcp.md#streamable-http) requires a complete trust
+configuration and explicit consent for remote tools.
 
 Commits `a7c6d21` and `d4bd104` add local diff and review, steering, scoped
 model selection, rate-limit feedback, rewind, side questions, forks, goals,
@@ -37,7 +43,7 @@ large output paging, [language servers](code-intelligence.md) and confirmed
 before exercising a real workspace. Test transfer conflicts and cancellation
 on the target OS. Native release checks still apply to the exact commit.
 
-**Unreleased SubQ changes.** The [December 15 checks](testing.md#subq-savant-remediation)
+**SubQ fixes in v0.9.0.** The [December 15 checks](testing.md#subq-savant-remediation)
 cover whole-batch validation, ambiguous delivery, per-request receipts,
 effort isolation, compatibility negotiation and shared-window admission.
 Use the [offline contract](research/subq-provider.md) when changing the
