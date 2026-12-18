@@ -46,7 +46,7 @@ func (a *App) handleQueueCommand(args []string, original ...string) (tea.Model, 
 			return a, nil
 		}
 		a.queuePaused = false
-		a.conversation.AppendSystem("resuming queued prompts")
+		a.conversation.AppendSystem("resuming queued prompts from the next unsent draft")
 		return a.startNextQueuedInput()
 	case "clear":
 		if a.clearQueuedInputs() == 0 {
@@ -257,7 +257,7 @@ func (a *App) renderQueuePage(page int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "queued prompts (%d)\n", len(a.queuedInputs))
 	if a.queuePaused {
-		b.WriteString("paused · /queue resume to continue, /queue clear to discard\n")
+		b.WriteString("paused · /queue resume starts with the next unsent draft · /queue clear to discard\n")
 	}
 	now := time.Now()
 	start := (page - 1) * queuePageSize

@@ -150,9 +150,11 @@ without retry headers. Retry only unsent dial failures and explicit 429 or
 529 rejections without quota or billing exhaustion. Use cancellable jittered
 backoff and cap retry hints at the smaller of the configured maximum and
 eight seconds. The configured attempt limit, capped at three, includes
-compatibility resends. Native requests refuse redirects and use fresh HTTP/1
-connections without a replayable POST body. Treat a post-write disconnect,
-ambiguous timeout, generic 5xx or partial stream as unsafe to repeat.
+compatibility resends. Native requests negotiate HTTP/2 or HTTP/1.1, refuse
+redirects, and send a non-rewindable generation POST body. A loopback test
+covers an HTTP/2 peer refusing the stream after receiving the POST. Treat a
+post-write disconnect, ambiguous timeout, generic 5xx or partial stream as
+unsafe to repeat.
 Cache affinity offers no protection against duplicate generation.
 
 The [December 2 launch report](https://subq.ai/introducing-subq-savant) puts

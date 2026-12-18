@@ -2,6 +2,7 @@ package subq
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -142,6 +143,74 @@ func TestSubQNoReplay(t *testing.T) {
 	_, err := p.ChatCompletion(t.Context(), request())
 	require.Error(t, err)
 	require.Zero(t, redirected.Load())
+}
+
+func TestSubQHTTP2NegotiationAndNoReplay(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		name := "complete stream"
+		if reset {
+			name = "refused stream after receiving the POST"
+		}
+		t.Run(name, func(t *testing.T) {
+			type connKey struct{}
+			var posts atomic.Int32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.ProtoMajor != 2 {
+					t.Errorf("protocol = %s, want HTTP/2", r.Proto)
+					return
+				}
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+				}
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Error(err)
+					return
+				}
+				if posts.Add(1) == 1 && reset {
+					// RST_STREAM for stream 1, with the retryable REFUSED_STREAM
+					// code. The connection is live and has read the whole POST.
+					frame := []byte{0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 7}
+					if _, err := r.Context().Value(connKey{}).(net.Conn).Write(frame); err != nil {
+						t.Error(err)
+					}
+					<-r.Context().Done()
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				answer, _, _ := strings.Cut(validAnswer, "data: [DONE]")
+				_, _ = fmt.Fprintf(w, "%sdata: {\"choices\":[],\"usage\":%s}\n\ndata: [DONE]\n\n", answer, golden)
+			}))
+			srv.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+				return context.WithValue(ctx, connKey{}, conn)
+			}
+			srv.EnableHTTP2 = true
+			srv.TLS = &tls.Config{NextProtos: []string{"h2"}}
+			srv.StartTLS()
+			t.Cleanup(srv.Close)
+
+			p := NewWithBaseURL(srv.URL+"/v1", testKey)
+			transport := p.client.HTTPClient.Transport.(*http.Transport)
+			transport.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			ch, err := p.ChatCompletion(ctx, request())
+			if reset {
+				require.ErrorContains(t, err, "HTTP/2 response not received")
+				require.ErrorContains(t, err, "delivery uncertain")
+				require.NotErrorIs(t, err, context.DeadlineExceeded)
+				require.Nil(t, ch)
+			} else {
+				require.NoError(t, err)
+				var terminal provider.StreamEvent
+				for event := range ch {
+					terminal = event
+				}
+				require.Equal(t, provider.EventDone, terminal.Type)
+				require.NotNil(t, terminal.Usage)
+			}
+			require.EqualValues(t, 1, posts.Load())
+		})
+	}
 }
 
 func TestSubQNegotiation(t *testing.T) {

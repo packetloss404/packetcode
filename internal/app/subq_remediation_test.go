@@ -21,6 +21,7 @@ import (
 	"github.com/packetcode/packetcode/internal/provider/subq"
 	"github.com/packetcode/packetcode/internal/testwait"
 	"github.com/packetcode/packetcode/internal/tools"
+	"github.com/packetcode/packetcode/internal/ui/components/input"
 )
 
 const summaryReceipt = `{"prompt_tokens":40,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":10},"completion_tokens_details":{"reasoning_tokens":12}}`
@@ -49,6 +50,34 @@ func savantRig(t *testing.T, handler http.HandlerFunc) *testAppRig {
 	r.app.agent = agent.New(agent.Config{Registry: r.reg, Session: r.sessions, Tools: r.app.deps.Tools, CostTracker: r.tracker, Approver: agent.AutoApprove()})
 	r.app.resize(96, 30)
 	return r
+}
+
+func TestSubQUncertainDeliveryPausesUnsentDrafts(t *testing.T) {
+	var requests atomic.Int32
+	r := savantRig(t, func(w http.ResponseWriter, req *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	a := r.app
+	_, cmd := a.Update(input.SubmitMsg{Text: "review the code"})
+	a.Update(input.SubmitMsg{Text: "first follow-up"})
+	a.Update(input.SubmitMsg{Text: "second follow-up"})
+	newDrainPump(t, a, cmd).RunUntil(5*time.Second, func() bool { return !a.streaming })
+	convContains(t, a, "SubQ delivery uncertain")
+	require.True(t, a.queuePaused)
+	require.Len(t, a.queuedInputs, 2)
+	require.Equal(t, "first follow-up", a.queuedInputs[0].Text)
+	require.EqualValues(t, 1, requests.Load())
+	require.EqualValues(t, 1, r.sessions.Current().TokenUsage.UnconfirmedRequests)
+
+	_, cmd = a.Update(input.SubmitMsg{Text: "/queue resume"})
+	newDrainPump(t, a, cmd).RunUntil(5*time.Second, func() bool { return !a.streaming })
+	convContains(t, a, "resuming queued prompts from the next unsent draft")
+	require.True(t, a.queuePaused)
+	require.Len(t, a.queuedInputs, 1)
+	require.Equal(t, "second follow-up", a.queuedInputs[0].Text)
+	require.EqualValues(t, 2, requests.Load())
+	require.EqualValues(t, 2, r.sessions.Current().TokenUsage.UnconfirmedRequests)
 }
 
 func TestSubQCompactionLengthLedger(t *testing.T) {

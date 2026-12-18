@@ -1311,7 +1311,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return a, cmd
 		}
 
-		if msg.String() == "enter" {
+		if msg.String() == "enter" && !strings.HasSuffix(a.input.ValueBeforeCursor(), "\\") {
 			text := strings.TrimSpace(a.input.Value())
 			if text == "" {
 				a.agentDispatchFocused = false

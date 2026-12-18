@@ -3,6 +3,7 @@ package openaicompat
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,13 +40,24 @@ func (c *Client) sendSavant(ctx context.Context, payload []byte, body chatReques
 		if err != nil {
 			return nil, err
 		}
+		// A body with no GetBody prevents net/http from replaying the POST
+		// on HTTP/2 stream resets and GOAWAY after the body was sent.
 		req.GetBody = nil
-		var connected atomic.Bool
-		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+		var protocol atomic.Pointer[string]
+		trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+			name := "HTTP/1.1"
+			if conn, ok := info.Conn.(*tls.Conn); ok && conn.ConnectionState().NegotiatedProtocol == "h2" {
+				name = "HTTP/2"
+			}
+			protocol.Store(&name)
+		}}
 		resp, err := c.httpClient().Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
 		if err != nil {
 			var op *net.OpError
-			if connected.Load() || !errors.As(err, &op) || op.Op != "dial" {
+			if negotiated := protocol.Load(); negotiated != nil {
+				return nil, fmt.Errorf("%s response not received: %w", *negotiated, ErrSavantUncertain)
+			}
+			if !errors.As(err, &op) || op.Op != "dial" {
 				return nil, ErrSavantUncertain
 			}
 			if attempt >= limit {

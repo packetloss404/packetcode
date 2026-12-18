@@ -7,6 +7,11 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Native SubQ negotiates HTTP/2 and HTTP/1.1 and keeps generation requests
+  from replaying on ambiguous delivery. The queue identifies the next unsent
+  draft as the starting point when resuming.
+- Ctrl+J and Alt+Enter keep adding lines when a draft fills the composer.
+  Backslash followed by Enter also adds a line in Agent View.
 - Local tools and code intelligence now share workspace path checks.
   Native edits reject symlink destinations. Undo checks the original
   parent directory before restoring a file.

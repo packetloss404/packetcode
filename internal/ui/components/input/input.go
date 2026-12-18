@@ -32,7 +32,9 @@ func New() Model {
 	ta := textarea.New()
 	ta.Placeholder = "Ask packetcode anything... (/ commands · @ files)"
 	ta.CharLimit = 0
-	ta.MaxHeight = 4
+	// Bubbles also uses MaxHeight to limit inserted newlines. syncHeight
+	// caps the viewport separately so drafts can grow beyond it.
+	ta.MaxHeight = 0
 	ta.ShowLineNumbers = false
 	ta.Prompt = "❯ "
 	ta.SetHeight(1)
@@ -72,7 +74,6 @@ func (m *Model) SetMaxRows(rows int) {
 		return
 	}
 	m.maxRows = rows
-	m.ta.MaxHeight = rows
 	m.syncHeight()
 }
 
@@ -286,7 +287,6 @@ func (m *Model) syncHeight() {
 	if m.height > 0 && m.height < limit+2 {
 		limit = max(1, m.height-2)
 	}
-	m.ta.MaxHeight = limit
 	if rows > limit {
 		rows = limit
 	}

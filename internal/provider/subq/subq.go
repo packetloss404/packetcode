@@ -42,8 +42,8 @@ func NewWithBaseURL(baseURL, key string) *Provider {
 	p := &Provider{client: client, effort: "high"}
 	client.StrictStream = true
 	client.HTTPClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	// A generation must never be transparently replayed by the transport
-	// (including on HTTP/2 stream resets). Use fresh HTTP/1 connections.
+	// Negotiate HTTP/2 where supported. The Savant sender makes generation
+	// bodies non-rewindable, including when a peer resets an HTTP/2 stream.
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
 	if defaults, ok := http.DefaultTransport.(*http.Transport); ok {
 		transport = defaults.Clone()
@@ -51,6 +51,7 @@ func NewWithBaseURL(baseURL, key string) *Provider {
 	transport.DisableKeepAlives = true
 	transport.Protocols = new(http.Protocols)
 	transport.Protocols.SetHTTP1(true)
+	transport.Protocols.SetHTTP2(true)
 	client.HTTPClient.Transport = transport
 	client.ExtraChatFields = p.chatFields
 	return p

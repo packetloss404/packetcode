@@ -1607,6 +1607,26 @@ func TestApp_Agents_TranscriptOwnsSearchShortcut(t *testing.T) {
 	}
 }
 
+func TestApp_Agents_ComposeMultilineTaskBeforeDispatch(t *testing.T) {
+	r := newTestApp(t)
+	mgr := wireJobsManagerForSlashTest(t, r)
+	defer func() { _ = mgr.Shutdown(testwait.Timeout(2 * time.Second)) }()
+
+	r.app.showAgentView()
+	typeRunes(t, r.app, "n")
+	typeRunes(t, r.app, `review the code\`)
+	sendKey(t, r.app, tea.KeyEnter)
+	if !r.app.agentDispatchFocused || len(mgr.List()) != 0 || r.app.input.Value() != "review the code\n" {
+		t.Fatal("backslash-Enter must add a newline without dispatching the draft")
+	}
+	typeRunes(t, r.app, "check advertised features")
+	sendKey(t, r.app, tea.KeyEnter)
+	queued := mgr.List()
+	if len(queued) != 1 || queued[0].Prompt != "review the code\ncheck advertised features" {
+		t.Fatalf("expected one multiline task, got %+v", queued)
+	}
+}
+
 func TestApp_Transcript_UnexpectedArg(t *testing.T) {
 	r := newTestApp(t)
 

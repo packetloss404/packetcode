@@ -87,9 +87,13 @@ The job fails closed rather than editing the foreground checkout. Inspect succes
 Failure or cancellation pauses unsent drafts so dependent work cannot
 start after a failed prerequisite. New prompts join the paused queue. Run
 `/queue` to inspect it, `/queue edit N` to change a draft, `/queue take N`
-to return it to the input or `/queue drop N` to remove it. Use `/queue resume`
-while idle to continue. `/queue clear` discards pending work and lets you start
-fresh. `/clear` only clears the display and does not resume or discard the queue.
+to return it to the input or `/queue drop N` to remove it. `/queue resume`
+starts with the next unsent draft. Review the failed turn in the transcript
+before resuming dependent work. If delivery or usage is uncertain, check the
+provider's activity before resubmitting the failed prompt. Use `Ctrl+J` with
+completion closed, or backslash followed by Enter, to compose multiple lines
+in one prompt. `/queue clear` discards pending drafts. `/clear` only clears the
+display.
 
 ## A Headless Run Failed
 

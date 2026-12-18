@@ -146,6 +146,25 @@ func TestInput_MultilineFallbacksDoNotSubmit(t *testing.T) {
 	}
 }
 
+func TestInput_NewlineShortcutsKeepWorkingAtDisplayLimit(t *testing.T) {
+	m := New()
+	m.Resize(80, 4)
+	m.SetMaxRows(2)
+	m.SetValue("one\ntwo")
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("three")})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("four")})
+	const want = "one\ntwo\nthree\nfour"
+	if m.Value() != want || m.ta.Height() != 2 {
+		t.Fatalf("draft = %q, visible rows = %d; want %q in 2 rows", m.Value(), m.ta.Height(), want)
+	}
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || cmd() != (SubmitMsg{Text: want}) {
+		t.Fatal("Enter did not submit the complete multiline draft")
+	}
+}
+
 func TestInput_BackslashEnterInsertsNewlineAtCaret(t *testing.T) {
 	m := New()
 	m.SetValue("one\\two")
