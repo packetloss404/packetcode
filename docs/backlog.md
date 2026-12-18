@@ -1,23 +1,114 @@
 # Backlog
 
 Updated 2026-12-17 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
-All [19 items from the previous queue](#shipped-in-v090) and the parallel
-SSH cancellation fix shipped. No P1 remains open from that sequence.
-
-## Priorities and acceptance criteria
-
-The [P0 publication gate](testing.md#publication-gate) applies to every
-release. Verify native checks on the same clean commit and verify the
-signed downloads. P1 covers urgent work, P2 covers planned work and P3
-covers work that needs a design decision or an external dependency.
+The [previous 19 items and SSH fix](#shipped-in-v090) shipped in v0.9.0.
+The [ten earlier P2s](#implemented-since-v091), [three Savant fixes](#savant-fixes-on-main)
+and [terminal changes](supported-terminals.md#geometry) are on main awaiting release.
 
 ## Agreed implementation order
 
-All ten P2s in the agreed sequence are implemented and unreleased.
-Items 1–6 covered the proposed v0.10.0 scope. Items 7–10 followed in the
-same development cycle. The [Savant review follow-up](#savant-review-follow-up)
-records the next recommended work. Other [additional work](#additional-work)
-remains unranked.
+Start with **P1 items 1–3 in parallel**, then take 4–6, then 7–10.
+Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
+and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
+alongside these batches.
+
+## P1 reliability and correctness
+
+The [Savant review](#savant-review-follow-up) records what was reproduced
+and how to verify each fix. For findings based on source inspection, reproduce
+the issue locally before changing behavior.
+
+| Order | Work | Acceptance check |
+| --- | --- | --- |
+| 1 | [ACP session rename and usage](#1-session-ownership-and-accounting) | Keep a rename through the next prompt and reload. Distinguish estimated usage, missing receipts and measured zero. |
+| 2 | Concurrent session protection | Two writers must preserve both messages or report a conflict while retaining the unsaved draft. |
+| 3 | Shared cost and configuration writes | Serialize ledger updates and resets so concurrent writes cannot silently lose receipts. Sugar sign-in must leave a concurrent SubQ effort change intact. |
+| 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | Changing a computer registration must never redirect a later step, retry or verifier. |
+| 5 | Workflow cancellation and failure reporting | Keep the triggering error visible, bound the wait for canceled jobs and report uncertain outcomes. |
+| 6 | Background agent result delivery | A canceled collection must leave a result available until its parent receives it. |
+| 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
+| 8 | [Stream cancellation and SubQ transport](#3-provider-reliability) | Make the skipped parser test deterministic. Test HTTP/1.1 and HTTP/2 locally, including a reset after delivery, without replaying an uncertain request. |
+| 9 | Reasoning history on provider switches | Replay reasoning only when its origin is known and the destination supports it. |
+| 10 | [MCP reliability](#4-tool-boundaries-and-mcp) | Test multiple pages, repeated cursors and child process cleanup after cancellation and shutdown. |
+
+### Release v0.10.0
+
+Include the unreleased work above and the P1 fixes. Apply the
+[P0 publication gate](testing.md#publication-gate) to this and every release.
+Run native checks locally on Windows, macOS and Linux at the same clean
+commit, then verify the signed downloads and installers.
+
+## P2 product improvements
+
+Start with Zed. Review [who can write to ACP input](audit/acp-stdio-2026-12-17.md)
+before connecting an editor or browser. The three [Savant tool designs](#5-product-proposals)
+follow the session, workflow and provider visibility improvements.
+
+| Order | Work | First useful result |
+| --- | --- | --- |
+| 1 | [Test Zed compatibility](research/gui-integrations.md#zed-and-delta) | Register `packetcode acp` in Zed with a disposable checkout and local provider. Start and reopen a chat, stream a tool call, approve one edit, deny another and cancel a turn. Check files and saved history. Record versions, setup and gaps. |
+| 2 | Unsaved job indicator | Show failed saves in Agent View and clear the warning after a successful retry. |
+| 3 | Redacted configuration diff | Preview changed fields before saving without exposing credentials. |
+| 4 | Provider-switch preview | Show the destination, estimated context, eligible history and tool availability. Compare the preview with the outgoing request. |
+| 5 | Workflow receipts | Show the bound workspace, first failure, jobs still stopping and results delivered to the parent. |
+| 6 | Session health and cost reconciliation | Show competing writers, unconfirmed usage and discrepancies between saved receipts and the cost ledger. |
+| 7 | [Evidence Preview](research/subq-tooling.md#evidence-preview) | Inspect selected excerpts, omissions and estimated input before sending. |
+| 8 | [Patch Trial](research/subq-tooling.md#patch-trial) | Compare the same regression and guard tests before and after a proposed patch. |
+| 9 | [Repository Review](research/subq-tooling.md#repository-review) | Coordinate reviews against one revision and show coverage, exclusions and supporting evidence. |
+| 10 | Checkpoint coverage | Report captured and excluded file counts with reasons and budget limits. |
+| 11 | [MCP resources and diagnostics](#mcp-and-extensions) | Bound untrusted resource content and surface timeouts, crashes and reconnects consistently. |
+| 12 | [Skill arguments and ACP discovery](#skill-ecosystem-gaps--found-2026-08-30) | Support indexed arguments and expose invocable skills through the ACP command catalog. |
+| 13 | Declarative extension packs | Install, list and enable packs of commands, MCP servers, hooks, themes and workflows. |
+| 14 | [Workflow templates](#agents-loops-and-workflows) | Expand the library of versioned examples. |
+| 15 | [SSH reuse and shared worktrees](#packet-computers) | Reuse connections without replaying writes or commands. Define how workflow steps share changes. |
+| 16 | [Provider verification](#providers-and-local-models) and [native token counts](#context-and-cost-efficiency) | Verify SubQ usage, caching and billing with authorization. Extend preflight only where the count matches the request. |
+| 17 | Model controls and provider diagnostics | Add MiniMax reasoning controls, verify LM Studio tool use and explain Sugar runtime fallback. |
+| 18 | [Permission rules and hooks](#security-and-trust) | Extend command matching and hook patterns while retaining explicit denies. |
+| 19 | [Terminal compatibility](#tui-and-interaction-parity) | Check key handling, clipboard, fonts and scrollback in real terminals. |
+| 20 | [Nested 404 skip link](../site/404.html) | Add a browser regression test. Activating the link must focus the current page's main content without navigating to the site root. |
+
+## P3 evaluations and design decisions
+
+1. **[Evaluate `packetcode web`](research/gui-integrations.md#standalone-browser-concept).**
+   Evaluate alongside the Zed test. Identify a browser workflow that PacketBench
+   does not cover. Assess a localhost ACP interface for saved chats, streaming,
+   approvals, cancellation and Git diffs. Document tab authentication, pending
+   approvals on disconnect, reconnect without replay and [single-writer protection](#1-session-ownership-and-accounting).
+   Recommend building or deferring it. Implementation depends on session ownership.
+2. **[Bubble Tea v2](#tui-and-interaction-parity).** Evaluate enhanced keyboard
+   reporting and synchronized rendering against Windows and POSIX terminal tests.
+3. **[Embedded POSIX shell](#tools-execution-and-code-intelligence).** Evaluate
+   confinement, cancellation and how approvals would reflect shell state.
+4. **[Packet Computers](#packet-computers).** Design a session-scoped daemon,
+   transport recovery and remote code intelligence.
+5. **Research freshness.** Track review dates, superseded documents and broken links.
+6. **[Skill execution and project trust](#skill-ecosystem-gaps--found-2026-08-30).**
+   Decide how to handle dynamic commands and automatic project skill discovery.
+7. **[MCP OAuth](#mcp-and-extensions).** Define credential storage, refresh and
+   callback handling in a separate trust contract.
+8. **[Subscription providers](#providers-and-local-models).** Consider integrations
+   where providers explicitly support third-party clients.
+
+## Parallel v1 work
+
+- Complete Apple Developer ID signing and notarization, integrate Windows
+  Authenticode, and verify both on clean machines when credentials are available.
+- Upgrade the Go toolchain with a compatible linter. Add sanitized provider
+  recording and replay tests. Recheck model metadata and prices before release.
+  See [v1 release readiness](#v1-release-readiness).
+- [Extract prompts into embedded files](#tools-execution-and-code-intelligence)
+  and continue [code cleanup](#code-health) and documentation maintenance.
+
+## Deferred work
+
+- Revisit managed cloud computers and snapshots when local and SSH behavior is stable.
+- Defer GitHub Copilot until after v1 and confirmation of a supported integration path.
+- Defer large autonomous orchestration projects and unrestricted executable plugins.
+- Complete packaged PacketADE certification when signed builds and test hosts are available.
+- [PacketAgent](#packetade-integration-and-bridgecode-plus) owns persistent jobs
+  after exit. PacketCode reports interrupted jobs and supports explicit resubmission.
+
+## Completed work on main
 
 ### Implemented since v0.9.1
 
@@ -64,14 +155,16 @@ resets and computer registry changes now publish after saving. Patch preview
 and execution prefer the unique literal location when normalization points
 elsewhere. Rejected image and plan drafts keep their queue position.
 See the [before-and-after tests](research/subq-tooling.md#verified-implementation).
-Item 10 already fixed interrupted Ollama pulls in `7d73d39`.
+The earlier [provider work](#implemented-since-v091) fixed interrupted
+Ollama pulls in `7d73d39`.
 
 ## Savant review follow-up
 
-The [December 17 handoff](handoff.md#december-17-savant-review-follow-up)
-recommends the following order. The [pilot](research/subq-tooling.md#fixes-to-prioritize)
-and [component review](research/subq-tooling.md#checks-reproduced-on-the-pinned-revision)
-record the original evidence. The ten completed P2s above remain closed.
+These checks support the [P1 queue](#p1-reliability-and-correctness).
+Follow the order in that table. The [December 17 handoff](handoff.md#december-17-savant-review-follow-up),
+[pilot](research/subq-tooling.md#fixes-to-prioritize) and
+[component review](research/subq-tooling.md#checks-reproduced-on-the-pinned-revision)
+record the evidence.
 
 ### 1. Session ownership and accounting
 
@@ -106,9 +199,11 @@ record the original evidence. The ten completed P2s above remain closed.
   observe a running parser deterministically. Fail if the fixture cannot
   establish that condition. Verify the parser exits when the consumer stops.
 - Exercise [native SubQ transport](../internal/provider/subq/subq.go) with
-  local HTTP/1.1 and HTTP/2 servers. Cover negotiation, a reset after POST
-  delivery and a missing receipt. A generation with uncertain delivery
-  must never be replayed automatically. Keep [live checks](#providers-and-local-models)
+  local HTTP/1.1 and HTTP/2 servers. Reset the stream after the server reads
+  the full POST and verify it received exactly one request. Cover a missing
+  receipt separately. If delivery is uncertain, keep unsent drafts paused.
+  Verify `/queue resume` sends the next unsent draft without retrying the
+  uncertain generation. Keep [live checks](#providers-and-local-models)
   separately authorized.
 - Test provider switches using synthetic history. Only replay stored
   reasoning on a compatible route with known provenance.
@@ -122,59 +217,19 @@ record the original evidence. The ten completed P2s above remain closed.
 - Check stdio MCP pagination with multiple pages and repeated cursors.
   Verify child processes are reaped after cancellation and shutdown.
   These are source-review follow-ups that need focused local fixtures.
-- Separately, reproduce the [nested 404 skip-link issue](../site/404.html)
-  in the browser suite. Activating the link should focus the current
-  page's main content without navigating to the site root.
 
 ### 5. Product proposals
 
-Start with an **unsaved job indicator** in Agent View that clears after a
-successful retry, then a **redacted config diff** before saving. Other
+The [P2 queue](#p2-product-improvements) combines the
 [component proposals](research/subq-tooling.md#best-feature-ideas-from-the-synthesis)
-cover checkpoint exclusions, research freshness and Sugar fallback reasons.
-The [pilot proposals](research/subq-tooling.md#best-feature-ideas-from-the-run)
-add workflow receipts, a provider-switch preview and receipt reconciliation.
-
-The three Savant tools are designs. Evaluate them in this order.
+and [pilot proposals](research/subq-tooling.md#best-feature-ideas-from-the-run).
+Use these checks to evaluate the three Savant designs.
 
 | Proposal | First proof |
 | --- | --- |
 | [Evidence Preview](research/subq-tooling.md#evidence-preview) | Show selected ranges, omissions and estimated input. Verify citations against the exact excerpts sent and reject a stale preview. |
 | [Patch Trial](research/subq-tooling.md#patch-trial) | Run the same named regression and guard tests before and after a patch. A skipped or unmatched test cannot establish a fix. |
 | [Repository Review](research/subq-tooling.md#repository-review) | Pin a commit, record coverage and exclusions, then synthesize bounded component reviews. Separate reproduced defects, hypotheses and ideas. Benchmark whole-source input before making it a default. |
-
-## Additional work
-
-- **[Test Zed compatibility](research/gui-integrations.md#zed-and-delta).**
-  Register `packetcode acp` as a custom agent in Zed. Use a disposable
-  checkout and a local test provider to start and reopen a chat, stream a
-  tool call, approve one edit, deny another and cancel a turn. Verify the
-  resulting files and saved history. Record tested versions, setup steps
-  and any gaps in session replay or permission prompts.
-- **[Evaluate `packetcode web`](research/gui-integrations.md#standalone-browser-concept).**
-  Identify a browser workflow that PacketBench's terminal pane does not
-  cover. Assess a localhost UI backed by ACP for saved chats, streaming,
-  approvals, cancellation and Git diffs. Describe how to authenticate tabs,
-  reconnect without replaying actions, handle pending approvals on disconnect
-  and [prevent competing session writers](#1-session-ownership-and-accounting).
-  Record a recommendation to build or defer, with scope and tradeoffs.
-- **[MCP and extensions](#mcp-and-extensions).** Add bounded resource support, extension packs and consistent timeout, crash and reconnect diagnostics.
-- **[Skills](#skill-ecosystem-gaps--found-2026-08-30).** Address indexed arguments, ACP command discovery and trust decisions for project skills.
-- **[Provider verification](#providers-and-local-models).** Validate SubQ usage and caching, MiniMax reasoning and billing, and LM Studio tool support. Extend [native token counting](#context-and-cost-efficiency) where a matching counter exists.
-- **[Remote workspaces](#packet-computers).** Test SSH connection reuse without replaying writes or commands. Define shared worktree behavior for remote workflows.
-- **[Release engineering](#v1-release-readiness).** Complete Apple Developer ID signing and notarization, integrate Windows Authenticode and verify both on clean machines. These require platform credentials.
-- **Technical debt.** Upgrade Go when the linter is compatible, move prompt text to embedded files and continue [code cleanup](#code-health).
-
-## Deferred work
-
-- [PacketAgent](#packetade-integration-and-bridgecode-plus) owns durable execution after the app exits. Keep any future Packet Computers daemon session-scoped.
-- Revisit managed cloud computers and snapshots after the local and SSH contracts stabilize.
-- MCP OAuth needs a separate trust contract amendment for storage, refresh and callback handling.
-- Use the native Windows and POSIX checks when evaluating a terminal framework migration.
-- Complete packaged PacketADE compatibility certification when signed builds and suitable test hosts are available.
-
-Other deferred proposals include speculative providers, unrestricted
-executable plugins and large autonomous orchestration projects.
 
 ## Topic notes
 
@@ -241,6 +296,9 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## TUI and Interaction Parity
 
+- For P2 item 19, fill the composer to its display height. With completion
+  closed, verify `Ctrl+J` and `Alt+Enter` still insert a newline and keep
+  the draft unsent on terminals that report those keys.
 - Check terminal-specific clipboard, font and scrollback behavior on
   real emulators alongside the [automated checks](supported-terminals.md).
 - Continue comparing lifecycle states against Claude Code while preserving packetcode provider colors and multi-provider controls.

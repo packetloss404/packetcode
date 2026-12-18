@@ -582,13 +582,14 @@ amount. Missing usage reports are tracked separately from missing rates.
 
 ## Recommended Next Work
 
-Follow the [Savant review queue](backlog.md#savant-review-follow-up).
-Start in [the ACP session renamer](../cmd/packetcode/acp.go). Reproduce a
-rename followed by a prompt and reload, then route the change through the
-live owner. Complete usage reporting and shared-writer checks before
-moving to workflow result delivery, provider reliability and tool boundaries.
-The [product proposals](backlog.md#5-product-proposals) remain separate
-from the fixes. Other [additional work](backlog.md#additional-work) is unranked.
+Follow the [P1 order](backlog.md#p1-reliability-and-correctness).
+Start with [ACP rename and usage](../cmd/packetcode/acp.go), concurrent
+session protection and shared cost and configuration writes in parallel.
+Complete workflow items 4–6, then tool and provider items 7–10 before
+[v0.10.0](backlog.md#release-v0100). See the [Savant checks](backlog.md#savant-review-follow-up)
+for regression cases. [P2](backlog.md#p2-product-improvements) starts with Zed.
+Evaluate [the browser proposal](backlog.md#p3-evaluations-and-design-decisions)
+alongside that test. Continue [v1 readiness](backlog.md#parallel-v1-work) in parallel.
 
 Run the [workflow, transcript and stop checks](testing.md#workflow-transcript-and-stop-checks)
 and [local tool and provider checks](testing.md#local-tool-and-provider-checks)
