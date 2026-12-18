@@ -2,8 +2,9 @@
 
 Updated 2026-12-17 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
 The [previous 19 items and SSH fix](#shipped-in-v090) shipped in v0.9.0.
-The [ten earlier P2s](#implemented-since-v091), [three Savant fixes](#savant-fixes-on-main)
-and [terminal changes](supported-terminals.md#geometry) are on main awaiting release.
+The [ten earlier P2s](#implemented-since-v091), [Savant fixes](#savant-fixes-on-main),
+[terminal changes](supported-terminals.md#geometry) and [SubQ and composer fixes](#subq-delivery-and-multiline-input)
+are on main awaiting release.
 
 ## Agreed implementation order
 
@@ -24,12 +25,12 @@ the issue locally before changing behavior.
 | 2 | Concurrent session protection | Two writers must preserve both messages or report a conflict while retaining the unsaved draft. |
 | 3 | Shared cost and configuration writes | Serialize ledger updates and resets so concurrent writes cannot silently lose receipts. Sugar sign-in must leave a concurrent SubQ effort change intact. |
 | 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | Changing a computer registration must never redirect a later step, retry or verifier. |
-| 5 | Workflow cancellation and failure reporting | Keep the triggering error visible, bound the wait for canceled jobs and report uncertain outcomes. |
-| 6 | Background agent result delivery | A canceled collection must leave a result available until its parent receives it. |
+| 5 | [Workflow cancellation and budgets](#2-workflow-cancellation-and-child-results) | Keep the first failure visible. Enforce the run's budget and cancellation across nested agents. Bound the wait for jobs to stop. |
+| 6 | Background agent result delivery and [review evidence](#built-in-review-evidence) | Keep results available until the parent receives them. Give reviewers the actual diff and preserve findings and citations through synthesis. |
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
-| 8 | [Stream cancellation and SubQ transport](#3-provider-reliability) | Make the skipped parser test deterministic. Test HTTP/1.1 and HTTP/2 locally, including a reset after delivery, without replaying an uncertain request. |
+| 8 | [Stream cancellation](#3-provider-reliability) | Make the skipped parser test deterministic and prove the parser exits when the consumer stops reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
 | 9 | Reasoning history on provider switches | Replay reasoning only when its origin is known and the destination supports it. |
-| 10 | [MCP reliability](#4-tool-boundaries-and-mcp) | Test multiple pages, repeated cursors and child process cleanup after cancellation and shutdown. |
+| 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | Accept editor-supplied stdio definitions, discover tools beyond page one, bound repeated cursors and verify process cleanup. |
 
 ### Release v0.10.0
 
@@ -59,12 +60,12 @@ follow the session, workflow and provider visibility improvements.
 | 11 | [MCP resources and diagnostics](#mcp-and-extensions) | Bound untrusted resource content and surface timeouts, crashes and reconnects consistently. |
 | 12 | [Skill arguments and ACP discovery](#skill-ecosystem-gaps--found-2026-08-30) | Support indexed arguments and expose invocable skills through the ACP command catalog. |
 | 13 | Declarative extension packs | Install, list and enable packs of commands, MCP servers, hooks, themes and workflows. |
-| 14 | [Workflow templates](#agents-loops-and-workflows) | Expand the library of versioned examples. |
+| 14 | [Workflow templates and documentation](#agents-loops-and-workflows) | Correct the offline manual's conflicting pipeline guidance and expand the library of versioned examples. |
 | 15 | [SSH reuse and shared worktrees](#packet-computers) | Reuse connections without replaying writes or commands. Define how workflow steps share changes. |
-| 16 | [Provider verification](#providers-and-local-models) and [native token counts](#context-and-cost-efficiency) | Verify SubQ usage, caching and billing with authorization. Extend preflight only where the count matches the request. |
+| 16 | [Provider verification](#providers-and-local-models) and [native token counts](#context-and-cost-efficiency) | Check OpenRouter metadata on the first request. Verify SubQ usage, caching and billing with authorization. Extend preflight only where the count matches the request. |
 | 17 | Model controls and provider diagnostics | Add MiniMax reasoning controls, verify LM Studio tool use and explain Sugar runtime fallback. |
 | 18 | [Permission rules and hooks](#security-and-trust) | Extend command matching and hook patterns while retaining explicit denies. |
-| 19 | [Terminal compatibility](#tui-and-interaction-parity) | Check key handling, clipboard, fonts and scrollback in real terminals. |
+| 19 | [Terminal compatibility](#tui-and-interaction-parity) | Keep tool errors visible after `Ctrl+L` and preserve multiline `/spawn` instructions. Check keys, clipboard, fonts and scrollback in real terminals. |
 | 20 | [Nested 404 skip link](../site/404.html) | Add a browser regression test. Activating the link must focus the current page's main content without navigating to the site root. |
 
 ## P3 evaluations and design decisions
@@ -158,6 +159,22 @@ See the [before-and-after tests](research/subq-tooling.md#verified-implementatio
 The earlier [provider work](#implemented-since-v091) fixed interrupted
 Ollama pulls in `7d73d39`.
 
+### SubQ delivery and multiline input
+
+[`0207f2d`](https://github.com/packetloss404/packetcode/commit/0207f2d325067ed699bf3a30f19dc6f89998d7fb)
+completed the transport part of P1 item 8. Native SubQ negotiates HTTP/2
+and HTTP/1.1. The [loopback test](../internal/provider/subq/remediation_test.go)
+reset an HTTP/2 stream after reading the full POST. PacketCode reported
+uncertain delivery and the server saw exactly one submission.
+
+The [queue test](../internal/app/subq_remediation_test.go) verified that
+unsent drafts stay paused and `/queue resume` starts with the next unsent
+draft. [Ctrl+J and Alt+Enter](../internal/ui/components/input/input_test.go)
+now insert newlines beyond the visible row limit. In [Agent View](../internal/app/app_slashcmd_test.go),
+backslash followed by Enter adds a line without dispatching the task.
+These offline checks passed on Windows and WSL. [Live SubQ verification](#providers-and-local-models)
+remains open.
+
 ## Savant review follow-up
 
 These checks support the [P1 queue](#p1-reliability-and-correctness).
@@ -189,22 +206,36 @@ record the evidence.
 - Preserve the failure that triggered sibling cancellation regardless of
   display order. Test a middle child failing first. Add a stuck-child test
   to bound the wait after cancellation and report any unconfirmed outcome.
+- Check [nested job ownership](../internal/jobs/manager.go). A child can
+  spawn work outside the workflow's budget and cancellation scope. Use a
+  parent, child and grandchild to verify that descendant usage counts
+  toward the same limit and stopping the run reaches the grandchild.
 - Acknowledge a collected result only after the parent receives it. Cancel
   collection before releasing a child and verify its result remains available
   for the next authorized collection. Keep job visibility rules intact.
+
+#### Built-in review evidence
+
+Two gaps affect P1 item 6. Fix these in the existing four-agent review
+before evaluating the separate [Repository Review proposal](#5-product-proposals).
+
+- [`/workflows run review`](../internal/workflow/loader.go) can give
+  read-only reviewers a label such as “the staged diff” without the patch
+  or a Git command tool. Reuse [`/review`'s bounded diff](../internal/app/slashcmd_review.go).
+  In a checkout with staged and unstaged changes, verify all four reviewers
+  receive the requested changes and can identify omitted content.
+- Both paths pass [job summaries](../internal/jobs/worker.go) capped at
+  280 bytes per reviewer to synthesis. Keep the short display summary and
+  supply bounded review evidence separately. Place a finding and a file
+  citation beyond byte 280 and verify both reach synthesis. Report truncation.
 
 ### 3. Provider reliability
 
 - Make [the parser cancellation test](../internal/provider/openaicompat/cancel_leak_test.go)
   observe a running parser deterministically. Fail if the fixture cannot
   establish that condition. Verify the parser exits when the consumer stops.
-- Exercise [native SubQ transport](../internal/provider/subq/subq.go) with
-  local HTTP/1.1 and HTTP/2 servers. Reset the stream after the server reads
-  the full POST and verify it received exactly one request. Cover a missing
-  receipt separately. If delivery is uncertain, keep unsent drafts paused.
-  Verify `/queue resume` sends the next unsent draft without retrying the
-  uncertain generation. Keep [live checks](#providers-and-local-models)
-  separately authorized.
+- Keep the [SubQ no-replay checks](#subq-delivery-and-multiline-input) in
+  the offline suite. The parser cancellation check above remains independent.
 - Test provider switches using synthetic history. Only replay stored
   reasoning on a compatible route with known provenance.
 
@@ -214,9 +245,15 @@ record the evidence.
   allowed-looking alias cannot attach a protected file. Run configured
   pre-tool checks on the final approved arguments and verify an edited
   denied command never executes.
-- Check stdio MCP pagination with multiple pages and repeated cursors.
-  Verify child processes are reaped after cancellation and shutdown.
-  These are source-review follow-ups that need focused local fixtures.
+- A local executable test found that the [ACP parser](../internal/acp/server.go)
+  rejected editor-supplied stdio MCP definitions. Before the Zed test,
+  cover an omitted transport type and explicit `stdio`. Preserve command
+  and environment validation, reject unsupported transports and distinguish
+  an absent server list from an explicitly empty one.
+- A two-page fixture exposed only page one in [stdio MCP discovery](../internal/mcp/client.go).
+  Follow `nextCursor` through the final page. Verify tools on both pages
+  appear once and a repeated cursor terminates with a diagnostic.
+  Separately verify child processes are reaped after cancellation and shutdown.
 
 ### 5. Product proposals
 
@@ -296,6 +333,13 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## TUI and Interaction Parity
 
+- Press `Ctrl+L` during a running tool call, then make the tool fail.
+  [Clearing the display](../internal/app/slashcmd_clear.go) can hide the
+  final error. Verify the outcome appears once after the clear.
+- [`/spawn` parsing](../internal/app/slashcmd.go) flattens multiline
+  instructions. Test flags followed by an indented task with blank lines
+  and compare the dispatched prompt with the original text. The [composer
+  fix](#subq-delivery-and-multiline-input) covers entering the text.
 - For P2 item 19, fill the composer to its display height. With completion
   closed, verify `Ctrl+J` and `Alt+Enter` still insert a newline and keep
   the draft unsent on terminals that report those keys.
@@ -313,6 +357,11 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## Agents, Loops, and Workflows
 
+- Reconcile the [offline manual](packetcode-manual.html) with the
+  [pipeline guide](workflows.md#pipeline-stages). The manual explains
+  `[[stages]]` and `/workflows confirm` but also calls stages unshipped.
+  Correct both the workflow prose and feature table. Keep the broader
+  example library listed as future work.
 - Add a broader versioned example workflow library.
 - **Ruled 2026-08-14: packetcode does not resume jobs across a restart.** Durable
   execution after the originating app closes belongs to PacketAgent, so PCMP9 is
@@ -470,12 +519,18 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 
 ## Providers and Local Models
 
+- **OpenRouter first request.** Before discovery, the [adapter](../internal/provider/openrouter/openrouter.go)
+  can assume tool support and a 128,000-token window. Start with an empty
+  cache and a local catalog fixture for a smaller model without tools.
+  Verify the first request respects its context and tool limits without
+  opening the picker first. Cover unavailable metadata separately.
 - **SubQ Savant live verification.** The [December 17 pilot](research/subq-tooling.md#live-subq-dispatch)
   received usage over a diagnostic HTTP/2 path. The [component review](research/subq-tooling.md#completed-coverage)
-  reported zero cached input. Recheck the native adapter after the
-  [transport work](#3-provider-reliability). Use a separately authorized
-  test account and synthetic inputs to check streamed usage, tool replay,
-  cache hits, actual pricing and latency near the context ceiling. Keep Snap out
+  reported zero cached input. The [transport fix](#subq-delivery-and-multiline-input)
+  has offline coverage. With a separately authorized test account and
+  synthetic inputs, verify live delivery, time to first token on long
+  prompts, streamed usage receipts, tool replay, cache hits and billed
+  costs near the context ceiling. Keep Snap out
   of generation benchmarks. The [native integration](research/subq-provider.md)
   shipped in v0.8.0. The [remediation checks](testing.md#subq-savant-remediation)
   cover subsequent fixes offline. PacketBench implementation is separate.
