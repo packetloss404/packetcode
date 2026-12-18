@@ -3,7 +3,7 @@ package openaicompat
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"io"
 	"strings"
 
@@ -25,6 +25,7 @@ const maxToolBytes = 4 << 20
 type streamCall struct {
 	id         string
 	name, args strings.Builder
+	echoName   string
 }
 
 type toolBatch struct {
@@ -80,9 +81,25 @@ func (s *toolBatch) append(raw json.RawMessage) bool {
 		}
 		call.id = id
 	}
-	call.name.WriteString(name)
+	// Keep the literal fragments. A stream may also repeat the complete
+	// offered name on each argument chunk. Only consider that interpretation
+	// if every subsequent nonempty name is an exact echo with more arguments.
+	if name != "" {
+		switch {
+		case call.name.Len() == 0 && s.offered[name]:
+			call.echoName = name
+		case name != call.echoName || args == "":
+			call.echoName = ""
+		}
+		call.name.WriteString(name)
+	}
 	call.args.WriteString(args)
 	return true
+}
+
+// Never include provider-supplied IDs, function names or arguments in errors.
+func invalidCall(index int, reason string) error {
+	return fmt.Errorf("invalid tool call at index %d: %s. No tools from this batch ran", index, reason)
 }
 
 func (s *toolBatch) batch() ([]provider.ToolCall, error) {
@@ -90,14 +107,37 @@ func (s *toolBatch) batch() ([]provider.ToolCall, error) {
 	ids := make(map[string]bool)
 	for i := 0; i < len(s.calls); i++ {
 		c := s.calls[i]
-		if c == nil || c.id == "" || ids[c.id] || (s.strict || len(s.offered) > 0) && !s.offered[c.name.String()] || strings.TrimSpace(c.name.String()) == "" {
-			return nil, errors.New("invalid tool call identity, index or unavailable function")
+		switch {
+		case c == nil:
+			return nil, fmt.Errorf("invalid tool call batch: missing index %d. No tools from this batch ran", i)
+		case c.id == "":
+			return nil, invalidCall(i, "missing call ID")
+		case ids[c.id]:
+			return nil, invalidCall(i, "duplicate call ID")
 		}
 		ids[c.id] = true
-		call := provider.ToolCall{ID: c.id, Name: c.name.String(), Arguments: c.args.String()}
+		name := c.name.String()
+		if c.echoName != "" && len(name) > len(c.echoName) {
+			if s.offered[name] {
+				return nil, invalidCall(i, "repeated name matches two offered functions")
+			}
+			name = c.echoName
+		}
+		switch {
+		case strings.TrimSpace(name) == "":
+			return nil, invalidCall(i, "missing function name")
+		case s.strict && len(s.offered) == 0:
+			return nil, invalidCall(i, "no functions were offered for this turn")
+		case len(s.offered) > 0 && !s.offered[name]:
+			return nil, invalidCall(i, "function was not offered for this turn")
+		}
+		call := provider.ToolCall{ID: c.id, Name: name, Arguments: c.args.String()}
 		args := strings.TrimSpace(call.Arguments)
-		if !strings.HasPrefix(args, "{") || !json.Valid([]byte(args)) || !s.sink.SafeToolCall(call) {
-			return nil, errors.New("invalid tool arguments or unsafe tool call")
+		if !strings.HasPrefix(args, "{") || !json.Valid([]byte(args)) {
+			return nil, invalidCall(i, "arguments must be a JSON object")
+		}
+		if !s.sink.SafeToolCall(call) {
+			return nil, invalidCall(i, "unsafe tool call")
 		}
 		calls = append(calls, call)
 	}
