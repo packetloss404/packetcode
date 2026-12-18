@@ -92,7 +92,7 @@ func (a *App) handleLoopCommand(args []string) (tea.Model, tea.Cmd) {
 
 	if cmd, tail, command := a.slashRegistry().Parse(body); command {
 		// Refuse before echoing a reply or a shell command as a loop body.
-		if cmd == "queue" || cmd == "plan" || cmd == "map" || literalCommandInput(cmd, tail) || (cmd == "cost" && len(tail) > 0 && tail[0] == "refresh") {
+		if cmd == "queue" || cmd == "plan" || cmd == "map" || cmd == "update" || literalCommandInput(cmd, tail) || (cmd == "cost" && len(tail) > 0 && tail[0] == "refresh") {
 			a.conversation.AppendSystem("loop: use /" + cmd + " directly")
 			return a, nil
 		}

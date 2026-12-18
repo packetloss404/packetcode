@@ -37,6 +37,12 @@ type subcommand struct {
 func subcommands() []subcommand {
 	return []subcommand{
 		{
+			name:    "update",
+			args:    "[check|notes]",
+			summary: "install the latest signed release, check availability or read release notes",
+			run:     runUpdateCommand,
+		},
+		{
 			name:    "run",
 			args:    "[flags] <prompt...>",
 			summary: "run one non-interactive turn with text, --json or --jsonl progress",

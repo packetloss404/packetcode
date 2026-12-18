@@ -436,6 +436,10 @@ packetcode</code></pre>
 &amp; "$env:LOCALAPPDATA\Programs\PacketCode\bin\packetcode.exe"</code></pre>
         <p>The default install directory is <code>%LOCALAPPDATA%\Programs\PacketCode\bin</code>. Add it to <code>PATH</code> to use <code>packetcode</code> without the full path in future terminals. The <a href="../README.md#download-a-binary-directly">README</a> lists all six downloads; the <a href="releases.md">release guide</a> explains checksum and signature verification.</p>
 
+        <h3 id="update-release">Update PacketCode</h3>
+        <p>The updater targets v0.10.0. On earlier versions, rerun the installer once that release is published. Use the same installation directory.</p>
+        <p>Use <code>/update check</code> or <code>/update notes</code> to inspect the latest release. After active work finishes, <code>/update</code> verifies the signed download, installs it and reopens the saved chat. A protected system installation may offer <code>/update sudo</code>. The shell command <code>packetcode update</code> takes effect on the next launch.</p>
+        <p>Set <code>PACKETCODE_NO_UPDATE_CHECK=1</code> to disable daily release checks. The previous executable is retained with the suffix <code>.previous</code>.</p>
         <h3 id="build-source">Build from source</h3>
         <p>Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for the current standard-library security fixes. Local releases pin 1.26.12. The language minimum remains 1.26.0.</p>
         <div class="cards">
@@ -1327,6 +1331,7 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;|cancel|remove &lt;model&gt; [--yes]]</code></td><td>Inspect or manage Ollama.</td></tr>
               <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect or restart MCP servers. Logs apply to stdio only.</td></tr>
               <tr><td><code>/mcp select [all|none|&lt;alias&gt; ...]</code>, <code>/mcp budget [N|off]</code></td><td>Choose MCP tools for the chat and limit estimated schema tokens.</td></tr>
+              <tr><td><code>/update [check|notes]</code></td><td>Check the release, view notes or install and resume the current chat.</td></tr>
               <tr><td><code>/statusline [refresh]</code>, <code>/transcript</code>, <code>/clear</code>, <code>/help</code></td><td>Inspect or control the interface.</td></tr>
               <tr><td><code>/exit</code>, <code>/quit</code></td><td>Exit packetcode.</td></tr>
             </tbody>

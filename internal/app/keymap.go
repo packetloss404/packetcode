@@ -155,6 +155,7 @@ var (
 		{"/skills <name>", "Show one skill's scope, path, trust, and description"},
 		{ollamaUsage, "Check Ollama status, manage downloads or preview model removal"},
 		{"/transcript", "Open the current session transcript"},
+		{updateUsage, "Install the latest signed release and resume this chat, or check availability and notes"},
 		{"/exit", "Quit packetcode"},
 		{"/quit", "Quit packetcode"},
 	}

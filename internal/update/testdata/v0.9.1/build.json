@@ -1,0 +1,11 @@
+{
+  "tag": "v0.9.1",
+  "commit": "262f9b775a398a11b39abad298a48951f896e9b8",
+  "repository": "packetloss404/packetcode",
+  "go": "go1.26.12",
+  "native_checks": [
+    "linux",
+    "darwin",
+    "windows"
+  ]
+}

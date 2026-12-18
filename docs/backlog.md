@@ -1,6 +1,6 @@
 # Backlog
 
-Updated 2026-12-17 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
+Updated 2026-12-18 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
 The [previous 19 items and SSH fix](#shipped-in-v090) shipped in v0.9.0.
 The [ten earlier P2s](#implemented-since-v091), [Savant fixes](#savant-fixes-on-main),
 [terminal changes](supported-terminals.md#geometry) and [SubQ and composer fixes](#subq-delivery-and-multiline-input)
@@ -8,7 +8,7 @@ are on main awaiting release.
 
 ## Agreed implementation order
 
-Start with **P1 items 1–3 in parallel**, then take 4–6, then 7–10.
+Start with **P1 items 1–3 in parallel**, then take 4–6, then 7–11.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -31,6 +31,7 @@ the issue locally before changing behavior.
 | 8 | [Stream cancellation](#3-provider-reliability) | Make the skipped parser test deterministic and prove the parser exits when the consumer stops reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
 | 9 | Reasoning history on provider switches | Replay reasoning only when its origin is known and the destination supports it. |
 | 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | Accept editor-supplied stdio definitions, discover tools beyond page one, bound repeated cursors and verify process cleanup. |
+| 11 | Signed self-updater for v0.10.0 | Check GitHub Releases in the background at most daily. Show a quiet notification, support `/update`, `/update check`, `/update notes` and `packetcode update`. Verify signed downloads, preserve the previous executable on failure and restart into the same saved chat without replaying a prompt. |
 
 ### Release v0.10.0
 

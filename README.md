@@ -167,6 +167,22 @@ On Windows, run
 Set a version for scripts that need a fixed release. Omit it to install the
 latest published release.
 
+### Updating PacketCode
+
+The self-updater targets **v0.10.0**. If you have v0.9.1 or earlier, rerun
+the installer above once the new release is published. Use the same install
+directory and omit `VERSION`. Run `packetcode --version` to confirm the upgrade.
+
+In a release with the updater, use `/update check` to look for a new version,
+`/update notes` to read the release notes, or `/update` to install the signed
+release and reopen your saved chat. From the shell, run `packetcode update`.
+For updates without administrator prompts, install in `$HOME/.local/bin`.
+
+The TUI checks GitHub Releases in the background at most once every 24 hours
+per PacketCode home. Set `PACKETCODE_NO_UPDATE_CHECK=1` to disable this
+check. Installation always requires a command. Commits on `main` do not
+trigger updates. See [verification and recovery](docs/releases.md#self-updates).
+
 ### Download a binary directly
 
 Every release includes an executable for each supported platform. These links
@@ -728,6 +744,7 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/mcp` | Inspect MCP servers, status, tools, and logs. |
 | `/mcp select`, `/mcp budget` | Choose the MCP tools for this chat and limit their estimated schema tokens. |
 | `/statusline [refresh]` | Show or refresh statusline output. |
+| `/update [check\|notes]` | Check or read release notes. Bare `/update` installs a signed release and resumes the chat. |
 | `/transcript` | Open the current saved transcript. |
 | `/clear` | Clear visible output only. |
 | `/help` | Show all keys and commands. |

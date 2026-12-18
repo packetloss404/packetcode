@@ -1,0 +1,2 @@
+# OpenSSH verifies the original bytes, including line endings.
+v0.9.1/* -text

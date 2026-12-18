@@ -51,6 +51,24 @@ Add it to `PATH` to use `packetcode` without the full path in future terminals.
 The [README](../README.md#download-a-binary-directly) lists all six downloads;
 the [release guide](releases.md) explains checksum and signature verification.
 
+### Update PacketCode
+
+The updater targets v0.10.0. Earlier versions need one more installer run
+once that version is released. Keep your original install directory.
+
+The TUI shows a short notice when a newer stable GitHub release is available.
+Use `/update check` for a fresh check, `/update notes` to read the latest
+notes, and `/update` to verify and install. Finish active tasks and resolve
+queued prompts and attachments first. Esc cancels during download.
+PacketCode restarts in the same terminal with the saved session ID.
+It never resends the last prompt. If you type a draft while installing,
+PacketCode keeps the draft and shows how to restart manually.
+
+`packetcode update`, `packetcode update check` and `packetcode update notes`
+work in the shell. A shell update takes effect on the next launch.
+Set `PACKETCODE_NO_UPDATE_CHECK=1` to disable the daily background check.
+For system installs and rollback see [self-updates](releases.md#self-updates).
+
 ### Build from source
 
 Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for
@@ -1714,6 +1732,7 @@ Before destructive or broad work, a safe rhythm is:
 | `/mcp logs <name>` | Show a bounded stdio stderr tail. |
 | `/mcp restart <name>` | Reconnect one server with startup configuration. |
 | `/statusline [refresh]` | Show or refresh statusline output. |
+| `/update [check\|notes]` | Check the latest release or read its notes. Bare `/update` installs it and resumes the chat. |
 | `/transcript` | Open the current persisted transcript. |
 | `/clear` | Clear visible output without deleting the session. |
 | `/help` | Show the live key and command reference. |

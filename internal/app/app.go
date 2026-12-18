@@ -149,6 +149,7 @@ type mcpRestartedMsg struct {
 // Deps bundles everything App needs from main(). main() owns the lifecycle
 // of these objects; App just borrows them.
 type Deps struct {
+	Updater     Updater
 	Config      *config.Config
 	Registry    *provider.Registry
 	Tools       *tools.Registry
@@ -186,6 +187,7 @@ type Deps struct {
 }
 
 type App struct {
+	updates              updateState
 	catalogRefreshCancel context.CancelFunc
 	images               imageDraft
 	reading              *localRead
@@ -590,6 +592,7 @@ func (a *App) Approver() agent.Approver {
 
 func (a *App) Init() tea.Cmd {
 	return tea.Batch(
+		a.automaticUpdateCheck(),
 		tickTopbar(),
 		a.refreshGitBranch(),
 		func() tea.Msg { return approvalPendingMsg{} },
@@ -625,6 +628,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case updateTick:
+		return a, a.automaticUpdateCheck()
+	case updateDone:
+		return a.finishUpdate(msg)
 	case tea.WindowSizeMsg:
 		widthChanged := a.width > 0 && msg.Width != a.width
 		a.resize(msg.Width, msg.Height)
@@ -636,6 +643,16 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case tea.KeyMsg:
+		if a.updates.installing {
+			if a.updates.cancel != nil && (msg.Type == tea.KeyCtrlC || msg.Type == tea.KeyEsc) {
+				a.updates.cancel()
+			} else if msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace || msg.Type == tea.KeyBackspace {
+				var cmd tea.Cmd
+				a.input, cmd = a.input.Update(msg)
+				return a, cmd
+			}
+			return a, nil
+		}
 		if a.worktreeBusy {
 			if a.worktreeCancel != nil && (msg.Type == tea.KeyCtrlC || msg.Type == tea.KeyEsc) {
 				a.worktreeCancel()
@@ -653,6 +670,10 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handleKey(msg)
 
 	case input.SubmitMsg:
+		if a.updates.installing {
+			a.input.SetValue(msg.Text)
+			return a, nil
+		}
 		if a.worktreeBusy {
 			return a, nil
 		}
@@ -1113,6 +1134,12 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if a.autocomplete.Kind() == autocomplete.KindFile {
 				return a, a.acceptMentionAutocomplete(verb)
 			}
+			// Only a fully typed /update plus Enter requests installation.
+			// Tab and partial matches still complete the verb for check/notes.
+			if msg.Type == tea.KeyEnter && verb == "update" && a.input.Value() == "/update" {
+				a.autocomplete.Close()
+				break
+			}
 			if bareSlashVerb(a.input.Value()) {
 				return a, a.acceptAutocomplete(verb)
 			}
@@ -1561,11 +1588,15 @@ func (a *App) View() string {
 		overlay = a.spinner.View()
 	} else if a.ollamaPull != nil {
 		overlay = a.ollamaPull.hint(a.width)
+	} else if a.updates.installing {
+		overlay = "  Updating PacketCode…  Esc to cancel"
 	}
 
 	aboveInput := ""
 	if !a.modalOwnsKeyboard() && a.autocomplete.Visible() {
 		aboveInput = a.autocomplete.View()
+	} else if a.updates.available != "" && !a.modalOwnsKeyboard() && !a.streaming && overlay == "" {
+		aboveInput = a.updateHint()
 	}
 
 	// Shift+Tab remains live during work and provider retry countdowns.
@@ -1675,6 +1706,7 @@ func agentLoopDetection(cfg *config.Config) agent.LoopDetectionConfig {
 // CancelPendingRequests stops foreground work and releases any interactive
 // waiters after the event loop exits, including a running local plan check.
 func (a *App) CancelPendingRequests() {
+	a.updates.stop()
 	if a.catalogRefreshCancel != nil {
 		a.catalogRefreshCancel()
 	}

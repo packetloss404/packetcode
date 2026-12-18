@@ -50,6 +50,8 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	}
 
 	switch cmd {
+	case "update":
+		return a.handleUpdate(args)
 	case "image":
 		return a.handleImage(slashCommandArguments(original, cmd))
 	case "map":

@@ -46,6 +46,16 @@ Add it to `PATH` to use the shorter `packetcode` command in future terminals.
 For manual downloads, version pinning, and signature verification, see the
 [installation reference](../README.md#install) and [release guide](releases.md).
 
+## Update a release
+
+For v0.9.1 and earlier, rerun your original installer after v0.10.0 ships.
+Keep the same installation directory and omit the version pin.
+Starting with the updater, `/update check` and `/update notes` let you
+inspect the latest release. `/update` installs it and resumes the current
+chat. In a shell, use `packetcode update` and restart PacketCode.
+Set `PACKETCODE_NO_UPDATE_CHECK=1` to skip automatic daily checks.
+See [self-updates](releases.md#self-updates) for permissions and recovery.
+
 ## Build from source
 
 Building from source requires Go 1.26.0 or newer.

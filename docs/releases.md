@@ -9,6 +9,52 @@ describe installation on macOS, Linux, and Windows. The curl installer selects
 the native macOS or Linux archive automatically; the PowerShell installer does
 the same for Windows. Go is only needed when building from source.
 
+## Self-updates
+
+**Target release v0.10.0.** Versions through v0.9.1 require one more run
+of the installer after the updater is published. Use the same directory
+and omit the version pin. Installing a specific version selects the
+initial binary. It does not disable future notifications.
+
+| Action | In the TUI | In the shell |
+| --- | --- | --- |
+| Check immediately | `/update check` | `packetcode update check` |
+| Read the latest notes | `/update notes` | `packetcode update notes` |
+| Install a newer stable release | `/update` | `packetcode update` |
+
+The TUI asks [GitHub for the latest public release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+at startup and during long sessions. It caches the last check time and stable
+tag in `update-check.json` under the PacketCode home. Automatic checks are
+limited to once per 24 hours and fail quietly. The requests carry no prompts,
+paths, provider keys or GitHub token. Set `PACKETCODE_NO_UPDATE_CHECK=1` to
+turn off background checks. Manual commands still work. Development versions
+such as `dev` and `v0.9.1-13-g989fd06` skip automatic checks and refuse binary
+replacement. Only a published stable `vMAJOR.MINOR.PATCH` tag newer than the
+running version can be installed.
+
+PacketCode verifies the [OpenSSH signature](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig)
+on `checksums.txt` using the built-in Ed25519 key and release-specific
+namespace. It checks `build.json` and the native archive against that
+manifest, then verifies the new executable's version and commit before and
+after replacement. The update process uses the executable's resolved path
+and never runs a downloaded installer script. No GitHub Actions job is needed.
+
+For a user-owned installation, the updater writes beside the executable.
+An eligible root-owned `/usr/local/bin/packetcode` may offer `/update sudo`
+after a permission error. This explicit command hands the terminal to
+`sudo -H -- /usr/local/bin/packetcode update`. The chat resumes as your
+regular user. For other protected locations, have the administrator update
+the installation or use the user-only install in the [getting started guide](getting-started.md).
+
+Finish background work and resolve drafts before installing from the TUI.
+It restarts with `--resume <session-id>` after shutting down the old runtime.
+With automatic window placement, `--in-place` keeps the same terminal.
+The CLI leaves running chats alone. If a replacement or version
+check fails, the updater keeps the installed copy or restores it. If the
+filesystem prevents restoration, close active processes and restore the
+reported `.previous` file to the original executable path. This recovers
+the executable only. It does not rewind saved conversations or settings.
+
 ## Local release process
 
 Use a clean checkout of the same commit on Windows, macOS and Linux. The

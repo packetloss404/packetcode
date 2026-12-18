@@ -129,7 +129,7 @@ func TestSubcommands_ShippedCommandsAreAllPresent(t *testing.T) {
 	for _, c := range subcommands() {
 		have[c.name] = true
 	}
-	for _, want := range []string{"run", "doctor", "skills", "acp", "sugar"} {
+	for _, want := range []string{"run", "doctor", "skills", "acp", "sugar", "update"} {
 		if !have[want] {
 			t.Errorf("`packetcode %s` is gone from the command table; if that was "+
 				"deliberate, remove it here too", want)

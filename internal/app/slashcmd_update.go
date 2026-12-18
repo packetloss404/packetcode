@@ -1,0 +1,199 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/packetcode/packetcode/internal/permissions"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
+	"github.com/packetcode/packetcode/internal/update"
+)
+
+const updateUsage = "/update [check|notes]"
+
+// Updater is optional for embedded TUIs and deterministic fixtures.
+type Updater interface {
+	AutomaticEnabled() bool
+	Check(context.Context, bool) (update.Release, error)
+	Status(update.Release) string
+	Newer(string) bool
+	Install(context.Context, update.Release) error
+	Executable() string
+	AdminCommand() *exec.Cmd
+}
+
+type UpdateRestart struct {
+	Path, SessionID, Mode string
+	InPlace               bool
+}
+
+type updateState struct {
+	automatic, cancel context.CancelFunc
+	installing        bool
+	available         string
+	admin             update.Release
+	restart           UpdateRestart
+}
+
+func (s *updateState) stop() {
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if s.automatic != nil {
+		s.automatic()
+	}
+}
+
+func (a *App) UpdateRestart() UpdateRestart { return a.updates.restart }
+
+type updateTick struct{}
+type updateDone struct {
+	action  string
+	release update.Release
+	session string
+	err     error
+}
+
+func (a *App) automaticUpdateCheck() tea.Cmd {
+	u := a.deps.Updater
+	if u == nil || !u.AutomaticEnabled() || a.updates.automatic != nil {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.updates.automatic = cancel
+	return func() tea.Msg {
+		r, err := u.Check(ctx, true)
+		return updateDone{action: "auto", release: r, err: err}
+	}
+}
+
+func (a *App) updateHint() string {
+	line := "  ↑ PacketCode " + a.updates.available + " available · /update to install · /update notes"
+	if len(line) > a.width {
+		line = "  ↑ " + a.updates.available + " · /update"
+	}
+	return ansi.Truncate(line, max(a.width, 1), "…")
+}
+
+func (a *App) updateIdle() bool {
+	return a.canManageWorktrees() && !a.worktreeBusy && a.side == nil && a.reading == nil &&
+		a.ollamaPull == nil && a.ollamaRemoval == nil && len(a.parkedInputs) == 0 &&
+		len(a.images.input.Images) == 0 && !a.planMode && a.plan.text == "" && a.plan.pending == nil &&
+		a.plan.running == nil && a.input.Value() == ""
+}
+
+func (a *App) handleUpdate(args []string) (tea.Model, tea.Cmd) {
+	reject := func(msg string) (tea.Model, tea.Cmd) { a.conversation.AppendSystem(msg); return a, nil }
+	action := "install"
+	if len(args) > 0 {
+		if len(args) != 1 || args[0] != "check" && args[0] != "notes" && args[0] != "sudo" {
+			return reject("usage: " + updateUsage)
+		}
+		action = args[0]
+	}
+	u := a.deps.Updater
+	if u == nil {
+		return reject("This build has no updater. Use the PacketCode installer.")
+	}
+	if a.updates.cancel != nil || a.updates.installing {
+		return reject("An update request is already in progress.")
+	}
+	var sessionID string
+	if action == "install" || action == "sudo" {
+		if !a.updateIdle() {
+			return reject("Finish active work and resolve queued prompts, plans and attachments before updating.")
+		}
+		cur := a.deps.Sessions.Current()
+		if cur == nil {
+			return reject("No saved chat to resume. Use packetcode update from the shell.")
+		}
+		sessionID = cur.ID
+		if action == "sudo" {
+			release := a.updates.admin
+			cmd := u.AdminCommand()
+			if cmd == nil || release.Tag == "" {
+				return reject("Run /update first. Administrator updates are only offered for protected system installations.")
+			}
+			a.updates.admin = update.Release{}
+			a.updates.installing = true
+			// Bubble Tea hands the terminal to sudo. PacketCode never sees
+			// the password and only the installer runs with elevated rights.
+			return a, tea.ExecProcess(cmd, func(err error) tea.Msg {
+				return updateDone{action: "install", release: release, session: sessionID, err: err}
+			})
+		}
+		a.updates.installing = true
+	}
+	a.updates.admin = update.Release{}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.updates.cancel = cancel
+	a.updates.available = ""
+	return a, func() tea.Msg {
+		r, err := u.Check(ctx, false)
+		if err == nil && action == "install" && u.Newer(r.Tag) {
+			err = u.Install(ctx, r)
+		}
+		return updateDone{action: action, release: r, err: err, session: sessionID}
+	}
+}
+
+func (a *App) finishUpdate(msg updateDone) (tea.Model, tea.Cmd) {
+	u := a.deps.Updater
+	if msg.action == "auto" {
+		if a.updates.automatic != nil {
+			a.updates.automatic()
+			a.updates.automatic = nil
+		}
+		if msg.err == nil && a.updates.cancel == nil && u.Newer(msg.release.Tag) {
+			a.updates.available = msg.release.Tag
+		}
+		return a, tea.Tick(update.Interval, func(time.Time) tea.Msg { return updateTick{} })
+	}
+	if a.updates.cancel != nil {
+		a.updates.cancel()
+		a.updates.cancel = nil
+	}
+	a.updates.installing = false
+	if msg.err != nil {
+		if errors.Is(msg.err, update.ErrPermission) && u.AdminCommand() != nil {
+			a.updates.admin = msg.release
+			a.conversation.AppendSystem("The system install needs administrator permission. Use /update sudo to run sudo -H -- /usr/local/bin/packetcode update and resume this chat.")
+			return a, nil
+		}
+		a.conversation.AppendError("Update failed: " + terminaltext.Clean(msg.err.Error()))
+		return a, nil
+	}
+	if msg.action != "install" || !u.Newer(msg.release.Tag) {
+		text := u.Status(msg.release)
+		if msg.action == "notes" {
+			text += "\n" + msg.release.Notes
+		}
+		a.conversation.AppendSystem(text)
+		return a, nil
+	}
+	cur := a.deps.Sessions.Current()
+	if !a.updateIdle() || cur == nil || cur.ID != msg.session {
+		a.conversation.AppendSystem(fmt.Sprintf("Installed %s. Finish your work, then restart with packetcode --resume %s", msg.release.Tag, msg.session))
+		return a, nil
+	}
+	// Never forward transient bypass grants. The new process reloads the
+	// configured policy, workspace checks and the saved provider/model.
+	mode := ""
+	current := a.currentPermissionPolicy().Profile()
+	configured, err := permissions.ForTUI(a.deps.Config, a.deps.RemoteWorkspace, "")
+	if current != permissions.ProfileFull && (err != nil || current != configured.Profile()) {
+		mode = permissions.ProfileConfigName(current)
+	}
+	// Only installations with automatic window placement need the extra
+	// flag. Ordinary terminals can resume using just the session ID.
+	cfg := a.deps.Config
+	inPlace := a.deps.DedicatedTerminal || cfg != nil && (cfg.Behavior.WindowsHalfScreen || cfg.Behavior.WSLHalfScreen)
+	a.updates.restart = UpdateRestart{Path: u.Executable(), SessionID: msg.session, Mode: mode, InPlace: inPlace}
+	return a, tea.Quit
+}

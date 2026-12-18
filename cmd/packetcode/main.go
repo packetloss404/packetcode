@@ -146,7 +146,16 @@ func dispatchSubcommand(args []string, stdout, stderr io.Writer) (int, bool) {
 }
 
 func run(providerOverride, modelOverride, resumeID string, continueLast, trust bool, permissionMode, computerName string, window terminalOptions) error {
-	return runWithUI(providerOverride, modelOverride, resumeID, continueLast, trust, permissionMode, computerName, window, runInteractiveApp)
+	var restart app.UpdateRestart
+	err := runWithUI(providerOverride, modelOverride, resumeID, continueLast, trust, permissionMode, computerName, window, func(a *app.App) error {
+		err := runInteractiveApp(a)
+		restart = a.UpdateRestart()
+		return err
+	})
+	if err != nil || restart.Path == "" {
+		return err
+	}
+	return restartUpdated(restart, computerName)
 }
 
 func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, trust bool, permissionMode, computerName string, window terminalOptions, runUI func(*app.App) error) error {
@@ -532,6 +541,7 @@ func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, t
 		SystemPrompt:      runtime.SystemPrompt,
 		Hooks:             hookRunner,
 		Version:           welcomeVersion(),
+		Updater:           releaseClient(),
 		DedicatedTerminal: dedicated,
 		Factories:         runtime.Factories,
 		ResumeHydrate:     runtime.Resumed,
