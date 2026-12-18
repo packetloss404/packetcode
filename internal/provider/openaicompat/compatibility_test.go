@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,4 +51,43 @@ func TestDefaultStreamStillAcceptsUsageWithoutTerminator(t *testing.T) {
 	assert.Equal(t, &provider.Usage{InputTokens: 12, OutputTokens: 1}, event.Usage)
 	_, ok := <-stream
 	assert.False(t, ok)
+}
+
+// The strict scanner must accept a line up to twice the assembled tool bound,
+// so a large tool argument chunk surfaces as a stream error at worst, never as
+// a scanner overflow which hides the real reason.
+func TestSavantStreamLineBound(t *testing.T) {
+	serve := func(stream string) *Client {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, stream)
+		}))
+		t.Cleanup(srv.Close)
+		c := NewClient(srv.URL, "")
+		c.StrictStream = true
+		return c
+	}
+	for _, tc := range []struct {
+		name  string
+		size  int
+		valid bool
+	}{
+		{"below cap", maxSSELine / 2, true},
+		{"above cap", maxSSELine + 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := `data: {"choices":[{"delta":{"content":"` + strings.Repeat("x", tc.size) + `"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+			events, err := serve(stream).ChatCompletion(t.Context(), provider.ChatRequest{Model: "local"})
+			require.NoError(t, err)
+			var last provider.StreamEvent
+			for event := range events {
+				last = event
+			}
+			if tc.valid {
+				require.Equal(t, provider.EventDone, last.Type)
+				return
+			}
+			require.Equal(t, provider.EventError, last.Type)
+			require.ErrorContains(t, last.Error, "token too long")
+		})
+	}
 }

@@ -15,6 +15,11 @@ import (
 
 const SavantWindow = 4_000_000
 
+// maxSSELine bounds one SSE line. A frame carries one delta, which can be a
+// whole escaped tool argument chunk, so allow twice the assembled tool bound:
+// JSON escaping must never turn a valid call into a scanner error.
+const maxSSELine = 2 * maxToolBytes
+
 type savantStream struct {
 	toolBatch
 	finish       string
@@ -190,7 +195,7 @@ func parseSavant(ctx, sctx context.Context, guard *provider.StallGuard, body io.
 	defer guard.Stop()
 	s := savantStream{toolBatch: newToolBatch(provider.NewStreamSink(ctx, ch, credentials...), tools, true)}
 	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	scanner.Buffer(make([]byte, 64<<10), maxSSELine)
 	dataLine := false
 	for scanner.Scan() {
 		if halt := provider.StreamHaltError(ctx, sctx); halt != nil {
