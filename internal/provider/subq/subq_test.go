@@ -155,6 +155,33 @@ func TestCatalogFailures(t *testing.T) {
 	}
 }
 
+// A failed catalog request falls back to the pinned model, but the reason is
+// kept as a notice instead of looking like a one-model catalog.
+func TestCatalogFailureNotice(t *testing.T) {
+	var status atomic.Int32
+	status.Store(http.StatusBadGateway)
+	p := mock(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = io.WriteString(w, `{"error":{"message":"catalog down `+testKey+`"}}`)
+	})
+	require.Empty(t, p.ModelNotices(DefaultModel))
+	ms, err := p.ListModels(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []provider.Model{model(DefaultModel)}, ms)
+	notices := p.ModelNotices(DefaultModel)
+	require.Len(t, notices, 1)
+	assert.Contains(t, notices[0], "502")
+	assert.Contains(t, notices[0], DefaultModel)
+	assert.NotContains(t, notices[0], testKey)
+	assert.Empty(t, p.ModelNotices("subq-snap-1.3"))
+
+	status.Store(http.StatusOK)
+	ms, err = p.ListModels(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []provider.Model{model(DefaultModel)}, ms)
+	assert.Empty(t, p.ModelNotices(DefaultModel))
+}
+
 func TestGenerationOptionsReplay(t *testing.T) {
 	fixture, err := os.ReadFile("testdata/savant.sse")
 	require.NoError(t, err)

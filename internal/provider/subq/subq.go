@@ -33,6 +33,10 @@ type Provider struct {
 	client *openaicompat.Client
 	mu     sync.RWMutex
 	effort string
+	// catalogErr is the last discovery failure which fell back to the
+	// pinned model. It is a notice, not a hard error: the key can still
+	// work while the catalog is momentarily unavailable.
+	catalogErr error
 }
 
 func New(key string) *Provider { return NewWithBaseURL(DefaultBaseURL, key) }
@@ -82,6 +86,21 @@ func (*Provider) ValidateModel(id string) error {
 	return nil
 }
 func (*Provider) SupportsTools(id string) bool { return IsChatModel(id) }
+
+// ModelNotices reports a discovery failure which left the pinned model as the
+// only choice, so the picker's short list is not mistaken for the real catalog.
+func (p *Provider) ModelNotices(id string) []string {
+	if !IsChatModel(id) {
+		return nil
+	}
+	p.mu.RLock()
+	err := p.catalogErr
+	p.mu.RUnlock()
+	if err == nil {
+		return nil
+	}
+	return []string{"SubQ model list unavailable, using " + DefaultModel + ": " + provider.SanitizeDiagnostic(err.Error(), p.client.APIKey)}
+}
 func (*Provider) ContextWindow(id string) int {
 	if IsChatModel(id) {
 		return contextWindow
@@ -128,8 +147,16 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		return nil, err
 	}
 	if err != nil || len(raw) == 0 {
+		// Keep the pinned fallback usable, but report why discovery failed
+		// instead of letting it look like the catalog only has one model.
+		p.mu.Lock()
+		p.catalogErr = err
+		p.mu.Unlock()
 		return []provider.Model{model(DefaultModel)}, nil
 	}
+	p.mu.Lock()
+	p.catalogErr = nil
+	p.mu.Unlock()
 	var out []provider.Model
 	for _, id := range []string{DefaultModel, LatestModel} {
 		for _, m := range raw {
