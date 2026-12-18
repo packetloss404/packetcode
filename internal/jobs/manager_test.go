@@ -641,6 +641,20 @@ func TestManager_ResultStatusPersistenceRaceFree(t *testing.T) {
 	}
 }
 
+func TestTranscriptViewerLeavesSessionFileUntouched(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "legacy.json")
+	raw := []byte(`{"id":"legacy","messages":[{"role":"user","content":"original"}]}`)
+	require.NoError(t, os.WriteFile(path, raw, 0600))
+	messages, ok := loadSessionTranscript(dir, "legacy")
+	require.True(t, ok)
+	require.Len(t, messages, 1)
+	require.Equal(t, "original", messages[0].Content)
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, raw, after)
+}
+
 func TestManager_TranscriptReadsLiveSubSessionWhileRunning(t *testing.T) {
 	prov := &scriptedProvider{holdOpen: true}
 	mgr, _ := newTestManager(t, prov)
@@ -650,6 +664,9 @@ func TestManager_TranscriptReadsLiveSubSessionWhileRunning(t *testing.T) {
 
 	var transcript []provider.Message
 	waitFor(t, 60*time.Second, "running job transcript to include prompt", func() bool {
+		current, exists := mgr.Get(snap.ID)
+		require.True(t, exists)
+		require.False(t, current.State.IsTerminal(), "worker stopped before prompt: %s", current.Error)
 		var ok bool
 		transcript, ok = mgr.Transcript(snap.ID)
 		return ok && len(transcript) > 0 && transcript[0].Role == provider.RoleUser

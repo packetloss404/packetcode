@@ -15,6 +15,7 @@ import (
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/testwait"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
 )
 
@@ -30,6 +31,60 @@ func TestTurnFailureDoesNotStartDependentQueuedPrompt(t *testing.T) {
 	t.Cleanup(func() { pump.RunUntil(2*time.Second, func() bool { return !r.app.streaming }) })
 	assert.False(t, r.app.streaming, "failed prerequisite must not start the queued prompt")
 	assert.Len(t, r.app.queuedInputs, 1, "queued prompt must remain recoverable")
+}
+
+func TestConcurrentSessionKeepsUnsentPromptUntilExplicitResume(t *testing.T) {
+	r := newTestApp(t)
+	r.prov.turns = [][]provider.StreamEvent{{{Type: provider.EventDone}}}
+	wireAgent(r, r.prov)
+	id := r.sessions.Current().ID
+	other := session.NewManager(filepath.Join(r.tmp, "sessions"))
+	_, err := other.Load(id)
+	require.NoError(t, err)
+	require.NoError(t, other.AddMessage(provider.Message{Role: provider.RoleUser, Content: "other window"}))
+
+	_, cmd := r.app.startTurn("my unsent draft", true)
+	r.app.queueInput("next draft")
+	newDrainPump(t, r.app, cmd).RunUntil(testwait.Timeout(3*time.Second), func() bool { return !r.app.streaming })
+	require.Zero(t, atomic.LoadInt32(&r.prov.turnIdx))
+	require.True(t, r.app.queuePaused)
+	require.Len(t, r.app.queuedInputs, 2)
+	require.Equal(t, "my unsent draft", r.app.queuedInputs[0].Text)
+	require.Equal(t, "next draft", r.app.queuedInputs[1].Text)
+
+	r.app.resumeSessionByID(id, "resume")
+	require.True(t, r.app.queuePaused)
+	require.Zero(t, atomic.LoadInt32(&r.prov.turnIdx))
+	r.app.handleQueueCommand([]string{"drop", "2"})
+	_, cmd = r.app.handleQueueCommand([]string{"resume"})
+	newDrainPump(t, r.app, cmd).RunUntil(testwait.Timeout(3*time.Second), func() bool { return !r.app.streaming })
+	require.EqualValues(t, 1, atomic.LoadInt32(&r.prov.turnIdx))
+	history := r.sessions.Current().Messages
+	require.GreaterOrEqual(t, len(history), 2)
+	require.Equal(t, "other window", history[0].Content)
+	require.Equal(t, "my unsent draft", history[1].Content)
+}
+
+func TestSessionConflictAfterDispatchDoesNotQueueSubmittedPrompt(t *testing.T) {
+	r := newTestApp(t)
+	p := newBlockingCompactProvider("already sent")
+	wireAgent(r, p)
+	_, cmd := r.app.startTurn("do this once", true)
+	select {
+	case <-p.started:
+	case <-time.After(testwait.Timeout(3 * time.Second)):
+		t.Fatal("agent did not dispatch prompt")
+	}
+	other := session.NewManager(filepath.Join(r.tmp, "sessions"))
+	_, err := other.Load(r.sessions.Current().ID)
+	require.NoError(t, err)
+	require.NoError(t, other.Rename("other window"))
+	r.app.queueInput("still pending")
+	close(p.release)
+	newDrainPump(t, r.app, cmd).RunUntil(testwait.Timeout(3*time.Second), func() bool { return !r.app.streaming })
+	require.True(t, r.app.queuePaused)
+	require.Len(t, r.app.queuedInputs, 1)
+	require.Equal(t, "still pending", r.app.queuedInputs[0].Text)
 }
 
 func TestCtrlCMarksTurnFailedBeforeBufferedCompletion(t *testing.T) {

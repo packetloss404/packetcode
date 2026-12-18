@@ -506,11 +506,13 @@ func loadSessionTranscript(sessionsDir, sessionID string) ([]provider.Message, b
 	if sessionsDir == "" || sessionID == "" {
 		return nil, false
 	}
-	sm := session.NewManager(sessionsDir)
-	if _, err := sm.Load(sessionID); err != nil {
+	// A viewer can observe the initial file before the worker attaches.
+	// Never race the owning manager by writing a migration from a read.
+	s, err := session.NewManager(sessionsDir).ReadSnapshot(sessionID)
+	if err != nil {
 		return nil, false
 	}
-	return snapshotTranscript(sm), true
+	return s.Messages, true
 }
 
 func cloneTranscriptMessages(messages []provider.Message) []provider.Message {

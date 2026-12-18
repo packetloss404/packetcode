@@ -9,7 +9,9 @@
 package session
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,6 +55,8 @@ type Session struct {
 	MCPPolicy         MCPPolicy                  `json:"mcp_policy,omitzero"`
 	// Immutable, disk-only recovery state. Never export it as chat content.
 	recovery *compactionBackup
+	// Hash of the persisted bytes. Never serialized or sent to providers.
+	revision [sha256.Size]byte
 }
 
 // currentFormatVersion is defined by the compatibility contract rather than
@@ -117,6 +121,9 @@ type Summary struct {
 	TokenUsage        TokenUsage
 	Cost              CostInfo
 }
+
+// ErrSessionChanged means another writer owns or changed this conversation.
+var ErrSessionChanged = errors.New("session changed or is being saved in another window, reload it before continuing")
 
 // Manager owns the active session and reads/writes session files.
 // Methods on Manager are safe for concurrent use.
@@ -342,6 +349,7 @@ func (m *Manager) read(id string, upgrade bool) (*Session, error) {
 		return nil, fmt.Errorf("decode session: %w", err)
 	}
 	s.recovery = record.Recovery
+	s.revision = sha256.Sum256(data)
 	if err := validateSessionID(s.ID); err != nil {
 		return nil, fmt.Errorf("decode session: %w", err)
 	}
@@ -371,6 +379,11 @@ func (m *Manager) read(id string, upgrade bool) (*Session, error) {
 	if migrateSession(&s, m.modelToolResultLimit) && upgrade {
 		// Persist the additive projection/version upgrade without making an old
 		// conversation appear newly active in the session list.
+		lock, err := m.lockRevision(&s)
+		if err != nil {
+			return nil, fmt.Errorf("migrate session: %w", err)
+		}
+		defer lock.Close()
 		if err := writeSessionFile(m.dir, &s); err != nil {
 			return nil, fmt.Errorf("migrate session: %w", err)
 		}
@@ -378,21 +391,24 @@ func (m *Manager) read(id string, upgrade bool) (*Session, error) {
 	return &s, nil
 }
 
-// Save writes the current session to disk atomically.
+// Save writes the current session if its on-disk revision is still current.
 func (m *Manager) Save() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := m.current
-	if s == nil {
+	if m.current == nil {
 		return fmt.Errorf("save session: no current session")
 	}
-	s.UpdatedAt = time.Now().UTC()
-	return writeSessionFile(m.dir, s)
+	return m.publishSessionLocked(*m.current)
 }
 
 // publishSessionLocked saves a staged session before replacing the current one.
 // Callers hold m.mu while preparing and publishing next.
 func (m *Manager) publishSessionLocked(next Session) error {
+	lock, err := m.lockRevision(&next)
+	if err != nil {
+		return fmt.Errorf("save session: %w", err)
+	}
+	defer lock.Close()
 	next.UpdatedAt = time.Now().UTC()
 	if err := writeSessionFile(m.dir, &next); err != nil {
 		return err
@@ -431,13 +447,12 @@ func (m *Manager) UpdateRequestUsage(usage provider.Usage, inputPer1M, outputPer
 		return fmt.Errorf("update usage: invalid provider counters")
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.current == nil {
-		m.mu.Unlock()
 		return fmt.Errorf("update usage: no current session")
 	}
 	totals := m.current.TokenUsage
 	if totals.TotalInput+usage.InputTokens < totals.TotalInput || totals.TotalOutput+usage.OutputTokens < totals.TotalOutput {
-		m.mu.Unlock()
 		return fmt.Errorf("update usage: token totals overflow")
 	}
 	m.current.TokenUsage.TotalInput += usage.InputTokens
@@ -461,8 +476,8 @@ func (m *Manager) UpdateRequestUsage(usage provider.Usage, inputPer1M, outputPer
 			m.cacheReadMultiplier(), m.cacheWriteMultiplier(),
 		)
 	}
-	m.mu.Unlock()
-	return m.Save()
+	// Keep a received charge in memory even if persistence failed.
+	return m.publishSessionLocked(*m.current)
 }
 
 // SetCacheMultipliers overrides how cached input is priced relative to fresh
@@ -522,20 +537,20 @@ func (m *Manager) SetProviderModel(slug, model string) error {
 // changing cumulative billing totals.
 func (m *Manager) SetContextTokens(tokens int) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.current == nil {
-		m.mu.Unlock()
 		return fmt.Errorf("set context tokens: no current session")
 	}
-	m.current.TokenUsage.ContextTokens = tokens
-	m.current.TokenUsage.ContextEstimated = tokens > 0
+	next := *m.current
+	next.TokenUsage.ContextTokens = tokens
+	next.TokenUsage.ContextEstimated = tokens > 0
 	// The caller is supplying a locally estimated occupancy for a prompt no
 	// provider has priced yet, so the cache split from the previous request
 	// no longer describes it — and left in place it could exceed the new
 	// total. The next usage report refills it.
-	m.current.TokenUsage.ContextCacheCreation = 0
-	m.current.TokenUsage.ContextCacheRead = 0
-	m.mu.Unlock()
-	return m.Save()
+	next.TokenUsage.ContextCacheCreation = 0
+	next.TokenUsage.ContextCacheRead = 0
+	return m.publishSessionLocked(next)
 }
 
 // SetSpecialistCapsule persists bounded, local-only handoff state without
@@ -547,16 +562,9 @@ func (m *Manager) SetSpecialistCapsule(capsule handoff.SpecialistCapsule, maxByt
 	if m.current == nil {
 		return fmt.Errorf("set specialist capsule: no current session")
 	}
-	previous := m.current.SpecialistCapsule
-	previousUpdatedAt := m.current.UpdatedAt
-	m.current.SpecialistCapsule = &normalized
-	m.current.UpdatedAt = time.Now().UTC()
-	if err := writeSessionFile(m.dir, m.current); err != nil {
-		m.current.SpecialistCapsule = previous
-		m.current.UpdatedAt = previousUpdatedAt
-		return err
-	}
-	return nil
+	next := *m.current
+	next.SpecialistCapsule = &normalized
+	return m.publishSessionLocked(next)
 }
 
 // ReplaceMessages swaps the current session transcript and saves it.
@@ -566,20 +574,11 @@ func (m *Manager) ReplaceMessages(messages []provider.Message) error {
 	if m.current == nil {
 		return fmt.Errorf("replace messages: no current session")
 	}
-	previousMessages := m.current.Messages
-	previousRecovery := m.current.recovery
-	m.current.recovery = nil
-	previousUpdatedAt := m.current.UpdatedAt
-	m.current.Messages = cloneMessages(messages)
-	ensureModelProjections(m.current.Messages, m.modelToolResultLimit)
-	m.current.UpdatedAt = time.Now().UTC()
-	if err := writeSessionFile(m.dir, m.current); err != nil {
-		m.current.Messages = previousMessages
-		m.current.recovery = previousRecovery
-		m.current.UpdatedAt = previousUpdatedAt
-		return err
-	}
-	return nil
+	next := *m.current
+	next.recovery = nil
+	next.Messages = cloneMessages(messages)
+	ensureModelProjections(next.Messages, m.modelToolResultLimit)
+	return m.publishSessionLocked(next)
 }
 
 // ReplaceMessagesAfterCompaction atomically swaps the transcript and advances
@@ -737,30 +736,32 @@ func (m *Manager) resolveID(ref string, includeJobPrefixes bool) (string, error)
 // (BackupManager.Cleanup) since the session package doesn't know the
 // backup dir layout.
 func (m *Manager) Delete(id string) error {
-	if err := validateSessionID(id); err != nil {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lock, err := m.lockSession(id)
+	if err != nil {
 		return err
 	}
+	defer lock.Close()
 	if err := os.Remove(filepath.Join(m.dir, id+".json")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	m.mu.Lock()
 	if m.current != nil && m.current.ID == id {
 		m.current = nil
 	}
-	m.mu.Unlock()
 	return nil
 }
 
 // Rename updates the session's display name and saves.
 func (m *Manager) Rename(name string) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.current == nil {
-		m.mu.Unlock()
 		return fmt.Errorf("rename: no current session")
 	}
-	m.current.Name = sanitizeName(name)
-	m.mu.Unlock()
-	return m.Save()
+	next := *m.current
+	next.Name = sanitizeName(name)
+	return m.publishSessionLocked(next)
 }
 
 func validateSessionID(id string) error {
@@ -860,6 +861,7 @@ func writeSessionFile(dir string, s *Session) error {
 	if err := atomicfile.Write(path, data, 0o600, ".session.*.json.tmp"); err != nil {
 		return fmt.Errorf("save session: %w", err)
 	}
+	s.revision = sha256.Sum256(data)
 	return nil
 }
 

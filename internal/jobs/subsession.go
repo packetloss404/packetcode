@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/packetcode/packetcode/internal/atomicfile"
+	"github.com/packetcode/packetcode/internal/compat"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
 )
@@ -22,6 +23,7 @@ func writeInitialSubSession(sessionsDir string, j *Job) error {
 	}
 	now := time.Now().UTC()
 	s := session.Session{
+		FormatVersion:     compat.SessionVersion,
 		ID:                j.SessionID,
 		Name:              "job-" + j.ID,
 		CreatedAt:         now,

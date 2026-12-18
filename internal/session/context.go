@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/packetcode/packetcode/internal/provider"
 )
@@ -37,13 +38,14 @@ type ContextSample struct {
 // RecordEstimatedContext updates only the local gauge and request history.
 func (m *Manager) RecordEstimatedContext(request RequestContext) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.current == nil {
-		m.mu.Unlock()
 		return fmt.Errorf("record estimated context: no current session")
 	}
-	m.current.recordContext(provider.Usage{}, request)
-	m.mu.Unlock()
-	return m.Save()
+	next := *m.current
+	next.ContextSamples = slices.Clone(next.ContextSamples)
+	next.recordContext(provider.Usage{}, request)
+	return m.publishSessionLocked(next)
 }
 
 func (s *Session) recordContext(usage provider.Usage, request RequestContext) {

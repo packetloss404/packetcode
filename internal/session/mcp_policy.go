@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"time"
 )
 
 // MCPPolicy narrows the tools exposed to a conversation. It never grants
@@ -76,12 +75,7 @@ func (m *Manager) SetMCPPolicy(p MCPPolicy) error {
 	}
 	next.MCPPolicy = p
 	next.clearOccupancy()
-	next.UpdatedAt = time.Now().UTC()
-	if err := writeSessionFile(m.dir, &next); err != nil {
-		return err
-	}
-	m.current = &next
-	return nil
+	return m.publishSessionLocked(next)
 }
 
 // A previous request's occupancy is stale after a model or tool-set change.

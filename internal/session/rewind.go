@@ -124,6 +124,13 @@ func (m *Manager) Rewind(id string, version time.Time, index int, root string, f
 		}
 		next.WorkingDir = dir
 	}
+	// Validate the source before touching workspace files. Keep its revision
+	// stable until the new chat is saved or the restore has rolled back.
+	lock, err := m.lockRevision(cur)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
 	save := func() error { return writeSessionFile(m.dir, next) }
 	if files != nil {
 		if cur.ComputerID != "" || files.owner == nil || root == "" {

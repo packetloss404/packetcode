@@ -6,8 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"strings"
-
-	"github.com/packetcode/packetcode/internal/filelock"
 )
 
 // DefaultBackupMaxBytes bounds native undo images per session. Shell Git
@@ -28,31 +26,7 @@ func (b *BackupManager) SetByteLimit(n int64) {
 // Serialize the disk scan and snapshot creation across CLI, ACP and TUI
 // instances that resumed the same session. No durable reservation is needed.
 func lockBackupBudget(root *os.Root) (*os.File, error) {
-	const name = ".undo.lock"
-	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
-	if errors.Is(err, os.ErrExist) {
-		st, err := root.Lstat(name)
-		if err != nil || !st.Mode().IsRegular() {
-			return nil, errors.New("invalid undo lock")
-		}
-		f, err = root.OpenFile(name, os.O_RDWR, 0)
-		if err != nil {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, err
-	}
-	if err := filelock.TryExclusive(f); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	st, err := f.Stat()
-	current, pathErr := root.Lstat(name)
-	if err != nil || pathErr != nil || !st.Mode().IsRegular() || !os.SameFile(st, current) {
-		_ = f.Close()
-		return nil, errors.New("undo lock changed")
-	}
-	return f, nil
+	return lockSidecar(root, ".undo.lock")
 }
 
 // Count disk bytes, including earlier runs, failed cleanups and legacy nested

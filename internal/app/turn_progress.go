@@ -12,6 +12,7 @@ import (
 // The UI owns this state. A request can race with buffered provider
 // events, so only the agent's terminal event determines the outcome.
 type turnProgress struct {
+	draft      *queuedInput
 	tool       string
 	stopTarget string
 	terminal   agent.EventType

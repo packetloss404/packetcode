@@ -71,6 +71,10 @@ type AgentEvent struct {
 	Error      error             // EventError
 	CallID     string            // EventToolOutputChunk: provider.ToolCall.ID of the running tool
 	Chunk      string            // EventToolOutputChunk: raw output bytes (may span partial/multiple lines)
+
+	// Only the initial user message failed to save. A later conflict may
+	// follow a paid request or tool execution and must never requeue it.
+	PromptConflict bool
 }
 
 // Agent owns the long-lived dependencies required to run a turn.
@@ -299,7 +303,7 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 	finishFiles := a.session.BeginFileCheckpoint(ctx)
 	defer func() { finishFiles() }()
 	if err := a.submitPrompt(ctx, userMessage); err != nil {
-		events <- AgentEvent{Type: EventError, Error: err}
+		events <- AgentEvent{Type: EventError, Error: err, PromptConflict: errors.Is(err, session.ErrSessionChanged)}
 		return
 	}
 	var shadow *conduitShadowState

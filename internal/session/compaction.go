@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"reflect"
-	"time"
 
 	"github.com/packetcode/packetcode/internal/provider"
 )
@@ -108,18 +107,16 @@ func (m *Manager) CommitCompaction(plan *PreparedCompaction, messages []provider
 	next.Messages = append(cloneMessages(messages), cur.Messages[len(plan.before):]...)
 	ensureModelProjections(next.Messages, m.modelToolResultLimit)
 	next.Cache.CompactionGeneration++
-	next.UpdatedAt = time.Now().UTC()
 	n := len(messages)
 	sum, err := next.prefixDigest(n)
 	if err != nil {
 		return nil, err
 	}
 	next.recovery = &compactionBackup{Prefix: n, Digest: sum, History: plan.compressed}
-	if err := writeSessionFile(m.dir, &next); err != nil {
+	if err := m.publishSessionLocked(next); err != nil {
 		return nil, err
 	}
-	m.current = &next
-	return cloneSession(&next), nil
+	return cloneSession(m.current), nil
 }
 
 // RestoreCompaction replaces only the compacted prefix of this chat. The
@@ -154,14 +151,12 @@ func (m *Manager) RestoreCompaction(id string, estimate func([]provider.Message)
 	ensureModelProjections(next.Messages, m.modelToolResultLimit)
 	next.recovery = nil
 	next.Cache.CompactionGeneration++
-	next.UpdatedAt = time.Now().UTC()
 	u := &next.TokenUsage
 	u.ContextTokens = estimate(next.Messages)
 	u.ContextEstimated = u.ContextTokens > 0
 	u.ContextCacheCreation, u.ContextCacheRead = 0, 0
-	if err := writeSessionFile(m.dir, &next); err != nil {
+	if err := m.publishSessionLocked(next); err != nil {
 		return nil, err
 	}
-	m.current = &next
-	return cloneSession(&next), nil
+	return cloneSession(m.current), nil
 }

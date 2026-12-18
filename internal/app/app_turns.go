@@ -166,6 +166,11 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	a.turnFailed = false
 	a.lastAgentText = ""
 	a.setOperation("working")
+	// Retain the original invocation, never the expanded request or hook
+	// output. clearOperation releases it when the turn drains.
+	if draft := opt.queued(); !draft.generated() {
+		a.turnProgress.draft = &draft
+	}
 
 	// The ctx is cancellable so Ctrl+C can tear down the in-flight
 	// provider HTTP request, kill any running tool, and unblock any
@@ -526,6 +531,12 @@ func (a *App) handleAgentEvent(ev agent.AgentEvent) (tea.Model, tea.Cmd) {
 	case agent.EventError:
 		a.turnProgress.terminal = ev.Type
 		a.turnProgress.cancelled = isCancellation(ev.Error)
+		if draft := a.turnProgress.draft; ev.PromptConflict && draft != nil {
+			a.queuedInputs = slices.Insert(a.queuedInputs, 0, *draft)
+			a.turnProgress.draft = nil
+			a.pauseQueuedInputs()
+			a.conversation.AppendSystem("Unsent prompt kept at the front of /queue. Reload this chat with /resume before sending it.")
+		}
 		if !a.turnProgress.cancelled {
 			if ev.Error != nil {
 				a.conversation.AppendError(ev.Error.Error())

@@ -311,9 +311,8 @@ func (f *packetACPFactory) sessionPolicy(mode string) (*permissions.Policy, erro
 // _packetcode/sessions/rename extension. Each call builds its own Manager, so
 // Load only sets that throwaway Manager's current session and Rename+Save act
 // on it alone — a live runtime's Manager (created per NewSession call) is
-// never touched. Caveat: a runtime keeps its whole Session in memory and
-// Save persists all of it, so renaming a session that has an active runtime
-// is reverted by that runtime's next Save (e.g. the next turn's AddMessage).
+// never touched. An open runtime must reload after an external rename.
+// Its next save otherwise reports a session conflict.
 // The name is normalized by session.Manager.Rename (sanitizeName: lowercase,
 // spaces to hyphens, a-z0-9-_ only, 40 chars max).
 type packetSessionRenamer struct {
@@ -338,7 +337,7 @@ type packetUsageReader struct {
 }
 
 func (r *packetUsageReader) ReadUsage(sessionID string) (acp.SessionUsage, error) {
-	loaded, err := session.NewManager(r.dir).Load(sessionID)
+	loaded, err := session.NewManager(r.dir).ReadSnapshot(sessionID)
 	if err != nil {
 		return acp.SessionUsage{}, err
 	}

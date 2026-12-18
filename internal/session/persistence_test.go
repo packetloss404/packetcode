@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/packetcode/packetcode/internal/handoff"
 	"github.com/packetcode/packetcode/internal/provider"
 )
 
@@ -97,6 +98,154 @@ func TestManager_ListReportsIDFilenameMismatch(t *testing.T) {
 	joined := strings.Join(problems, "\n")
 	assert.Contains(t, joined, "0193b0de-dead-7000-8000-000000000002.json")
 	assert.Contains(t, joined, created.ID, "the message does not say which id the file actually holds")
+}
+
+// Two windows on the same chat used to both save successfully, and a reload kept
+// only the second window's messages -- the first conversation vanished with no
+// error anywhere. The stale writer must now be refused and the disk copy kept.
+func TestManager_ConcurrentWriterCannotLoseMessages(t *testing.T) {
+	dir := t.TempDir()
+	first := NewManager(dir)
+	s, err := first.New("openai", "gpt-4.1")
+	require.NoError(t, err)
+
+	second := NewManager(dir)
+	_, err = second.Load(s.ID)
+	require.NoError(t, err)
+
+	require.NoError(t, first.AddMessage(provider.Message{Role: provider.RoleUser, Content: "from the first window"}))
+	err = second.AddMessage(provider.Message{Role: provider.RoleUser, Content: "from the second window"})
+	require.ErrorIs(t, err, ErrSessionChanged)
+
+	reloaded, err := NewManager(dir).Load(s.ID)
+	require.NoError(t, err)
+	require.Len(t, reloaded.Messages, 1)
+	assert.Equal(t, "from the first window", reloaded.Messages[0].Content)
+
+	// Reloading the second window makes it the current writer again.
+	_, err = second.Load(s.ID)
+	require.NoError(t, err)
+	require.NoError(t, second.AddMessage(provider.Message{Role: provider.RoleUser, Content: "after reload"}))
+	reloaded, err = NewManager(dir).Load(s.ID)
+	require.NoError(t, err)
+	require.Len(t, reloaded.Messages, 2)
+}
+
+func TestManager_SimultaneousAppends(t *testing.T) {
+	dir := t.TempDir()
+	first, second := NewManager(dir), NewManager(dir)
+	s, err := first.New("fake", "model")
+	require.NoError(t, err)
+	_, err = second.Load(s.ID)
+	require.NoError(t, err)
+
+	ready, start := make(chan struct{}, 2), make(chan struct{})
+	results := make(chan error, 2)
+	for label, m := range map[string]*Manager{"first": first, "second": second} {
+		go func() {
+			ready <- struct{}{}
+			<-start
+			results <- m.AddMessage(provider.Message{Role: provider.RoleUser, Content: label})
+		}()
+	}
+	<-ready
+	<-ready
+	close(start)
+	a, b := <-results, <-results
+	if b == nil {
+		a, b = b, a
+	}
+	require.NoError(t, a)
+	require.ErrorIs(t, b, ErrSessionChanged)
+	saved, err := NewManager(dir).Load(s.ID)
+	require.NoError(t, err)
+	require.Len(t, saved.Messages, 1)
+	require.Equal(t, saved.Messages, append(first.Current().Messages, second.Current().Messages...))
+}
+
+func TestManager_SessionLockProtectsOnlyItsOwnChat(t *testing.T) {
+	dir := t.TempDir()
+	first, second := NewManager(dir), NewManager(dir)
+	s, err := first.New("fake", "model")
+	require.NoError(t, err)
+	_, err = second.Load(s.ID)
+	require.NoError(t, err)
+	lock, err := first.lockRevision(s)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Close() })
+	require.ErrorIs(t, second.Save(), ErrSessionChanged)
+	require.ErrorIs(t, second.Delete(s.ID), ErrSessionChanged)
+	other := NewManager(dir)
+	_, err = other.New("fake", "model")
+	require.NoError(t, err)
+	require.NoError(t, other.Save())
+	require.NoError(t, lock.Close())
+	require.NoError(t, second.Save())
+}
+
+func TestManager_SameTimestampDifferentContent(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir)
+	s, err := m.New("fake", "model")
+	require.NoError(t, err)
+	// Simulate another writer preserving UpdatedAt, as a migration does.
+	s.Name = "different"
+	require.NoError(t, writeSessionFile(dir, s))
+	require.ErrorIs(t, m.Save(), ErrSessionChanged)
+	reloaded, err := m.Load(s.ID)
+	require.NoError(t, err)
+	require.Equal(t, "different", reloaded.Name)
+}
+
+func TestManager_StaleWritesPreserveConversation(t *testing.T) {
+	for name, save := range map[string]func(*Manager) error{
+		"replace": func(m *Manager) error { return m.ReplaceMessages(nil) },
+		"capsule": func(m *Manager) error {
+			return m.SetSpecialistCapsule(handoff.SpecialistCapsule{Intent: "repair"}, 4096)
+		},
+		"rename":   func(m *Manager) error { return m.Rename("old window") },
+		"estimate": func(m *Manager) error { return m.RecordEstimatedContext(RequestContext{EstimatedInput: 5}) },
+		"tokens":   func(m *Manager) error { return m.SetContextTokens(7) },
+		"policy":   func(m *Manager) error { return m.SetMCPPolicy(MCPPolicy{Only: true}) },
+		"compact": func(m *Manager) error {
+			return m.ReplaceMessagesAfterCompaction([]provider.Message{{Role: provider.RoleUser, Content: "summary"}})
+		},
+		"rewind": func(m *Manager) error {
+			s := m.Current()
+			_, err := m.Rewind(s.ID, s.UpdatedAt, 0, "", nil)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			first, stale := NewManager(dir), NewManager(dir)
+			s, err := first.New("fake", "model")
+			require.NoError(t, err)
+			require.NoError(t, first.AddMessage(provider.Message{Role: provider.RoleUser, Content: "start"}))
+			before, err := stale.Load(s.ID)
+			require.NoError(t, err)
+			require.NoError(t, first.AddMessage(provider.Message{Role: provider.RoleUser, Content: "keep"}))
+			require.ErrorIs(t, save(stale), ErrSessionChanged)
+			require.Equal(t, before, stale.Current())
+			saved, err := NewManager(dir).Load(s.ID)
+			require.NoError(t, err)
+			require.Equal(t, first.Current(), saved)
+		})
+	}
+}
+
+// A chat deleted underneath an open window is recreated from memory: refusing
+// here would discard the only remaining copy of the conversation.
+func TestManager_SaveRecreatesADeletedSession(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir)
+	s, err := m.New("openai", "gpt-4.1")
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(dir, s.ID+".json")))
+	require.NoError(t, m.AddMessage(provider.Message{Role: provider.RoleUser, Content: "kept"}))
+	reloaded, err := NewManager(dir).Load(s.ID)
+	require.NoError(t, err)
+	require.Len(t, reloaded.Messages, 1)
 }
 
 // The write must land as valid JSON, not merely under the right name. This is
