@@ -175,7 +175,7 @@ packetcode</code></pre>
         <section class="guide-section" id="permissions" aria-labelledby="permissions-heading">
           <p class="guide-kicker">04 / Permissions</p>
           <h2 id="permissions-heading">Decide how much it can do.</h2>
-          <p>The default Manual mode lets PacketCode read and search while asking before edits, shell commands, MCP tools, and background agents. Use <kbd>Shift</kbd> + <kbd>Tab</kbd> to cycle Manual, Accept Edits, Auto, and Plan.</p>
+          <p>Starting in v0.9.1, local chat opens in <strong>Auto</strong> when you have no permission settings. This allows edits and shell commands without a prompt. Saved profiles still apply. Use <code>packetcode --permission-mode ask</code> for Manual or <kbd>Shift</kbd> + <kbd>Tab</kbd> to cycle Manual, Accept Edits, Auto, and Plan.</p>
           <div class="guide-table">
             <table>
               <caption>Choose a mode for the task</caption>
@@ -184,8 +184,8 @@ packetcode</code></pre>
                 <tr><th scope="row">Manual <code>ask</code></th><td>Read and search automatically; ask before changes, commands, MCP tools, and agents.</td></tr>
                 <tr><th scope="row">Accept Edits <code>accept-edits</code></th><td>Approve file edits automatically; ask before shell commands, MCP tools, and agents.</td></tr>
                 <tr><th scope="row">Auto <code>auto</code></th><td>Approve file edits and shell commands automatically; MCP and other approval-gated tools still ask.</td></tr>
-                <tr><th scope="row">Plan <code>read-only</code></th><td>Read and search with mutations denied. The TUI also gives the model a planning instruction.</td></tr>
-                <tr><th scope="row">Bypass Permissions <code>bypass</code></th><td>Approve tools automatically unless an explicit deny rule matches. Enter deliberately with <code>--trust</code> or <code>/trust on</code>.</td></tr>
+                <tr><th scope="row">Read-only <code>read-only</code></th><td>Read and search with mutations denied. Use <code>/plan on</code> in the TUI to ask the model for a plan under the same restrictions.</td></tr>
+                <tr><th scope="row">Bypass Permissions <code>bypass</code></th><td>Permission rules and remote MCP consent still apply. Enter deliberately with <code>--trust</code> or <code>/trust on</code>.</td></tr>
               </tbody>
             </table>
           </div>

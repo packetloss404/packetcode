@@ -407,7 +407,7 @@
     <main id="main-content">
       <section class="quick-banner" aria-labelledby="at-a-glance">
         <h2 id="at-a-glance">At a glance</h2>
-        <p>Run packetcode from the project you want it to inspect. Type a request and press <kbd>Enter</kbd>. Use <kbd>Shift</kbd>+<kbd>Tab</kbd> to move from Manual to Accept Edits, Auto, or Plan. The footer always shows the effective policy.</p>
+        <p>Run packetcode from the project you want it to inspect. Type a request and press <kbd>Enter</kbd>. With no permission settings, local chat starts in <strong>Auto</strong>. File edits and shell commands can run without asking. Use <code>packetcode --permission-mode ask</code> for Manual or <kbd>Shift</kbd>+<kbd>Tab</kbd> to change modes.</p>
         <pre><code>packetcode --provider codex --model gpt-6.3-astra
 /effort high
 /spawn audit the current diff
@@ -436,6 +436,10 @@ packetcode</code></pre>
 &amp; "$env:LOCALAPPDATA\Programs\PacketCode\bin\packetcode.exe"</code></pre>
         <p>The default install directory is <code>%LOCALAPPDATA%\Programs\PacketCode\bin</code>. Add it to <code>PATH</code> to use <code>packetcode</code> without the full path in future terminals. The <a href="../README.md#download-a-binary-directly">README</a> lists all six downloads; the <a href="releases.md">release guide</a> explains checksum and signature verification.</p>
 
+        <h3 id="update-release">Update PacketCode</h3>
+        <p>The updater targets v0.10.0. On earlier versions, rerun the installer once that release is published. Use the same installation directory.</p>
+        <p>Use <code>/update check</code> or <code>/update notes</code> to inspect the latest release. After active work finishes, <code>/update</code> verifies the signed download, installs it and reopens the saved chat. A protected system installation may offer <code>/update sudo</code>. The shell command <code>packetcode update</code> takes effect on the next launch.</p>
+        <p>Set <code>PACKETCODE_NO_UPDATE_CHECK=1</code> to disable daily release checks. The previous executable is retained with the suffix <code>.previous</code>.</p>
         <h3 id="build-source">Build from source</h3>
         <p>Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for the current standard-library security fixes. Local releases pin 1.26.12. The language minimum remains 1.26.0.</p>
         <div class="cards">
@@ -469,6 +473,7 @@ packetcode --provider codex</code></pre>
 packetcode --provider codex
 packetcode --provider codex --model gpt-6.3-astra
 packetcode --resume &lt;session-id&gt;
+packetcode --continue
 packetcode --permission-mode ask
 packetcode --permission-mode accept-edits
 packetcode --permission-mode auto
@@ -484,15 +489,20 @@ packetcode sugar login</code></pre>
         <p><code>--provider</code> and <code>--model</code> override the saved default for one launch. <code>--resume</code> opens a saved session. <code>--trust</code> starts in Bypass Permissions mode.</p>
         <h3 id="headless-run">Headless execution</h3>
         <p>A failed run reports its session ID and an interactive resume command when a session exists. Open saved history from the same directory before continuing. Completed tool actions are not rolled back, and opening a session does not repeat the failed prompt.</p>
-        <pre><code>packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID] [--json] &lt;prompt...&gt;</code></pre>
+        <pre><code>packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE] [--resume ID | --continue] [--json | --jsonl] &lt;prompt...&gt;</code></pre>
         <p><code>run</code> executes one non-interactive agent turn through the provider, session, tool, policy, MCP, and compatibility runtime shared with the TUI and ACP server. The prompt is positional; stdin, <code>--trust</code>, <code>--computer</code>, and ephemeral-session modes are intentionally absent. An unavailable approval fails closed with exit 3; cancellation exits 130. Plain stdout contains only the sanitized final response. JSON is one <code>schema_version: 1</code> object with <code>ok</code>, session/provider/model identity, output, total elapsed milliseconds, per-run input/output/cache usage, and an error on failure.</p>
+        <h3 id="json-lines-progress">JSON Lines progress</h3>
+        <pre><code>packetcode run --permission-mode read-only --jsonl "summarize this repository"</code></pre>
+        <p>Choose either <code>--json</code> or <code>--jsonl</code>. JSON Lines writes one UTF-8 object per line to stdout. Each has <code>schema_version</code> 1, <code>sequence</code> starting at 1, <code>type</code> and <code>elapsed_ms</code>. Send stderr to a separate log.</p>
+        <p>Expect <code>run.started</code>, then <code>session.started</code> after setup. A response can start more than once as tools run. Match tool events by <code>tool_index</code>. Progress excludes prompts, reasoning, tool arguments and raw results.</p>
+        <p>Use <code>usage</code> for individual requests and <code>result.usage</code> once for the total. Check <code>quote.known</code> for incomplete estimates and <code>usage.unconfirmed</code> for missing receipts. The final <code>result</code> reports <code>ok</code>, <code>exit_code</code> and either the sanitized answer or an error kind and description. If there is no final result, inspect the session before retrying.</p>
       </section>
 
       <section id="daily-work" aria-labelledby="daily-work-title">
         <h2 id="daily-work-title"><span class="section-no">02</span><a class="anchor-link" href="#daily-work">Daily terminal workflow</a></h2>
         <p>Type a request at the bottom prompt and press <kbd>Enter</kbd>. Specific outcome-and-verification prompts work best:</p>
         <pre><code>Add validation to the signup handler and run the focused tests.</code></pre>
-        <p>The foreground and ACP tools include root-scoped file/search/code intelligence, commands, skill retrieval, a per-session <code>todo_write</code> plan, and bounded HTTP(S) <code>fetch</code>. Fetch blocks private/loopback targets by default, disables ambient proxies, caps redirects/headers/body/time, and labels returned content as untrusted evidence; it is not a download or general web-search surface and is intentionally unavailable to background agents.</p>
+        <p>The foreground and ACP tools include root-scoped file search, code intelligence, commands, skills, a per-session <code>todo_write</code> plan and bounded HTTP(S) <code>fetch</code>. Fetch blocks private and loopback targets by default. Search and fetch treat results as untrusted evidence. Both are unavailable to background jobs.</p>
         <p>Completed turns move into normal terminal scrollback. The small live region is reserved for the current response, tool activity, prompt, context gauge, and permission mode.</p>
 
         <h3 id="everyday-keys">Everyday keys</h3>
@@ -517,6 +527,10 @@ packetcode sugar login</code></pre>
         </div>
         <p>The input grows to multiple rows. <code>max_input_rows</code> controls its displayed height, not maximum prompt length. Backslash-Enter works in every input state. <kbd>Ctrl</kbd>+<kbd>J</kbd> inserts a newline only when completion is closed; while the popup is open it moves the selected completion down. <kbd>Alt</kbd>+<kbd>Enter</kbd> works when the terminal reports Alt distinctly. Under Bubble Tea v1, Shift+Enter works only when the terminal maps it to Ctrl+J.</p>
 
+        <h3 id="coding-output">Coding output</h3>
+        <p>PacketCode groups routine exploration, previews long successful command output and hides provider reasoning by default. Diffs, approvals, diagnostics, errors and the final answer stay visible. A recap counts files edited by file tools, commands run and failures on multi-step turns.</p>
+        <p>Use <code>/transcript</code> to inspect saved output. Use <code>/verbose on</code> for detailed tool output. It can also show older providers' reasoning traces until you set a summary preference. Provider summaries default to off. <code>/reasoning concise</code> shows up to 240 characters per response and <code>/reasoning detailed</code> shows the full summary when available. <code>/reasoning off</code> hides reasoning even with verbose tools. These display settings last until exit and leave <code>/effort</code> unchanged.</p>
+
         <h3 id="mentions-and-commands">File mentions and slash commands</h3>
         <p>Type <code>@</code> at a token boundary to search project files:</p>
         <pre><code>Compare @internal/app/app.go with @internal/jobs/manager.go and explain the handoff.</code></pre>
@@ -525,13 +539,53 @@ packetcode sugar login</code></pre>
         <pre><code>//explain why this is not a command</code></pre>
         <p>The model receives <code>/explain why this is not a command</code> as ordinary text.</p>
 
+        <h3 id="share-screenshot">Share a screenshot</h3>
+        <pre><code>/image screenshots/before.png
+/image screenshots/after fix.jpg
+/image
+/image send Compare the spacing in these screenshots.</code></pre>
+        <p>Save PNG or JPEG files in your local project and choose a verified vision model. Supported adapters include Codex with image capability in its account cache, OpenAI, Anthropic and Gemini. Use <code>/image drop 2</code> to remove one staged file or <code>/image clear</code> to discard all. Paths can contain spaces. Remote, hidden and symlink paths are excluded.</p>
+        <p>Stage up to four images, each at most 4096 pixels per side and 4 MiB on disk. Re-encoded images must fit within 4 MiB combined. Check for visible secrets and verify the listed destination. Only <code>/image send</code> shares pixels with the selected provider, including token counts and tool follow-ups. Charges may apply. Saved chats keep prompt text and replies but omit the image bytes. Reattach for a later turn.</p>
+
+        <h3 id="local-map">Map a repository</h3>
+        <p>Use <code>/map</code> or <code>/map 4096</code> for a local overview of ranked file paths and declarations. The budget is 128–8192, default 2048, reserving one token per UTF-8 byte. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to cancel. The map excludes ignored, hidden, dependency and build paths and symlinks. Git is required to apply ignore rules. The agent can also request this information through <code>repo_map</code>, which sends the result to the model.</p>
+
+        <h3 id="search-web">Search the web</h3>
+        <p>Set <code>PACKETCODE_BRAVE_SEARCH_API_KEY</code> in the environment or a private <code>.env</code> and restart. Ask for public information and source links. The default profile asks for approval before <code>web_search</code> sends the query to Brave. Check for private information. Bypass or an allow rule can approve automatically. Search can incur charges. Opening a result requires a separate fetch.</p>
+        <p>The agent sees bounded, untrusted results. The model and configured post-tool hooks may receive snippets. Queries, answers and citations can remain in history. PacketCode omits raw search results from saved sessions.</p>
+
+        <h3 id="local-review">Inspect and review changes</h3>
+        <p><code>/diff</code> opens the local Git worktree. Use <kbd>Enter</kbd> to view a patch, <kbd>/</kbd> to search, <kbd>Esc</kbd> to return and <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh. Previews are capped at 256 KiB per file.</p>
+        <p><code>/review</code> sends staged and unstaged project changes to four read-only reviewers on the active model, then runs a synthesis job. Charges may apply. The patch is limited to 28 KiB and 64 entries. Check the reported omissions. Use <code>--staged</code> for the index or <code>--include-untracked</code> to add new files. Add <code>--include-nits</code> for minor issues. Check sensitive files before sending.</p>
+
         <h3 id="prompt-queue">Queue prompts while work is active</h3>
         <p>Submitting during an active foreground turn or compaction queues the prompt instead of interrupting it:</p>
         <pre><code>/queue
+/queue pause
+/queue move 2 1
+/queue edit 1
+/queue take 2
 /queue drop 2
 /queue resume
 /queue clear</code></pre>
-        <p>A failed turn or compaction pauses pending prompts. New prompts join the paused queue. Review it, then use <code>/queue resume</code> while idle, drop individual entries, or clear the queue to start fresh.</p>
+        <p>Use the numbers in <code>/queue</code>. Each page holds 20 entries. Use <code>/queue list 2</code> for the next page. Move a draft by giving its current and new positions. Edit fills the input with a command you can change and submit. Take puts the original prompt back in the input and removes it from the queue. Both pause any remaining drafts. To replace text directly, use <code>/queue edit 1 New text</code>. Automatic loop, goal and plan entries cannot be edited, taken or reordered.</p>
+        <p>A failed turn, failed compaction or cancellation pauses unsent drafts in memory until you resume or discard them. Cancelling token counting retains the original prompt. PacketCode never automatically replays an interrupted agent turn. New prompts join the paused queue. Review with <code>/queue</code> and use <code>/queue resume</code> while idle. Exiting clears drafts.</p>
+        <h3 id="answer-agent-questions">Answer an agent's question</h3>
+        <p>Interactive agents, including read-only jobs, can ask for clarification. Use <code>/answer</code> to list pending questions. Substitute the displayed ID and choose one reply.</p>
+        <pre><code>/answer q1 Keep the existing names
+/answer q1 --choice 2
+/answer q1 --skip</code></pre>
+        <p>Replies are literal text. They go to the requesting agent's transcript and provider. Never include secrets. Replying grants no tool permissions. Skipping or waiting five minutes ends the requesting turn or job.</p>
+        <h3 id="side-questions-and-forks">Side questions and forks</h3>
+        <p><code>/btw What does that error mean?</code> sends a separate, potentially billable question to the active model with up to eight recent chat excerpts. It has no tools. The answer and usage appear separately and stay out of the main chat history. Use <code>/btw --cancel</code> to cancel. The timeout is two minutes.</p>
+        <p><code>/fork</code> continues a copy of the current conversation. Give a saved session ID to copy a different chat. Switching into or out of a fork clears session approvals and bypass mode. <code>/fork --worktree</code> keeps the original active and creates a local branch from committed HEAD. Uncommitted changes stay in the original checkout. Run the displayed resume command in the printed directory.</p>
+        <h3 id="bounded-goals">Bounded goals</h3>
+        <pre><code>/goal --turns 3 --tokens 50000 fix the parser --done-when parser tests pass
+/goal status
+/goal stop</code></pre>
+        <p>A goal allows five turns by default. The model must report progress to continue. Check its evidence for completion. Repeated progress, unclear decisions, blockers, failure, queued prompts and cancellation stop follow-ups. A token budget counts reported input and output including tools and compaction. The check runs between requests, so a request can exceed the budget. Missing usage stops a budgeted goal. Goals do not restart on launch.</p>
+        <h3 id="steer-active-turn">Steer an active turn</h3>
+        <p>To steer the active agent, type a correction and press <kbd>Tab</kbd> with completion closed, or use <code>/steer</code> followed by the correction. The change takes effect after the current response and tool batch. Enter queues a separate turn. The retry indicator counts down temporary provider throttles and reports quota stops where supported.</p>
         <p>Queued prompts run in order. The listing shows up to the first 20 with one-based indexes.</p>
       </section>
 
@@ -549,6 +603,7 @@ packetcode sugar login</code></pre>
               <tr><td><code>subq</code></td><td>SubQ API key</td><td>Savant chat and tools with a shared 4M-token window.</td></tr>
               <tr><td><code>openrouter</code></td><td>OpenRouter API key</td><td>OpenRouter catalog and routing.</td></tr>
               <tr><td><code>ollama</code></td><td>None</td><td>Requires a reachable Ollama daemon.</td></tr>
+              <tr><td><code>lmstudio</code></td><td>None</td><td>Opt into discovery of loaded local models on <code>127.0.0.1:1234</code>.</td></tr>
               <tr><td>Custom slug</td><td>Optional/configured</td><td>OpenAI-compatible <code>/v1</code> endpoint.</td></tr>
             </tbody>
           </table>
@@ -561,8 +616,11 @@ packetcode sugar login</code></pre>
 /provider add openai
 /model
 /model gpt-6.3-astra</code></pre>
-        <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Switching in the TUI persists the active provider and model as the default.</p>
-        <p>Environment variables override stored credentials. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
+        <p><kbd>Ctrl</kbd>+<kbd>P</kbd> opens the provider picker; <code>/model</code> opens the model picker portably, and <kbd>Alt</kbd>+<kbd>M</kbd> also works when the terminal reports Alt distinctly. <kbd>Ctrl</kbd>+<kbd>M</kbd> is intentionally unbound under Bubble Tea v1 because terminals encode it as carriage return and it can be mistaken for Enter. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> on a provider row to set or update its key. Inside a picker, <kbd>Ctrl</kbd>+<kbd>P</kbd> and <kbd>Ctrl</kbd>+<kbd>N</kbd> move up and down. Switching saves the provider and model for both the current session and the next launch.</p>
+        <p>In the model picker, type an exact ID to highlight it or press <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh the catalog. During a direct model lookup, <kbd>Esc</kbd> cancels and pauses queued prompts. Review them with <code>/queue</code>.</p>
+        <p><code>/model --session</code> opens the picker for the current chat. Add an ID to switch directly. Press <kbd>Ctrl</kbd>+<kbd>T</kbd> in the picker to toggle scope. Session-only selections survive resume and leave the launch default alone.</p>
+        <p>For temporary options, highlight a model and press <kbd>Ctrl</kbd>+<kbd>O</kbd>. Codex and SubQ offer reasoning levels. Anthropic, SubQ and Ollama offer output ceilings when supported. Select <strong>inherit</strong> to reset. These overrides apply to the current chat and model until exit. They leave saved defaults and background jobs alone. Setting <code>/effort</code> replaces the chat override for that model.</p>
+        <p>Environment variables and <code>.env</code> take precedence over keys saved in <code>config.toml</code>. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
 
         <h3 id="subq-savant">SubQ Savant</h3>
         <p>Set <code>PACKETCODE_SUBQ_API_KEY</code> or use <code>/provider add subq</code>, then select <code>/provider subq</code>. The default is <code>subq-savant-1.4</code>. Choose <code>low</code>, <code>high</code> or <code>max</code> with <code>/effort</code>. The default is high. Reasoning counts toward output. Cached input still occupies context.</p>
@@ -592,7 +650,16 @@ packetcode --provider ollama</code></pre>
 /ollama pull qwen2.5-coder:14b
 /provider ollama
 /model qwen2.5-coder:14b</code></pre>
+        <p>Watch each layer’s progress during a pull. Use <code>/ollama cancel</code> to stop the request. Other clients can share the download. Check <code>/ollama models</code> after an interruption.</p>
+        <p>Use <code>/ollama remove &lt;model&gt;</code> to inspect the host, tag, size and digest. This affects everyone using the host. Switch away from the model and finish its jobs. Repeat with <code>--yes</code> in the same chat within five minutes to confirm. A changed tag requires another preview.</p>
         <p>Packetcode defaults to <code>http://localhost:11434</code>, auto-sizes context against model metadata, detects tool support, and keeps the model warm for 30 minutes. Override the host with <code>PACKETCODE_OLLAMA_HOST</code>, <code>OLLAMA_HOST</code>, or <code>[providers.ollama].host</code>. If <code>/ollama ps</code> shows CPU spill, reduce <code>num_ctx</code> or choose a smaller model.</p>
+
+        <h3 id="lm-studio">LM Studio</h3>
+        <p>Start the local server, load a text model and add the following setting to <code>~/.packetcode/config.toml</code>.</p>
+        <pre><code>[discovery]
+lmstudio = true</code></pre>
+        <p>Restart PacketCode and select <code>/provider lmstudio</code>. Open <code>/model</code> for loaded instance IDs, context lengths and reported tool support. You can also launch <code>packetcode --provider lmstudio</code>. With no saved model the first loaded text instance in ID order is selected.</p>
+        <p>Only enable discovery for a trusted local server. Probes check <code>127.0.0.1:1234</code> without credentials and have a 750 ms timeout. An existing custom provider takes precedence. Use a custom endpoint for other ports or authentication.</p>
 
         <h3 id="custom-provider">Custom OpenAI-compatible endpoint</h3>
         <pre><code>[providers.localai]
@@ -611,7 +678,7 @@ supports_tools = true</code></pre>
 
       <section id="permissions" aria-labelledby="permissions-title">
         <h2 id="permissions-title"><span class="section-no">04</span><a class="anchor-link" href="#permissions">Permissions and approvals</a></h2>
-        <p>The permission policy decides whether a tool call is allowed, shown for approval, or denied. It is a decision layer, not an operating-system sandbox.</p>
+        <p>Permission policy decides whether to allow, ask about or deny a tool call. Approved commands run with your account's access by default. On Linux, you can also <a href="#local-shell-sandbox">isolate local shell commands</a>.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Footer mode</th><th>Config profile</th><th>Behavior</th></tr></thead>
@@ -620,18 +687,21 @@ supports_tools = true</code></pre>
               <tr><td>Accept Edits</td><td><code>accept_edits</code></td><td>Native writes and patches run; shell, MCP, and model-initiated <code>spawn_agent</code> ask.</td></tr>
               <tr><td>Auto</td><td><code>auto</code></td><td>Native edits and shell run; MCP, model-initiated <code>spawn_agent</code>, and explicitly gated tools ask.</td></tr>
               <tr><td>Plan</td><td><code>read_only</code></td><td>Research runs; mutations are denied and the model receives a planning instruction.</td></tr>
-              <tr><td>Bypass Permissions</td><td><code>bypass</code></td><td>Tools run unless an explicit deny rule matches.</td></tr>
+              <tr><td>Read-only</td><td><code>read_only</code></td><td>Blocks mutations without requesting a plan.</td></tr>
+              <tr><td>Bypass Permissions</td><td><code>bypass</code></td><td>Permission rules and remote MCP consent still apply.</td></tr>
             </tbody>
           </table>
         </div>
         <p><kbd>Shift</kbd>+<kbd>Tab</kbd> cycles the first four modes, including during a turn. It affects subsequent tool calls and re-evaluates a visible approval, but cannot interrupt a command already running. Bypass is deliberately outside the cycle. Entering Bypass from Plan exits Plan atomically; <code>/trust off</code> restores the pre-Bypass profile (the profile that preceded Plan in that case) and preserves session rules, while <code>/permissions reset</code> is the revocation command.</p>
 
         <h3 id="permission-commands">Inspect and alter session policy</h3>
+        <p>Use <code>/permissions profile auto</code> for this chat. A saved <code>profile = "balanced"</code> still selects Manual. Saved permission profiles also apply to <code>run</code>, ACP and SSH, which default to Ask. The footer shows the active mode during work and retries.</p>
         <pre><code>/permissions
 /permissions profiles
 /permissions profile ask
 /permissions profile accept-edits
 /permissions explain execute_command
+/permissions explain execute_command git status &amp;&amp; git diff -- "docs/manual.md"
 /permissions rule execute_command ask
 /permissions rule filesystem__* deny
 /permissions reset
@@ -640,6 +710,36 @@ supports_tools = true</code></pre>
 /trust on
 /trust off</code></pre>
         <p>Session policy commands do not rewrite the saved configuration. The approval menu offers Allow once, Allow exact command this session (or Allow this tool this session), and Reject this request. A remembered shell approval matches exact command text in any working directory; other remembered approvals cover all arguments and paths for that tool. Running jobs keep their existing policy, and explicit denies still apply. <code>/permissions reset</code> revokes session rules, exits temporary Plan or Bypass state, and restores the startup policy.</p>
+
+        <p>Include literal shell text after <code>/permissions explain execute_command</code> to check the active policy without running anything or granting approval. In a long approval preview, page with <kbd>PgUp</kbd>/<kbd>PgDn</kbd> or <kbd>Ctrl+U</kbd>/<kbd>Ctrl+D</kbd>. Jump with <kbd>Home</kbd>/<kbd>End</kbd>. Below 12 columns or 5 rows, resize or reject with <kbd>Esc</kbd>.</p>
+
+        <h3 id="plan-review-and-verification">Review and verify a plan</h3>
+        <pre><code>/plan on
+Plan the migration and identify affected files.
+/plan review
+/plan revise Include a rollback step
+/plan review
+/plan approve &lt;revision&gt;
+/plan off
+/plan implement</code></pre>
+        <p>Use the revision ID from the latest review. Approval records your decision. It grants no tool permissions and starts no work. Check the restored permission profile after <code>/plan off</code> before asking for implementation.</p>
+        <pre><code>/plan verify go test ./...
+/plan verify --run &lt;code&gt;
+/plan review</code></pre>
+        <p>Read the exact local shell command and directory, then use the single-use confirmation code within two minutes. Even a test can change files. Deny rules and hooks apply. Review lists the six most recent distinct checks with exit status and up to 2 KiB of sanitized output each. Each result applies to the command at run time. Missing, interrupted and stale results are unverified. Recheck after external changes. Changing chats or exiting clears the plan and evidence.</p>
+
+        <h3 id="local-shell-sandbox">Local shell sandbox</h3>
+        <p>To let local commands inspect a checkout without modifying it, add this block to <code>~/.packetcode/config.toml</code> and restart PacketCode.</p>
+        <pre><code>[sandbox]
+profile = "read-only"</code></pre>
+        <p>Run <code>packetcode doctor --check permissions</code> from the project root to test the sandbox. Use <code>/permissions</code> to see the active profile.</p>
+        <ul>
+          <li><code>off</code> is the default. The shell inherits the host environment and network access.</li>
+          <li><code>read-only</code> mounts the project at <code>/workspace</code> and provides a private <code>/tmp</code>.</li>
+          <li><code>workspace-write</code> also allows changes to project files. Existing top-level Git and PacketCode metadata are mounted read-only.</li>
+        </ul>
+        <p>Both profiles isolate the network and require an unprivileged Linux account, namespace support, <code>openat2</code> and a non-setuid <code>/usr/bin/bwrap</code>. Use bubblewrap 0.11.1 or newer for read-only and 0.12.0 or newer for workspace-write. See the <a href="https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx">bubblewrap security advisory</a>. An unavailable profile blocks execution. Windows, macOS and SSH shells are unsupported with a profile enabled.</p>
+        <p>The profile applies to local foreground and background shell commands, job shells and <code>/plan verify</code>. Bypass keeps it active. The shell can still read workspace files, including <code>.env</code>. Review <a href="https://github.com/packetloss404/packetcode/blob/main/docs/security.md#local-shell-sandbox">containment limits</a> before trusting a checkout.</p>
 
         <h3 id="permission-rules">Persistent policy rules</h3>
         <pre><code>[permissions]
@@ -654,19 +754,29 @@ reason = "refuse broad recursive deletes"
 [[permissions.rules]]
 tool = "filesystem__*"
 action = "ask"</code></pre>
-        <p>Rules can match exact tool names, suffix wildcards, <code>mcp:*</code>, all tools (<code>*</code>), exact command strings, or tokenized command prefixes. Explicit deny matches are safety floors; among other matches, evaluation runs from last to first, so the last match wins. Plan mode adds a hard read-only floor that allow or ask rules cannot override. Explicit deny rules remain active in Bypass mode.</p>
+        <p>Rules can match exact tool names, suffix wildcards, <code>mcp:*</code>, all tools (<code>*</code>), exact command strings, or tokenized command prefixes. Explicit denies always win. Among other matching rules, the last one wins. Plan blocks mutations.</p>
+        <p>In Auto and Bypass, a prefix rule that asks about <code>git status</code> also prompts for <code>echo ready &amp;&amp; git status</code>. Uncertain matches can require review. Prefix allowances apply only to a single simple command.</p>
       </section>
 
       <section id="sessions" aria-labelledby="sessions-title">
         <h2 id="sessions-title"><span class="section-no">05</span><a class="anchor-link" href="#sessions">Sessions, context, cost, and recovery</a></h2>
         <h3 id="session-management">Manage saved sessions</h3>
-        <pre><code>/sessions
+        <p>Start a fresh chat with <code>/new</code>. Type in the <code>/resume</code> picker to search this workspace. Linked worktrees and SSH targets have separate histories. Use <code>/resume --legacy</code> for older unbound local conversations. Switching chats clears temporary approvals, bypass, loops and tool handles. Manual drafts stay paused with their original chat until exit.</p>
+        <p>Use <code>packetcode --continue</code> or <code>packetcode run --continue "summarize the tests"</code> to reopen the last nonempty chat in the current workspace. This skips job transcripts and unbound history. Choose <code>--resume ID</code> for an explicit selection.</p>
+        <p>Inspect background transcripts with <code>/jobs</code>. Use <code>/fork &lt;full-job-session-id&gt;</code> to copy a snapshot in a matching workspace. Workers retain ownership of their original transcripts.</p>
+        <pre><code>/new
+/resume
+/resume --legacy
+/sessions
 /sessions resume &lt;id-or-unique-prefix&gt;
 /sessions rename Fix authentication race
 /sessions delete &lt;id-or-prefix&gt; --yes</code></pre>
         <p>Sessions are listed newest first. Resume and delete accept a full ID or unique prefix. Deletion is irreversible and requires <code>--yes</code>; deleting the active session first creates a replacement.</p>
 
+        <h3 id="project-guidance">Review project guidance</h3>
+        <p>In a local chat, use <code>/instructions review</code> to inspect the AGENTS.md files from the workspace root to the launch directory. Use <code>/instructions review internal/app</code> for a different subtree. Enter <code>/instructions allow &lt;code&gt;</code> with the displayed code to include the reviewed text in foreground requests for this chat. This grants no tool permissions. Changed files require fresh review. Use <code>/instructions refresh</code> to check again or <code>/instructions off</code> to disable.</p>
         <h3 id="context-model">Understand the counters</h3>
+        <p><code>/context</code> shows local estimates for the system prompt, history and tool schemas alongside the latest recorded request counts. Cached input and reasoning are included in those counts.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Counter</th><th>Meaning</th></tr></thead>
@@ -680,18 +790,45 @@ action = "ask"</code></pre>
         <p>The request estimate includes the system prompt, transcript, tool arguments/results, tool schemas, and pending additions such as expanded <code>@file</code> context. Unknown model windows cannot show a meaningful percentage.</p>
 
         <h3 id="compaction">Compact long conversations</h3>
-        <pre><code>/compact
-/compact --keep 15</code></pre>
-        <p>Compaction makes a real request to the active model, records that request's usage, summarizes older history, and preserves the chosen recent tail plus complete tool-call/result groups. The default keeps 10 recent messages. Automatic compaction runs before an over-threshold turn when enough older history exists. <kbd>Ctrl</kbd>+<kbd>C</kbd> cancels an in-progress compaction.</p>
+        <pre><code>/context
+/compact --preview --keep 15
+/compact
+/compact --keep 15
+/compact --restore</code></pre>
+        <p>The preview is local. Each successful compaction saves one recovery copy in the session, up to 64 MiB of JSON and 16 MiB compressed. If the copy cannot be saved, the original stays intact. Restore recovers that history and keeps later turns without replaying tools or duplicating charges. It consumes the copy.</p>
+        <p>Budgeted jobs and workflows stop when provider usage is unconfirmed. Parents release their worker slot while waiting on children. A generation with uncertain delivery is never automatically replayed. Anthropic output follows model limits and estimated remaining space. Set <code>max_tokens</code> under <code>[providers.anthropic]</code> to lower the ceiling.</p>
+        <p>Compaction makes a real request to the active model, records that request's usage, summarizes older history, and preserves the chosen recent tail plus complete tool-call/result groups. The default keeps 10 recent messages. Automatic compaction checks the threshold before prompts and between tool rounds. At capacity it can keep a shorter tail. If an automatic summary fails, <code>/queue resume</code> skips the summary once for that prompt. <kbd>Ctrl</kbd>+<kbd>C</kbd> cancels an in-progress compaction.</p>
         <p>Older oversized tool results may be shortened only in the model-facing copy; complete persisted transcript content remains available.</p>
 
         <h3 id="cost-and-undo">Cost, clear, transcript, and undo</h3>
         <pre><code>/cost
+/cost receipts 5
+/cost catalog
+/cost refresh
 /cost reset --yes
 /undo
 /transcript
 /clear</code></pre>
-        <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup; Git remains the durable rollback mechanism. Where a provider reports them, cache creation/read counts flow through sessions, jobs, <code>/cost</code>, and statusline JSON as subsets of input, not extra tokens. Pricing is an estimate, and unknown/local/subscription-backed models may display <code>$0</code> even when provider plan limits apply.</p>
+        <p><code>/cost receipts</code> shows ten recent requests. Choose 1–128 to inspect token counts, cache use, price sources and tiers across chats and jobs. The tally keeps earlier estimates even after individual receipts expire. An unpriced label means the displayed subtotal is incomplete.</p>
+        <p><code>/cost catalog</code> shows the local metadata date. Only <code>/cost refresh</code> fetches the public models.dev catalog for this process. Reopen <code>/model</code> after a refresh. Saved receipts keep their original estimates.</p>
+        <p><code>/stats</code> shows seven UTC days of local usage by day and model. Choose up to 90 days with <code>/stats 30</code> or another window. Cache counts are included in input. Missing prices and receipts can make estimates incomplete. Older undated totals stay in <code>/cost</code>. A confirmed cost reset also clears receipts and daily history.</p>
+        <p><code>/limits</code> shows available request and token limits from the latest supported foreground response for the current provider and model. The local monthly estimate includes all providers and uses UTC months. <code>/limits budget 25 80</code> saves a $25 advisory budget. PacketCode warns at 80% and 100% without blocking requests. Disable warnings with <code>/limits budget off</code>.</p>
+        <p><code>/rewind</code> previews an earlier prompt and opens the preceding history in a new session. The original stays available through <code>/resume</code>. Cancel is selected initially. Review every file before confirming. Restoration can remove new files.</p>
+        <p>Local recovery includes native writes and eligible edits, deletions and renames made during foreground shell commands. Concurrent editor changes can appear in the same preview. PacketCode checks for conflicts and keeps private Git copies of changed originals. Shell scans are limited to 10,000 paths and 32 MiB. They exclude sensitive paths, recognized secrets, ignored untracked files, symlinks, remote files and background jobs. Git commits and staging stay unchanged. Restarting, resuming or undoing invalidates previous file checkpoints.</p>
+        <p>Local native edits compare against the last file read. If the file changed, read it again before editing. Ask for type checks, definitions or references through an installed language server. Approve only trusted programs and projects. Automatic checks require <code>auto_lsp</code> and an existing policy allowance for <code>lsp_diagnostics</code>.</p>
+        <h3 id="local-shell-jobs">Local background commands</h3>
+        <p>Ask the agent to run a local watcher or server in the background. Verify the command and lifetime at approval. Shell jobs stop when switching chats or exiting normally. Each keeps its latest 256 KiB. For long foreground results the agent can retrieve stored pages with <code>read_tool_output</code> when a handle is available.</p>
+        <pre><code>/shell list
+/shell status &lt;id&gt;
+/shell output &lt;id&gt; [offset]
+/shell stop &lt;id&gt; --yes</code></pre>
+        <p>A stop request is pending until the shell exits. Read <code>/shell status &lt;id&gt;</code> for the separate process tree cleanup result. If cleanup is unconfirmed, descendants may still be running. During a foreground turn, <kbd>Ctrl</kbd>+<kbd>C</kbd> shows what PacketCode is waiting for. The final cancellation message refers to the local turn. Remote work may continue.</p>
+        <h3 id="manage-local-worktrees">Manage local worktrees</h3>
+        <p>At the repository root, use <code>/worktree list</code> for a finished job or fork ID. Preview <code>/worktree apply &lt;id&gt;</code> for unstaged changes or <code>/worktree merge &lt;id&gt;</code> for a committed fast-forward. Both need a clean destination. Preview <code>/worktree cleanup &lt;id&gt;</code> to remove a clean checkout and retain the branch. Close other sessions first. A fork needs that directory to resume.</p>
+        <p>Inspect the files, then repeat the same command with <code>--yes</code> within five minutes. Changed previews need fresh confirmation. Use Git directly for conflicts, protected paths, symlinks, submodules or transfers above 100 paths or 16 MiB.</p>
+        <p><code>/clear</code> and <kbd>Ctrl</kbd>+<kbd>L</kbd> clear visible output but keep the session. <code>/undo</code> restores the latest session-scoped native write/patch backup. Use Git for durable rollback. Cache counts are subsets of input. Ollama assumes zero local API cost. Subscription and service receipts are unpriced. Provider plan limits still apply.</p>
+        <p>Native undo backups have a 128 MiB budget per session. If an edit would exceed it, PacketCode refuses the edit and keeps existing snapshots. Start another session or increase <code>[behavior].backup_max_bytes</code>. Shell checkpoints have a separate limit.</p>
+        <p>Local native file reads and code intelligence share workspace and regular-file checks. Writes reject symlink destinations. Search defaults to 50 matches with a maximum of 500 and a 4 MiB match-text budget. Directory listings default to 500 entries with a maximum of 2,000. Narrow the request if you see a truncation notice.</p>
       </section>
 
       <section id="agents" aria-labelledby="agents-title">
@@ -709,7 +846,7 @@ action = "ask"</code></pre>
 
         <h3 id="agent-view">Agent View</h3>
         <p>Open <code>/agents</code>, press Left Arrow from an empty idle prompt, or open one transcript with <code>/agents &lt;id&gt;</code>.</p>
-        <p>In a job transcript or <code>/transcript</code>, press <kbd>/</kbd> to search visible lines without matching case. Enter keeps the results. Use <kbd>n</kbd> and <kbd>N</kbd> to step through them, Esc to clear, and <kbd>G</kbd> or End to follow new output.</p>
+        <p>In a job transcript or <code>/transcript</code>, press <kbd>/</kbd> to search across soft wraps without matching case. Enter keeps the results. Use <kbd>n</kbd> and <kbd>N</kbd> to step through occurrences, Esc to clear, and <kbd>G</kbd> or End to follow new output. The selection survives resizing and new output while the matching text is retained.</p>
         <p>Each job owns a bounded <code>todo_write</code> list. Its row shows completed/total items and the current in-progress (or next pending) item; the list persists with the job so an abandoned run retains that evidence.</p>
         <div class="table-wrap">
           <table>
@@ -718,15 +855,18 @@ action = "ask"</code></pre>
               <tr><td><kbd>N</kbd></td><td>Focus the new-agent composer.</td></tr>
               <tr><td><kbd>Up</kbd>/<kbd>Down</kbd>, <kbd>J</kbd>/<kbd>K</kbd></td><td>Move between agents.</td></tr>
               <tr><td><kbd>P</kbd></td><td>Peek at output.</td></tr>
+              <tr><td><kbd>F</kbd></td><td>Follow a running agent's filtered output.</td></tr>
               <tr><td><kbd>Enter</kbd> or <kbd>O</kbd></td><td>Open the transcript.</td></tr>
-              <tr><td><kbd>C</kbd></td><td>Cancel an active agent.</td></tr>
+              <tr><td><kbd>C</kbd></td><td>Request cancellation and watch for the final status.</td></tr>
+              <tr><td><kbd>A</kbd></td><td>Open the selected job's question in chat.</td></tr>
               <tr><td><kbd>I</kbd></td><td>Inject a terminal result into foreground context.</td></tr>
               <tr><td><kbd>X</kbd> or <kbd>D</kbd></td><td>Ignore a completed result.</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>Clear a draft, return to the list, or close Agent View.</td></tr>
             </tbody>
           </table>
         </div>
-        <p>Use <code>/jobs</code>, <code>/jobs &lt;id&gt;</code>, <code>/cancel &lt;id&gt;</code>, and <code>/cancel all</code> from chat. Live transcripts preserve your scroll position unless you were already at the bottom.</p>
+        <p>Following shows up to 24 recent messages and 16 KiB of filtered assistant text and tool names. It omits prompts, reasoning, answers and tool payloads. Scroll up to pause. Closing the view leaves the job running. Following adds nothing to foreground model context.</p>
+        <p>Use <code>/jobs</code>, <code>/jobs &lt;id&gt;</code>, <code>/cancel &lt;id&gt;</code>, and <code>/cancel all</code> from chat. Open the ordinary transcript with <code>/jobs &lt;id&gt;</code> to review tool output.</p>
         <p><code>/jobs resubmit</code> lists jobs abandoned by a previous app exit and <code>/jobs resubmit &lt;id&gt;</code> re-runs one. This starts a <strong>new</strong> job from the saved prompt &mdash; nothing is resumed. The original keeps its cancelled state and all of its evidence, and the two records link both ways. One resubmit per job; a saved prompt over 32&nbsp;KiB is refused rather than truncated.</p>
 
         <h3 id="result-lifecycle">Result lifecycle</h3>
@@ -750,7 +890,7 @@ git cherry-pick &lt;commit&gt;</code></pre>
         </div>
 
         <h3 id="agent-limits">Limits and persistence</h3>
-        <p>Defaults are four concurrent jobs, nesting depth two, and 32 jobs per process run. Job snapshots persist under <code>~/.packetcode/jobs/</code>. Jobs active during an unclean exit recover as cancelled rather than resuming, and can be explicitly re-run with <code>/jobs resubmit</code>. Remote jobs are process-lifetime execution: there is no daemon or SSH reconnect-and-continue loop, and detached remote descendants may require operator cleanup. Arbitrary sub-agent clarification questions and foreground streaming of sub-agent output are not implemented.</p>
+        <p>Defaults are four concurrent jobs, nesting depth two, and 32 jobs per process run. Job snapshots persist under <code>~/.packetcode/jobs/</code>. After an unclean exit, interrupted running jobs recover as abandoned and jobs that never started as cancelled. Use <code>/jobs resubmit</code> for eligible jobs. Remote jobs run only during this process. Detached remote descendants may require operator cleanup. Live output stays in the job transcript.</p>
       </section>
 
       <section id="workflows" aria-labelledby="workflows-title">
@@ -763,8 +903,12 @@ git cherry-pick &lt;commit&gt;</code></pre>
 /workflows run --computer production review
 /workflows run review target="the staged diff"
 /workflows &lt;run-id&gt;
+/workflows confirm &lt;run-id&gt; &lt;stage-number&gt;
+/workflows recover &lt;run-id&gt; &lt;code&gt;
 /workflows stop &lt;run-id&gt;
 /workflows stop all</code></pre>
+        <p>To add confirmation gates, define <code>[[stages]]</code> with a unique <code>name</code> and a <code>phases</code> list for each stage. Cover all named phases once in declaration order. Leave <code>continue_on_error</code> off. Review the target, inputs, permissions and steps in the preview. Confirm one stage at a time in the originating chat within five minutes. Tool approvals still apply.</p>
+        <p>If offered, use the single-use recovery code to retry failed read-only work or an inconclusive verifier within the original limits. Recovery never repeats a write. Stop the run to discard the request. Pending runs end on app exit.</p>
         <p>A built-in <code>review</code> workflow is immediately available. User definitions live in <code>~/.packetcode/workflows/*.toml</code>; local project definitions in <code>.packetcode/workflows/*.toml</code> take precedence. Remote sessions load built-ins plus local user definitions; remote project discovery is deferred so workflow loading does not block the TUI on SFTP.</p>
         <p>A remote foreground session routes the whole run to its active computer; from a local session, use <code>--computer &lt;name&gt;</code>. Every work agent, retry, and verifier uses that target. Each write-enabled workflow agent gets its own worktree, so later steps receive summaries rather than another job's unmerged files.</p>
         <pre><code>schema_version = 1
@@ -808,8 +952,8 @@ max = 2</code></pre>
 /loop list
 /loop stop &lt;loop-id&gt;
 /loop stop all</code></pre>
-        <p>Self-paced loops ask the model for a versioned <code>packetcode-loop-decision</code> JSON block, retain <code>LOOP_DONE</code> for compatibility, and stop after 25 iterations regardless. Interval loops run immediately and then on the interval (minimum one second). Ticks skip while foreground work is active or the prompt queue is paused. Stopping a loop removes its queued iterations; Ctrl+C stops self-paced continuation.</p>
-        <p>That scheduler ceiling is separate from the shared no-progress detector: foreground, background, and ACP runs stop earlier when the same tool executes repeatedly with identical arguments and identical results. The diagnostic names the call; changing output counts as progress.</p>
+        <p>Self-paced loops check the final answer for a trailing <code>packetcode-loop-decision</code> block or <code>LOOP_DONE</code> alone on the last line. They stop after 25 iterations. Slash commands require an interval. Interval loops run immediately and then on the interval (minimum one second). Ticks skip while foreground work is active or the prompt queue is paused. Stopping a loop removes its queued iterations; Ctrl+C stops self-paced continuation.</p>
+        <p>Within a single prompt, PacketCode continues past 25 tool rounds automatically. Approvals, cancellation and token budgets still apply. By default, six identical rounds in the last ten stop a stalled task. A separate safeguard stops cycles when 25 consecutive rounds each repeat a combination of tools, executed arguments and results from the preceding 25 rounds. The agent also stops after 25 consecutive rounds without a successful call.</p>
         <div class="callout limit">
           <span class="callout-title">Current orchestration limits</span>
           <p>Explicit multi-stage pipelines beyond ordered phases/steps are not shipped. Workflow verification and bounded retries are process-local orchestration; loops are also process-local schedulers, not durable daemons.</p>
@@ -834,6 +978,7 @@ default_model = "qwen2.5-coder:14b"
 [behavior]
 trust_mode = false
 auto_compact_threshold = 80
+native_token_count = false
 max_input_rows = 10
 provider_max_retries = 3
 provider_stall_timeout = 60
@@ -855,6 +1000,7 @@ command_prefix = ["rm", "-rf"]
 reason = "refuse broad recursive deletes"</code></pre>
         <ul>
           <li>Zero token budgets disable budget-based stopping.</li>
+          <li><code>native_token_count</code> optionally sends the pending input to Anthropic Messages, Gemini or API-key OpenAI Responses before interactive auto-compaction. The default is off. A failed count or a three-second timeout uses the local estimate. Ctrl+C cancels the turn.</li>
           <li><code>provider_max_retries</code> is total attempts, including the first.</li>
           <li><code>provider_stall_timeout</code> aborts a provider stream after that many silent seconds.</li>
           <li>Empty background provider/model values inherit the foreground pair.</li>
@@ -874,7 +1020,7 @@ reason = "refuse broad recursive deletes"</code></pre>
               <tr><td><code>~/.packetcode/commands/</code></td><td>User Markdown commands.</td></tr>
               <tr><td><code>~/.packetcode/workflows/</code></td><td>User workflow definitions.</td></tr>
               <tr><td><code>~/.packetcode/theme.toml</code></td><td>Optional semantic colors.</td></tr>
-              <tr><td><code>~/.packetcode/cost-tally.json</code></td><td>Cumulative usage/cost high-water marks.</td></tr>
+              <tr><td><code>~/.packetcode/cost-tally.json</code></td><td>Cumulative usage, the last 128 receipts and up to 90 days of numeric usage history by model.</td></tr>
             </tbody>
           </table>
         </div>
@@ -891,7 +1037,7 @@ Review $ARGUMENTS for correctness, compatibility, and security. Return concrete 
       <section id="integrations" aria-labelledby="integrations-title">
         <h2 id="integrations-title"><span class="section-no">09</span><a class="anchor-link" href="#integrations">MCP, hooks, and statusline</a></h2>
         <h3 id="mcp">MCP servers</h3>
-        <p>Packetcode supports stdio MCP tools. At startup it launches enabled servers, performs <code>initialize</code>, sends <code>notifications/initialized</code>, loads <code>tools/list</code>, and registers names as <code>&lt;server&gt;__&lt;tool&gt;</code>.</p>
+        <p>PacketCode starts local stdio programs or connects to configured Streamable HTTP services at startup. It initializes enabled servers, discovers tools and registers <code>&lt;server&gt;__&lt;tool&gt;</code> aliases.</p>
         <pre><code>[mcp.filesystem]
 command = "npx"
 args = ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"]
@@ -905,12 +1051,18 @@ LOG_LEVEL = "warn"</code></pre>
         <pre><code>/mcp
 /mcp status filesystem
 /mcp tools filesystem
+/mcp select
+/mcp select filesystem__read_file
+/mcp budget 1200
 /mcp logs filesystem
 /mcp restart filesystem</code></pre>
+        <p>Use <code>/mcp select</code> to see each tool's estimated schema size and inclusion status. Enter one or more exact aliases to replace the selection. A budget includes complete schemas in name order, skipping those that do not fit. Check the total with <code>/context</code>.</p>
+        <p>Use <code>/mcp select none</code> to hide MCP tools. Restore the defaults with <code>/mcp select all</code> and <code>/mcp budget off</code>. Both preferences follow resumed, forked and rewound chats. Native tools, server startup and approval rules are unchanged.</p>
         <p>MCP calls use normal permission rules; match all with <code>mcp:*</code> or a server with <code>filesystem__*</code>. Startup failures do not prevent the TUI from opening. Logs use a bounded, redacted tail.</p>
-        <div class="callout limit"><span class="callout-title">MCP limit</span><p>Streamable HTTP, prompts/resources, and live configuration reload are not supported. The reviewed <a href="mcp-http-trust-contract.md">Streamable HTTP trust contract</a> pins exact origins/address classes, bounded bodyless same-origin redirects, disabled ambient proxies, system-root TLS, atomically bound target-only credentials, bounded credential-redacted output, per-call approval/revocation, and manual reconnect, but no URL field, transport flag, or HTTP client exists. Use <code>/mcp restart &lt;name&gt;</code> after a stdio process crash; restart PacketCode after changing configuration.</p></div>
+        <div class="callout limit"><span class="callout-title">Remote tools</span><p>Use the <a href="https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md#streamable-http">complete HTTP example</a> and check the endpoint, explicit port, address classes and credential mode offline with <code>packetcode doctor --check mcp</code>. Check the destination and arguments before approving calls, even in Bypass. Revoke remembered grants with <code>/permissions reset</code>. Remote results are labelled as untrusted. Use <code>/mcp restart &lt;name&gt;</code> to reconnect without replay. Logs are available for stdio only. Restart PacketCode after configuration changes. OAuth, prompts and resources remain unsupported.</p></div>
 
         <h3 id="acp-server">ACP server</h3>
+        <p>Use a trusted editor that keeps the input pipe private. Anyone who can write to the pipe can select a working directory, supply MCP programs and respond to permission requests. Disable the subcommand with <code>PACKETCODE_ACP_ENABLED=false</code> if unused.</p>
         <p><code>packetcode acp</code> runs the same engine over local stdio. Versioned <code>_packetcode/*</code> extensions expose provider/model overrides, saved-session list/load/rename, usage, permission mode, configured MCP tools, project file search, Markdown prompt-command discovery/expansion, and explicit session close. ACP agents receive the shared skill index/tool path. User-invocable skills are not yet listed in <code>_packetcode/commands/list</code>, whose catalogue currently contains Markdown prompt commands only.</p>
 
         <h3 id="hooks">Hooks</h3>
@@ -966,16 +1118,16 @@ Bubble Tea app ---- provider registry ---- active model stream
 
         <h3 id="terminal-safety">Terminal behavior</h3>
         <p>Finalized output goes to terminal-native scrollback; only active work remains in the live region. Provider and tool text is sanitized before display: terminal control sequences, mouse-mode toggles, clipboard operations, unsafe control bytes, destructive carriage-return rewrites, and malformed split UTF-8 are removed or normalized.</p>
-        <p>PacketCode keeps mouse tracking and alternate-screen mode disabled. CI checks normalized lifecycle renders at 72×24 and 100×30, exercises a live resize, and rejects unsafe terminal protocol sequences. Native Windows/ConPTY remains a manual release check.</p>
+        <p>PacketCode keeps mouse tracking and alternate-screen mode disabled. Local POSIX checks compare 72×24 and 100×30 screens, exercise live resizing and check terminal protocol safety. Native Windows ConPTY tests cover paging, keyboard selection, resizing, rejection and the return to tool output. Clipboard behavior, fonts and scrollback still depend on your terminal.</p>
         <div class="callout warning"><span class="callout-title">Display hardening is not command safety</span><p>Sanitization protects terminal state. It does not make the underlying shell command, hook, or MCP process safe.</p></div>
 
         <h3 id="security-boundaries">Security boundaries</h3>
         <ul>
           <li>Native file tools canonicalize project paths and reject directory or symlink escapes.</li>
           <li>Read tools bound output and avoid binary content where appropriate.</li>
-          <li>Permission policy gates invocation; an allowed process runs with your account's authority.</li>
-          <li><code>execute_command</code>, hooks, statusline commands, and MCP servers are not OS-sandboxed.</li>
-          <li>Cancelled local commands report the teardown mechanism, confirmation state, and surviving PIDs. POSIX process groups and Windows Job Objects provide that evidence; SSH teardown remains explicitly unconfirmed.</li>
+          <li>Permission policy controls tool invocation. The optional <a href="#local-shell-sandbox">Linux shell sandbox</a> restricts local <code>execute_command</code> calls.</li>
+          <li>Native file tools, language servers, hooks, statusline commands and MCP servers run outside that sandbox.</li>
+          <li>Cancelled local commands report teardown evidence from POSIX process groups or Windows Job Objects. On SSH hosts with <code>/usr/bin/python3</code>, PacketCode can verify an empty supervised process group. Check unconfirmed outcomes and detached processes manually.</li>
           <li>Worktrees isolate repository files, not network access, credentials, or arbitrary paths reachable by an allowed shell.</li>
           <li>Custom model endpoints receive system instructions, conversation content, tool schemas, and tool results.</li>
           <li><code>@file</code> expansion sends the selected file content to the active provider.</li>
@@ -986,6 +1138,7 @@ Bubble Tea app ---- provider registry ---- active model stream
 
       <section id="diagnostics" aria-labelledby="diagnostics-title">
         <h2 id="diagnostics-title"><span class="section-no">11</span><a class="anchor-link" href="#diagnostics">Diagnostics and troubleshooting</a></h2>
+        <p>Ask the foreground agent to use <code>doctor</code> for a read-only report of startup settings. The report omits credentials, local paths and endpoints. Restart after saving settings to refresh the snapshot. For current machine checks, use the CLI.</p>
         <pre><code>packetcode doctor
 packetcode doctor --json
 packetcode doctor --check config
@@ -1067,13 +1220,13 @@ packetcode doctor --check project,state.worktrees</code></pre>
             <thead><tr><th>Area</th><th>Shipped</th><th>Not yet shipped</th></tr></thead>
             <tbody>
               <tr><td>Automation</td><td><code>packetcode run</code>, session resume, fail-closed approval, versioned JSON with total elapsed time and usage.</td><td>Optional provider/tool/approval phase timing for benchmark attribution.</td></tr>
-              <tr><td>Agents</td><td>Bounded concurrent jobs, nesting, persistence, cancellation, live transcripts, result lifecycle.</td><td>Resume execution after restart; arbitrary clarification questions.</td></tr>
+              <tr><td>Agents</td><td>Bounded concurrent jobs, nesting, persistence, cancellation, live transcripts, questions and result lifecycle.</td><td>Resume execution after restart.</td></tr>
               <tr><td>Write isolation</td><td>Dedicated worktree/branch from committed <code>HEAD</code>.</td><td>Automatic apply/merge, cleanup, conflict resolution, dirty-checkout cloning.</td></tr>
               <tr><td>Workflows</td><td>Versioned schema, offline validation, sequential phases, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets.</td><td>Explicit pipeline stages and a broader example library.</td></tr>
               <tr><td>Terminal</td><td>Native scrollback, bounded live region, sanitized output, multiline fallbacks.</td><td>Uniform true Shift+Enter across terminals.</td></tr>
-              <tr><td>MCP</td><td>Stdio discovery/calls, namespaced tools, policies, logs/restart; reviewed Streamable HTTP trust contract/validator.</td><td>The Streamable HTTP transport itself, prompts/resources, live reload.</td></tr>
+              <tr><td>MCP</td><td>Stdio and Streamable HTTP tools, aliases, policies, manual reconnect and stdio logs.</td><td>OAuth, prompts/resources and live reload.</td></tr>
               <tr><td>Reasoning</td><td>Catalog-driven Codex <code>/effort</code> and status display.</td><td>Universal reasoning control for every provider/model.</td></tr>
-              <tr><td>Security</td><td>Root-scoped native files, policy, worktrees, display hardening.</td><td>OS/container sandbox for allowed shell, hook, statusline, or MCP processes.</td></tr>
+              <tr><td>Security</td><td>Root-scoped native files, policy, worktrees, display hardening and optional Linux shell isolation.</td><td>Whole-application isolation and sandboxed hooks, statusline commands or MCP servers.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1121,10 +1274,12 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
               <tr><td>Computers</td><td><code>/computers</code>, <code>/computers ssh ...</code>, <code>packetcode --computer production</code></td></tr>
               <tr><td>Workflow</td><td><code>/workflows validate &lt;name&gt;</code>, <code>/workflows run --computer production review</code>, <code>/workflows list</code>, <code>/workflows stop all</code></td></tr>
               <tr><td>Repeat work</td><td><code>/loop Continue until complete</code>, <code>/loop 10m /workflows run review</code>, <code>/loop list</code>, <code>/loop stop all</code></td></tr>
-              <tr><td>Pending prompts</td><td><code>/queue</code>, <code>/queue drop &lt;n&gt;</code>, <code>/queue resume</code>, <code>/queue clear</code></td></tr>
+              <tr><td>Pending prompts</td><td><code>/queue</code>, <code>/queue pause</code>, <code>/queue edit 1</code>, <code>/queue move 2 1</code>, <code>/queue take 2</code>, <code>/queue resume</code></td></tr>
+              <tr><td>Questions and plans</td><td><code>/answer</code>, <code>/plan review</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code>, <code>/plan verify &lt;command&gt;</code></td></tr>
+              <tr><td>Project context</td><td><code>/map 2048</code>, <code>/image shot.png</code>, <code>/image send &lt;prompt&gt;</code>, <code>/image clear</code></td></tr>
               <tr><td>Sessions/context</td><td><code>/sessions</code>, <code>/sessions resume &lt;id&gt;</code>, <code>/sessions rename &lt;name&gt;</code>, <code>/compact --keep 10</code></td></tr>
-              <tr><td>Usage/recovery</td><td><code>/cost</code>, <code>/cost reset --yes</code>, <code>/undo</code>, <code>/transcript</code></td></tr>
-              <tr><td>Ollama</td><td><code>/ollama status</code>, <code>/ollama models</code>, <code>/ollama ps</code>, <code>/ollama pull &lt;model&gt;</code></td></tr>
+              <tr><td>Usage/recovery</td><td><code>/cost</code>, <code>/cost receipts</code>, <code>/cost reset --yes</code>, <code>/undo</code>, <code>/transcript</code></td></tr>
+              <tr><td>Ollama</td><td><code>/ollama status</code>, <code>/ollama models</code>, <code>/ollama ps</code>, <code>/ollama pull &lt;model&gt;</code>, <code>/ollama cancel</code>, <code>/ollama remove &lt;model&gt;</code></td></tr>
               <tr><td>MCP</td><td><code>/mcp</code>, <code>/mcp status &lt;name&gt;</code>, <code>/mcp tools &lt;name&gt;</code>, <code>/mcp logs &lt;name&gt;</code>, <code>/mcp restart &lt;name&gt;</code></td></tr>
               <tr><td>Literal slash</td><td><code>//not-a-command</code> sends <code>/not-a-command</code> as the prompt.</td></tr>
             </tbody>
@@ -1137,20 +1292,46 @@ packetcode run --permission-mode read-only --json "summarize this repository"</c
             <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
             <tbody>
               <tr><td><code>/provider [add [slug]|slug]</code></td><td>Open picker, add/update a key, or switch.</td></tr>
-              <tr><td><code>/model [id]</code></td><td>Open picker or switch model.</td></tr>
-              <tr><td><code>/effort [default|low|medium|high|xhigh|max|ultra]</code></td><td>Show or set supported reasoning effort.</td></tr>
-              <tr><td><code>/spawn [--computer name] [--provider slug] [--model id] [--write] &lt;prompt&gt;</code></td><td>Start a local or Packet Computer background agent.</td></tr>
+              <tr><td><code>/model [--session] [id]</code></td><td>Open the picker or switch model.</td></tr>
+              <tr><td><code>/diff [--staged|--unstaged|--untracked]</code></td><td>Browse local worktree changes.</td></tr>
+              <tr><td><code>/review [--staged|--include-untracked] [--include-nits]</code></td><td>Run a five-job review.</td></tr>
+              <tr><td><code>/steer &lt;correction&gt;</code></td><td>Guide an active turn.</td></tr>
+              <tr><td><code>/shell</code></td><td>List local background commands. Use output, status or stop with an ID.</td></tr>
+              <tr><td><code>/worktree</code></td><td>List managed checkouts. Preview apply, merge or cleanup, then confirm with <code>--yes</code>.</td></tr>
+              <tr><td><code>/rewind</code></td><td>Choose a checkpoint and preview recovery.</td></tr>
+              <tr><td><code>/btw &lt;question&gt;</code> or <code>/btw --cancel</code></td><td>Ask or cancel a tool-free side question.</td></tr>
+              <tr><td><code>/fork [--worktree] [session-id]</code></td><td>Branch a conversation and keep the original.</td></tr>
+              <tr><td><code>/goal</code></td><td>Start a bounded task, check status or stop it.</td></tr>
+              <tr><td><code>/stats [days]</code></td><td>Inspect usage and cost by day and model.</td></tr>
+              <tr><td><code>/limits [budget &lt;USD|off&gt; [percent]]</code></td><td>Inspect provider limits and set local budget warnings.</td></tr>
+              <tr><td><code>/reasoning [off|concise|detailed]</code></td><td>Choose provider summary detail.</td></tr>
+              <tr><td><code>/verbose [on|off]</code></td><td>Toggle detailed tool results and legacy provider traces.</td></tr>
+              <tr><td><code>/effort [default|low|medium|high|xhigh|max|ultra|persistent]</code></td><td>Show or set supported reasoning effort.</td></tr>
+              <tr><td><code>/spawn [--computer name] [--provider slug] [--model id] [--write] [--] &lt;prompt&gt;</code></td><td>Start a local or Packet Computer background agent.</td></tr>
               <tr><td><code>/agents [id]</code>, <code>/jobs [id]</code>, <code>/cancel &lt;id|all&gt;</code></td><td>Inspect or cancel background work.</td></tr>
               <tr><td><code>/jobs resubmit [id]</code></td><td>Re-run a job abandoned by a previous app exit (new job; the original is not resumed).</td></tr>
               <tr><td><code>/computers [status &lt;name&gt;|ssh ...|remove ...]</code></td><td>Manage Packet Computers; use <code>packetcode --computer &lt;name&gt;</code> for a foreground SSH workspace.</td></tr>
               <tr><td><code>/workflows [run [--computer name] &lt;name&gt;|validate &lt;name&gt;|list|stop [id|all]|&lt;id&gt;]</code></td><td>Validate, run, or inspect local or remote workflows.</td></tr>
+              <tr><td><code>/workflows confirm &lt;id&gt; &lt;stage&gt;</code>, <code>/workflows recover &lt;id&gt; &lt;code&gt;</code></td><td>Confirm one stage or authorize an offered recovery.</td></tr>
               <tr><td><code>/loop [interval] &lt;prompt|/command&gt;</code></td><td>Repeat work; use <code>list</code> or <code>stop</code>.</td></tr>
-              <tr><td><code>/queue [drop &lt;n&gt;|resume|clear]</code></td><td>Inspect, resume, or clear queued foreground prompts.</td></tr>
+              <tr><td><code>/image [path]</code>, <code>/image drop &lt;n&gt;</code>, <code>/image clear</code></td><td>Stage, review or discard local images.</td></tr>
+              <tr><td><code>/image send &lt;prompt&gt;</code></td><td>Send images for one turn only.</td></tr>
+              <tr><td><code>/map [token-budget]</code></td><td>Show a bounded local repository overview.</td></tr>
+              <tr><td><code>/queue [list [page]|pause|resume|clear]</code></td><td>Inspect or control queued prompts.</td></tr>
+              <tr><td><code>/queue edit &lt;n&gt; [text]</code>, <code>/queue move &lt;from&gt; &lt;to&gt;</code>, <code>/queue take &lt;n&gt;</code>, <code>/queue drop &lt;n&gt;</code></td><td>Edit, reorder, reclaim or drop a draft.</td></tr>
+              <tr><td><code>/answer [id &lt;text&gt;|id --choice N|id --skip]</code></td><td>List, answer or skip questions.</td></tr>
               <tr><td><code>/sessions</code>, <code>resume</code>, <code>rename</code>, <code>delete &lt;id&gt; --yes</code></td><td>Manage saved sessions.</td></tr>
-              <tr><td><code>/compact [--keep N]</code>, <code>/cost [reset [--yes]]</code>, <code>/undo</code></td><td>Manage context, usage, and latest native backup.</td></tr>
+              <tr><td><code>/new</code>, <code>/resume</code>, <code>/instructions</code></td><td>Start or select a chat and inspect project guidance.</td></tr>
+              <tr><td><code>/context</code>, <code>/compact [--preview] [--keep N]</code>, <code>/compact --restore</code></td><td>Check token counts, preview, compact or recover history.</td></tr>
+              <tr><td><code>/cost</code>, <code>/cost receipts [n]</code>, <code>/cost reset --yes</code>, <code>/undo</code></td><td>Manage usage and latest native backup.</td></tr>
+              <tr><td><code>/cost catalog</code>, <code>/cost refresh</code></td><td>Check or refresh provider metadata.</td></tr>
               <tr><td><code>/plan [on|off]</code>, <code>/permissions ...</code>, <code>/trust [on|off]</code></td><td>Control session policy.</td></tr>
-              <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;]</code></td><td>Inspect or manage Ollama.</td></tr>
-              <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect, or restart stdio MCP servers.</td></tr>
+              <tr><td><code>/plan review</code>, <code>/plan revise &lt;feedback&gt;</code>, <code>/plan approve &lt;revision&gt;</code>, <code>/plan implement</code></td><td>Review a plan and start it separately.</td></tr>
+              <tr><td><code>/plan verify &lt;command&gt;</code>, <code>/plan verify --run &lt;code&gt;</code></td><td>Preview and confirm a local check.</td></tr>
+              <tr><td><code>/ollama [status|models|ps|pull &lt;model&gt;|cancel|remove &lt;model&gt; [--yes]]</code></td><td>Inspect or manage Ollama.</td></tr>
+              <tr><td><code>/mcp</code>; <code>/mcp &lt;status|tools|logs|restart&gt; &lt;name&gt;</code></td><td>List, inspect or restart MCP servers. Logs apply to stdio only.</td></tr>
+              <tr><td><code>/mcp select [all|none|&lt;alias&gt; ...]</code>, <code>/mcp budget [N|off]</code></td><td>Choose MCP tools for the chat and limit estimated schema tokens.</td></tr>
+              <tr><td><code>/update [check|notes]</code></td><td>Check the release, view notes or install and resume the current chat.</td></tr>
               <tr><td><code>/statusline [refresh]</code>, <code>/transcript</code>, <code>/clear</code>, <code>/help</code></td><td>Inspect or control the interface.</td></tr>
               <tr><td><code>/exit</code>, <code>/quit</code></td><td>Exit packetcode.</td></tr>
             </tbody>

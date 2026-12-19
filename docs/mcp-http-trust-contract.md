@@ -4,24 +4,24 @@ Status: **approved design gate, 2026-08-01**
 
 Contract: `packetcode-mcp-http-trust-v1`
 
-Transport status: **not enabled**
+Transport status: **implemented in source, opt-in per server**
 
-This is the security contract PacketCode must implement before it accepts a
-Streamable HTTP MCP server in configuration. It closes PCH5's design gate; it
-does not add a URL field, transport switch, HTTP client, or network listener.
-The executable remains stdio-only.
+The [Streamable HTTP configuration](https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md#streamable-http) enables an
+outbound client for the [2025-06-18 MCP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http).
+PacketCode accepts JSON or server-sent events (SSE) in response to a POST.
+It opens no listener, separate GET stream or legacy HTTP+SSE connection.
 
-The governing rule is fail closed: each server states every trust decision,
-and a missing, malformed, unresolved, or unsupported decision prevents that
-remote server from starting. PacketCode itself and unrelated local MCP servers
-continue to work.
+Each server states every trust decision. A missing, malformed, unresolved or
+unsupported decision blocks that remote server. PacketCode and unrelated
+servers continue to work.
 
 ## 1. Target and network allowlist
 
-Each server will declare one endpoint URL and an explicit origin allowlist.
-An origin is the exact tuple `scheme://host:port`; the port is mandatory even
-when it is `443` or `80`. URL userinfo, fragments, and endpoint query strings
-are forbidden. Credentials never belong in a URL.
+Each server declares one endpoint URL and an allowlist containing exactly
+its origin. An origin is the exact tuple `scheme://host:port`. The port is
+mandatory even when it is `443` or `80`. URL userinfo, fragments and query
+strings are forbidden, including empty `#` and `?` suffixes. Credentials
+never belong in a URL.
 
 PacketCode classifies every literal or DNS-resolved address as exactly one of:
 
@@ -56,8 +56,10 @@ Ambient proxies are disabled. PacketCode must not honor `HTTP_PROXY`,
 A future proxy feature needs its own exact origin/address, TLS, authentication,
 DNS-resolution, and credential-forwarding contract.
 
-The reviewed Go validator is `internal/mcp/http_trust.go`. The future config
-shape remains deliberately unimplemented until the transport loop.
+`cmd/packetcode/mcp_http.go` decodes `[mcp.<name>.http]`, including explicit
+false and zero settings. Doctor and the client use `internal/mcp/http_trust.go`
+to validate this contract. The transport pins each dial to a vetted IP while
+retaining the original hostname for TLS verification.
 
 ## 2. Redirect policy
 
@@ -77,6 +79,10 @@ rewrite, and any next request with a body is refused—including body-preserving
 307/308 responses—so an approved tool call cannot be replayed or duplicated by
 redirect handling.
 
+The current client sends POST requests and attempts DELETE on clean shutdown
+when a session ID was issued. Neither method can follow redirects. The
+bodyless GET/HEAD policy is tested separately.
+
 ## 3. Credentials
 
 The v1 credential mode is explicit: `none` or `bearer-env`. Inline credential
@@ -88,9 +94,8 @@ request construction; the returned runtime object owns both credential-
 attachment checks and output sanitization, so those capabilities cannot be
 initialized independently.
 
-Cross-origin redirects are refused rather than attempting to strip and replay
-requests. Redirected same-origin requests are constructed deliberately rather
-than inheriting ambient cookie/proxy state. Credential values and
+PacketCode refuses cross-origin redirects and constructs any permitted
+same-origin requests without ambient cookie or proxy state. Credential values and
 credential-bearing URLs are redacted from diagnostics, logs, errors,
 transcripts, and model-facing tool output.
 
@@ -120,24 +125,23 @@ userinfo, encoded query keys, and secret query parameters.
 
 ## 5. Approval scope and revocation
 
-Remote MCP tools remain approval-gated. The contract's only supported automatic
-scope is `call`: approving one invocation approves that invocation only. There
-is no implicit server-wide approval and no trust inherited by another server or
-origin.
+Remote MCP tools require approval. The only configured scope is `call`.
+Approving one invocation covers that invocation only. Bypass, trust profiles
+and ordinary allow rules cannot grant remote access.
 
 The existing “Allow this tool this session” choice is a separate, deliberate user
-action. It remembers the exact provider-safe tool alias for the current
-PacketCode session, not the whole server. `/permissions` shows the resulting
+action. It remembers the exact provider-safe tool alias, server, origin and
+remote function for the current PacketCode session. This permits future
+arguments for that tool. `/permissions` shows the resulting
 rule. `/permissions reset` revokes remembered/session rules, exits temporary
 Plan or Bypass state, and restores the startup permission configuration.
 PacketCode restart also clears session rules.
 
-Explicit configured `deny` rules remain the safety floor. The first transport
-implementation must not add a remote-only bypass or a server-wide remember
-button. It also must not forward remote MCP adapters into background-job
-registries: current jobs deliberately omit MCP/unknown tools because they
-cannot clone their workspace and trust boundary. Background remote access needs
-a separate workspace, approval-snapshot, cancellation, and revocation design.
+Explicit configured `deny` rules remain the safety floor. There is no
+remote-only bypass or server-wide remember option. Background jobs omit MCP
+and unknown tools because they cannot clone the tools' workspace and trust
+boundary. Background remote access needs a separate workspace,
+approval-snapshot, cancellation and revocation design.
 
 ## 6. Failure and reconnect semantics
 
@@ -147,15 +151,16 @@ connection loss, protocol failure, and server closure produce a tool-role error
 and a visible server status; they do not silently retry, switch origin, or
 reinterpret partial output as success.
 
-A user may request an explicit reconnect through the MCP recovery surface. The
+Users can reconnect with `/mcp restart <name>` after checking the service for
+partial effects. A reconnect never repeats the failed call. The
 same validated endpoint, origin allowlist, address classes, redirect policy,
 and credential rules are applied again. A configuration change requires a new
 PacketCode start; reconnect never discovers or adopts a different endpoint.
 
 Every server also declares bounded response, SSE event, header, and final
 model-facing output byte limits. Validation caps them at 32 MiB, 1 MiB,
-128 KiB, and 1 MiB respectively, with smaller positive minima and internal
-cross-checks. Limits are enforced while reading, not after buffering.
+128 KiB, and 1 MiB respectively. Each minimum is 1,024 bytes. Event and output
+limits cannot exceed the response limit. Readers enforce the limits as they go.
 Compression mode is explicitly `identity`; automatic decompression is disabled
 so compressed data cannot expand past a post-read check. Sanitized tool output
 retains its trust boundary and truncation marker within the configured output
@@ -167,8 +172,7 @@ size hostile response.
 
 ## Implementation gate
 
-A Streamable HTTP implementation may open only if it preserves all of these
-properties:
+The implementation must preserve all of these properties.
 
 - no network request occurs before the entire per-server contract validates;
 - dialing and every redirect hop use the validator's origin, address, method,
@@ -188,8 +192,11 @@ properties:
   invalid remote definition without contacting it; and
 - stdio MCP behaviour and failure isolation remain unchanged.
 
-The transport loop must add integration tests with a local adversarial HTTP
-fixture covering redirect/body-replay escape and hop exhaustion, DNS/address-
-class rejection, proxy bypass, TLS failure, credential non-forwarding and
-partially encoded exact-value echo, oversize labels/responses, compressed
-responses, injected output, timeout, disconnect, and explicit reconnect.
+Local fixtures in `internal/mcp/http_transport_test.go`,
+`internal/mcp/http_client_test.go` and `internal/mcp/http_trust_test.go` cover
+redirect and replay refusal, hop exhaustion, DNS rebinding and address classes,
+proxy bypass, TLS failure, credential non-forwarding, partially encoded secret
+echoes, oversized labels and responses, compression, injected output, timeouts,
+disconnects and explicit reconnect. `cmd/packetcode/mcp_http_test.go` checks
+offline diagnosis and tool output through the agent. See also
+`internal/app/remote_approval_test.go` for approval and revocation.

@@ -6,7 +6,7 @@
 
 PacketCode is a keyboard-first coding agent for your terminal. Review a diff,
 approve an edit, or delegate a test run without leaving your project. Use a
-Codex subscription, another hosted provider, or a local model through Ollama.
+Codex subscription, another hosted provider, or a local model through Ollama or LM Studio.
 
 [Website](https://packetloss404.github.io/packetcode/) ·
 [Getting started](https://packetloss404.github.io/packetcode/guide/) ·
@@ -14,10 +14,23 @@ Codex subscription, another hosted provider, or a local model through Ollama.
 [User manual](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md)
 
 **[Download the latest release](https://github.com/packetloss404/packetcode/releases/latest)**
-for macOS, Windows, or Linux. Version 0.8.0 adds optional
-[SubQ Savant](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md#subq-savant) support with a 4M-token context
-window, streaming tool calls and adjustable reasoning. Your existing provider
-selection stays the same. See the [changelog](CHANGELOG.md).
+for macOS, Windows, or Linux. **PacketCode 0.9.1** keeps the current
+permission mode visible during work and retries. Agent View keeps the
+selected job on screen, and the footer shows how many drafts are paused.
+Use `/queue resume` to send them when the current turn ends.
+
+**Local chats now start in Auto when you have no permission settings.**
+PacketCode can edit files and run shell commands without asking. Use
+`packetcode --permission-mode ask` to review those actions or
+`--permission-mode read-only` to block them. A saved `balanced` profile
+keeps Manual mode. The defaults for `run`, ACP and SSH remain Ask.
+
+Resume the last chat in this project with `packetcode --continue`. Manage
+background commands with `/shell` and bring a write agent's changes back
+with `/worktree`. You can also opt into [LM Studio discovery](https://github.com/packetloss404/packetcode/blob/main/docs/configuration.md#local-discovery),
+[Streamable HTTP MCP](https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md#streamable-http) and a
+[Linux shell sandbox](https://github.com/packetloss404/packetcode/blob/main/docs/security.md#local-shell-sandbox).
+See the [full changelog](CHANGELOG.md#091---2026-12-17).
 
 ## Quick start
 
@@ -27,6 +40,10 @@ selection stays the same. See the [changelog](CHANGELOG.md).
    check the selection, then ask it to explain a file or review a diff.
 3. Try `/spawn Review the tests for missing edge cases`. Open `/agents`,
    select the job, press Enter and search its transcript with `/`.
+
+Press `Shift+Tab` to change [permission modes](#permission-modes) during
+a turn. Use `/steer` to guide a running task, `/diff` to inspect its changes
+and `/rewind` to recover eligible edits.
 
 For a single read-only review in a script, run
 
@@ -56,18 +73,21 @@ sessions and job records. There is no database service to provision.
 | Integrate an editor or custom tools | [ACP and MCP](#mcp-hooks-themes-and-statusline) |
 | Maintain a build | [Development](#development) and [release procedure](docs/releases.md) |
 
-The native foreground/ACP tool set also includes a bounded HTTP(S) `fetch` for untrusted web
-evidence, a per-session `todo_write` plan, and a no-progress loop detector. A
-fetch is not a download or web-search API: it blocks private/loopback targets by
-default, caps redirects/headers/body/time, disables ambient proxies, and labels
-the returned content as untrusted before it reaches the model.
-Background agents intentionally do not receive `fetch`; their plans and loop
-guard remain independent per job.
+Use `/map` to find entry points and declarations in a local project. The
+agent can request the same bounded overview through `repo_map`. Each job
+uses its own checkout, plan and loop guard.
+
+For web research, `fetch` reads a specific HTTP(S) page. Set
+`PACKETCODE_BRAVE_SEARCH_API_KEY` in your environment or private `.env`
+and restart to enable [web search](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#search-the-web). Search
+queries go to Brave and may incur charges. Both network tools require
+approval under the default policy and treat results as untrusted evidence.
+Background agents have neither tool.
 
 ## Interface
 
 <p align="center">
-  <a href="assets/screenshots/packetcode-chat.jpg"><img src="assets/screenshots/packetcode-chat.jpg" alt="Actual PacketCode v0.8.0 conversation with a local demo response, prompt composer, and native status line" width="100%"></a>
+  <a href="assets/screenshots/packetcode-chat.jpg"><img src="assets/screenshots/packetcode-chat.jpg" alt="Actual PacketCode v0.9.1 conversation with a local demo response, prompt composer, and native status line" width="100%"></a>
 </p>
 
 Permission-aware tool execution and the full background Agent workspace:
@@ -77,9 +97,10 @@ Permission-aware tool execution and the full background Agent workspace:
   <a href="assets/screenshots/packetcode-agents.jpg"><img src="assets/screenshots/packetcode-agents.jpg" alt="Actual PacketCode Agent View with two completed background reviews" width="49%"></a>
 </p>
 
-These screenshots were captured from the released v0.8.0 executable using a
-local demo provider in an isolated example project. The website gallery also shows
-the refreshed [v0.8.0 model picker](assets/screenshots/packetcode-models.jpg). See the
+These screenshots were captured from the released v0.9.1 executable using a
+local demo provider in an isolated example project. The demo uses Manual
+mode to show the edit approval prompt. You can also view
+the refreshed [v0.9.1 model picker](assets/screenshots/packetcode-models.jpg). See the
 [capture notes](https://github.com/packetloss404/packetcode/blob/main/docs/images/README.md) for provenance and regeneration tools.
 Reviewed text-and-style regression snapshots live in
 `testdata/tui/golden/packetcode/` and are checked locally before release.
@@ -131,20 +152,36 @@ PacketADE also checks that documented location.
 
 To pin a version, check that its tag appears on the
 [releases page](https://github.com/packetloss404/packetcode/releases) first.
-For example, to install v0.8.0 on macOS or Linux, run
+For example, to install v0.9.1 on macOS or Linux, run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.8.0 bash
+curl -fsSL https://raw.githubusercontent.com/packetloss404/packetcode/main/install.sh | VERSION=v0.9.1 bash
 ```
 
 On Windows, run
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.8.0
+& ([scriptblock]::Create((Invoke-WebRequest https://raw.githubusercontent.com/packetloss404/packetcode/main/install.ps1).Content)) -Version v0.9.1
 ```
 
 Set a version for scripts that need a fixed release. Omit it to install the
 latest published release.
+
+### Updating PacketCode
+
+The self-updater targets **v0.10.0**. If you have v0.9.1 or earlier, rerun
+the installer above once the new release is published. Use the same install
+directory and omit `VERSION`. Run `packetcode --version` to confirm the upgrade.
+
+In a release with the updater, use `/update check` to look for a new version,
+`/update notes` to read the release notes, or `/update` to install the signed
+release and reopen your saved chat. From the shell, run `packetcode update`.
+For updates without administrator prompts, install in `$HOME/.local/bin`.
+
+The TUI checks GitHub Releases in the background at most once every 24 hours
+per PacketCode home. Set `PACKETCODE_NO_UPDATE_CHECK=1` to disable this
+check. Installation always requires a command. Commits on `main` do not
+trigger updates. See [verification and recovery](docs/releases.md#self-updates).
 
 ### Download a binary directly
 
@@ -167,8 +204,8 @@ Before extracting a manual download, [verify the signature and archive
 checksum](docs/releases.md#verifying-a-download). The release signing key
 fingerprint is `SHA256:FKdVNbsgpwbn4DWKWv2YLVIqbeU2HTUJJLPWMDDV0ls`.
 
-The checksum file is signed, but the binaries themselves are not: packetcode
-publishes no Apple Developer ID or Authenticode certificate yet. A macOS
+The OpenSSH signature covers the archive checksums. PacketCode does not
+yet ship Apple Developer ID or Windows Authenticode signatures. A macOS
 download from a browser therefore arrives quarantined and Gatekeeper will
 refuse to run it until you clear the flag with
 `xattr -d com.apple.quarantine ./packetcode`, and Windows shows a SmartScreen
@@ -261,7 +298,9 @@ execution takes the prompt as positional arguments:
 ```text
 packetcode run --provider codex --model gpt-6.3-astra "summarize the README"
 packetcode run --permission-mode read-only --json "summarize this repository"
+packetcode run --permission-mode read-only --jsonl "review the latest commit"
 packetcode run --resume <session-id> "continue with the next step"
+packetcode run --continue "summarize the outstanding tests"
 ```
 
 `run` uses the same provider/session/tool/policy runtime as the TUI and ACP
@@ -270,7 +309,9 @@ or ephemeral-session shortcut. If policy needs an interactive approval it fails
 closed with exit 3; cancellation exits 130. Plain stdout contains only the
 sanitized final response. `--json` emits one `schema_version: 1` object with
 `ok`, `session_id`, `provider`, `model`, `output`, `elapsed_ms`, `usage`, and an
-`error` on failure.
+`error` on failure. Use [`--jsonl`](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#json-lines-progress)
+instead for ordered activity and per-request usage. Only a successful final
+`result` includes the answer. Treat a missing final result as an interrupted run.
 When a failed run has a session, stderr gives its ID and an interactive
 `packetcode --resume ID` recovery command. Open saved history from the same
 directory before continuing; completed tool actions are not rolled back.
@@ -304,7 +345,12 @@ error.
 
 Packetcode opens Sugar's approval page and prints the same short code in the terminal. Sign in as yourself, confirm the code and device name, then approve. Packetcode polls at Sugar's required interval, saves the member-owned revocable key with user-only file permissions, and pulls the live catalog. Add `--no-browser` when you want to open the printed URL manually.
 
-Sugar defaults to `sugar/conduit`; `/model` can pin any model Sugar currently supplies.
+Open `/model` or press **Alt+M** to browse the [Sugar catalog](https://github.com/packetloss404/packetcode/blob/main/docs/sugar-provider.md).
+Use **Tab** and **Shift+Tab** to cycle through All models, Featured, Conduit Auto and
+Preview. Type to filter by model, capability, use case or billing. Press **Enter** to
+pin the highlighted ID or **Ctrl+R** to refresh. First sign-in defaults to
+`sugar/conduit` when available. Signing in again to the same deployment preserves
+an available pinned ID.
 
 ## Providers
 
@@ -322,6 +368,7 @@ Sugar defaults to `sugar/conduit`; `/model` can pin any model Sugar currently su
 | `mistral` | API key | Mistral API, including Devstral and Codestral models. |
 | `openrouter` | API key | OpenRouter model catalog and routing. |
 | `ollama` | None | Native Ollama API; defaults to `localhost:11434`. |
+| `lmstudio` | None | [Opt-in discovery](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md#lm-studio) of loaded LM Studio models on `127.0.0.1:1234`. |
 | Custom | Optional | Any configured OpenAI-compatible endpoint. |
 
 The `codex` provider is the zero-key path for an OpenAI Codex ChatGPT subscription. Run `codex login`, choose **Sign in with ChatGPT**, then start packetcode with `--provider codex` or select Codex in the provider picker.
@@ -332,7 +379,18 @@ high reasoning effort. Use `/effort low`, `/effort high` or `/effort max`.
 If you already use a custom OpenAI-compatible provider named `subq`, its
 configured endpoint takes precedence.
 
-See [Providers and models](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md) for authentication, model discovery, local Ollama, and custom endpoints.
+To use **LM Studio**, start its local server, load a text model and add
+this to `~/.packetcode/config.toml`.
+
+```toml
+[discovery]
+lmstudio = true
+```
+
+Restart PacketCode and choose `/provider lmstudio`, then `/model`. You can
+also launch `packetcode --provider lmstudio`. Discovery leaves your default
+provider and existing custom endpoints alone. See [Providers and models](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md)
+for authentication, local model support and custom endpoints.
 
 ## SSH Packet Computers
 
@@ -362,6 +420,10 @@ from a local session use `/spawn --computer production ...` or `/workflows run
 --computer production review`. Every remote job owns an SSH connection, and a
 write job fails closed unless it can create an isolated remote Git worktree.
 
+On POSIX hosts with `/usr/bin/python3`, cancellation checks that the remote
+process group stopped. Inspect unconfirmed outcomes and detached processes
+before repeating work. [SSH cancellation details](https://github.com/packetloss404/packetcode/blob/main/docs/feature-packet-computers.md)
+
 This is not daemon durability: closing PacketCode does not reconnect or resume
 agent loops and cannot guarantee supervision of detached remote descendants.
 Remote `/undo`, code-intelligence tools, `@file` expansion, project hooks, and
@@ -370,6 +432,31 @@ See [Packet Computers](https://github.com/packetloss404/packetcode/blob/main/doc
 and exact boundaries.
 
 ## Terminal Workflow
+
+Use `packetcode --continue` to reopen this project's latest nonempty chat.
+Inside the terminal, `/new` starts a separate chat and `/resume` searches
+this workspace. Linked worktrees and SSH targets have separate histories.
+Use `/resume --legacy` to browse older unbound local chats.
+
+For repository guidance, run `/instructions review` and check the local
+`AGENTS.md` text before entering the displayed approval code. Approval
+applies to the current chat and leaves tool permissions unchanged.
+
+Use `/context` to compare estimated system, history and tool costs in tokens
+with the last recorded request. `/compact --preview` is local. `/compact`
+requests a summary. `/compact --restore` recovers the preceding history
+and retains subsequent turns. See [sessions and recovery](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#manage-sessions).
+
+The default view groups routine reads and searches, shortens long successful
+command output and hides provider reasoning. Approvals, diffs, errors and
+the final answer stay visible. Multi-step edits and commands end with a
+short count of files edited, commands run and failures.
+
+Use `/transcript` to inspect saved output or `/verbose on` to see detailed
+tool results. Provider summaries default to off. Try `/reasoning concise`
+for a short excerpt or `/reasoning detailed` for the full summary when
+available. `/reasoning off` hides reasoning even with verbose tools. These
+display settings leave `/effort` unchanged.
 
 Type a prompt and press `Enter`; use `Ctrl+J` or `\` then `Enter` for a portable newline. `Alt+Enter` also works when the terminal reports Alt distinctly. `Shift+Enter` works only where the terminal maps it to `Ctrl+J`; true shifted-key reporting is reserved for the Bubble Tea v2 migration. Finalized turns are committed to native terminal scrollback while the active response remains in a small live region.
 
@@ -380,28 +467,123 @@ Type a prompt and press `Enter`; use `Ctrl+J` or `\` then `Enter` for a portable
 | `Up` / `Down` | Recall prompt history at the first/last input line. |
 | `Shift+Tab` | Cycle Manual → Accept Edits → Auto → Plan, including during an active turn. |
 | `Left` on an empty idle prompt | Open Agent View. |
-| `Ctrl+P` | Open the provider picker. |
+| `Ctrl+P` | Open the provider picker. Inside a picker or completion list, move up one row. |
 | `/model` | Open the model picker; `Alt+M` also works when Alt is reported distinctly. |
-| `Ctrl+C` | Cancel the active turn, clear a draft, or quit from an empty prompt. |
+| `Ctrl+C` | Cancel the active turn, close an idle picker or workspace, clear a draft, or quit from an empty prompt. |
 | `Ctrl+D` | Quit from an empty prompt. |
 | `Ctrl+L` | Clear the visible transcript without deleting the session. |
 
-Prompts submitted during an active turn or compaction queue in order. A failed
-turn or compaction pauses pending prompts, and new prompts join that paused
-queue. Use `/queue` to review, `/queue drop <n>` to remove an entry,
-`/queue resume` while idle to continue, or `/queue clear` to start fresh.
+Prompts submitted during an active turn or compaction queue in order. Use
+`/queue pause` to hold them, `/queue edit 2` to revise the second draft,
+`/queue move 2 1` to put it first or `/queue take 2` to return it to the
+input bar. Failure or cancellation pauses unsent drafts in memory. Review
+them with `/queue` and use `/queue resume` while idle or `/queue clear`.
+After an automatic summary fails, resuming sends the affected prompt once
+without repeating that summary. Run `/compact --keep 4` first if space is tight.
 
-Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Typing `/` opens slash-command completion.
+An agent can ask for clarification while it works. Use `/answer` to list
+questions, then `/answer q1 --choice 2`, `/answer q1 your reply` or
+`/answer q1 --skip` with the displayed ID. Replies go to the requesting
+agent's transcript and provider. Leave secrets out. Each question expires
+after five minutes. Tool approvals are separate.
+
+To plan a change, use `/plan on` and describe the task. Inspect the draft
+with `/plan review`, request changes with `/plan revise <feedback>` or
+approve its revision. Use `/plan off` to restore your previous permissions,
+then `/plan implement` to start work. For [verification](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#plan-before-editing),
+preview a local command with `/plan verify go test ./...` and confirm it
+separately. Review the outcome with `/plan review`.
+
+Typing `@` at a token boundary opens project-file completion. The selected `@path` is expanded into bounded, root-scoped file context when the prompt is sent. `@file` expansion is disabled for SSH Packet Computer sessions; use `read_file` there. Type `/` for command completion, or `//model` to send `/model` as prompt text.
+
+### Share a screenshot
+
+Choose a [supported vision model](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md#image-input), save a
+PNG or JPEG inside the local project, then stage and send it explicitly.
+
+```text
+/image screenshots/login.png
+/image send Why is the error message clipped on the right?
+```
+
+Review the destination and check the screenshot for secrets first.
+`/image` lists staged files and `/image clear` discards them. Only the
+explicit send shares images with the selected provider, including token
+counting and tool follow-ups for that turn. Image bytes stay out of saved
+chats. The [manual](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#share-a-screenshot) covers limits.
+
+### Inspect and review local changes
+
+- `/diff` browses Git changes locally. Select a file to search its patch.
+- `/review` sends a bounded patch of staged and unstaged changes to four
+  read-only reviewers and a synthesis job on the active model. Use
+  `/review --staged` to check the next commit. Untracked files need
+  `--include-untracked`. See the [review limits](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#inspect-and-review-local-changes).
+- During an active turn, use `Tab` with a draft or `/steer <correction>` to
+  guide the next model request. `Enter` still queues a separate prompt.
+- `/model --session` changes the current conversation's model and leaves
+  the launch default alone. `Ctrl+T` toggles scope in the model picker.
+- `/rewind` opens a copy of an earlier conversation and offers optional
+  [file recovery](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#file-recovery-limits) for native edits
+  and eligible foreground shell changes, including deletions and renames.
+  Review the paths before confirming. Changes from another editor during
+  a command can appear in the same preview. Git commits and staging stay
+  unchanged.
+- Local native writes check whether a file changed since `read_file`. If a
+  formatter or teammate changed it, PacketCode asks the agent to read it again.
+
+### Type checks and navigation
+
+Ask PacketCode to find references to a symbol or check a source file for
+type errors. The optional [language-server tools](https://github.com/packetloss404/packetcode/blob/main/docs/code-intelligence.md)
+work with installed servers for Go, Python, JavaScript, TypeScript, C, C++
+and Rust. The default profile asks before launching one. Only approve
+trusted projects and servers. Automatic post-edit checks are off by default.
+
+### Local background commands
+
+Ask the agent to start a development server or watcher in the background.
+Check its command and lifetime at approval. It runs in the current checkout
+and stops on session change or normal exit. Use the ID shown by `/shell`.
+
+```text
+/shell list
+/shell output <id>
+/shell stop <id> --yes
+```
+
+Each background command keeps its most recent 256 KiB. Large foreground
+command results show both ends of the output. The agent can request stored
+pages with `read_tool_output` when available. See [output and process limits](https://github.com/packetloss404/packetcode/blob/main/docs/security.md#shell-processes-and-command-output).
+
+### Side questions, forks and goals
+
+- `/btw What does that error mean?` asks the active model using recent chat
+  text. The separate request has no tools and can incur usage charges.
+- `/fork` continues a copy of the conversation. `/fork --worktree` creates
+  a checkout of committed HEAD and prints how to resume the copy there.
+- `/goal --turns 3 fix the parser --done-when parser tests pass` lets the
+  model request follow-up turns while it reports progress. Check
+  `/goal status` or use `/goal stop`. The [manual](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#bounded-goals)
+  explains token budgets and stopping conditions.
+- `/stats 7` shows local usage by day and model. `/limits` separates provider
+  reports from estimated monthly spend. `/limits budget 25 80` warns at 80%
+  and 100% of a $25 local budget. Requests can continue past both thresholds.
 
 ## Permission Modes
 
-The mode footer always shows the effective policy:
+The footer shows the current mode while you type, during a turn and while
+waiting for a retry. Saved profiles still apply, including `balanced`
+(Manual). Use `/permissions profile auto` for the current session or set
+`profile = "auto"` under `[permissions]` to save it. An explicit saved
+profile also applies to `run`, ACP and SSH, which otherwise default to Ask.
 
 - **Manual** (`ask`): read-only tools run; edits, commands, MCP tools, and agent spawns ask.
 - **Accept Edits** (`accept_edits`): file writes and patches run; shell, MCP, and agent spawns ask.
 - **Auto** (`auto`): file edits and shell commands run; MCP and other approval-gated surfaces still ask.
 - **Plan** (`read_only` plus plan instruction): research only; mutating tools are denied.
-- **Bypass Permissions** (`bypass`): tools run unless an explicit deny rule matches. Enter deliberately with `/trust on` or `--trust`; it is not part of the forward cycle.
+- **Read-only** (`read_only`) blocks mutations without requesting a plan.
+- **Bypass Permissions** (`bypass`) lets ordinary tools run unless an explicit deny rule matches. Remote MCP still requires consent. Enter deliberately with `/trust on` or `--trust`.
 
 Shift+Tab can change mode while a turn is running. The new policy applies to subsequent tool actions and re-evaluates an approval already on screen. A command that has already started is not interrupted.
 
@@ -411,6 +593,9 @@ The approval menu supports arrow keys and numbers:
 2. Allow exact command this session (shell), or allow this tool this session
 3. Reject this request
 
+For long previews, page with `PgUp`/`PgDn` or `Ctrl+U`/`Ctrl+D`. Jump to the
+first or last page with `Home`/`End`. The selected decision stays put.
+
 Shell rules match the exact command text in any working directory. Other
 tool rules cover all arguments and paths for that tool. Running jobs keep
 their existing policy, and explicit denies still apply.
@@ -419,9 +604,34 @@ Use `/permissions` to inspect or change the session policy. `/permissions reset`
 revokes remembered/session rules and restores the startup policy. See
 [Security and permissions](https://github.com/packetloss404/packetcode/blob/main/docs/security.md).
 
+On Linux, opt into a [local shell sandbox](https://github.com/packetloss404/packetcode/blob/main/docs/security.md#local-shell-sandbox) in
+`~/.packetcode/config.toml`. Use `read-only` to inspect a project or
+`workspace-write` for edits in a trusted checkout.
+
+```toml
+[sandbox]
+profile = "read-only"
+```
+
+Run `packetcode doctor --check permissions` to test the profile. It defaults
+to `off`. An enabled profile requires Bubblewrap and blocks unsupported
+launches. It covers local shell commands and jobs. Native tools, hooks,
+statusline commands, MCP processes and SSH sessions stay outside this boundary.
+
 ## Background Agents and Workflows
 
 `/spawn <prompt>` starts a read-only background agent. `/spawn --write <prompt>` creates an isolated git worktree before allowing writes or commands. Use `--computer <name>` from a local session; remote sessions inherit their active computer. Write jobs never edit the foreground checkout directly.
+
+At the repository root, use `/worktree list` to find a finished local job
+or fork. Preview one of the following operations, inspect its paths, then
+repeat it with `--yes` within five minutes. [Worktree checks](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md#manage-local-worktrees)
+run again before confirmation takes effect.
+
+| Command | Result after confirmation |
+| --- | --- |
+| `/worktree apply <id>` | Copy the working changes since the original base as unstaged edits. |
+| `/worktree merge <id>` | Fast-forward the current branch to the committed worktree tip. |
+| `/worktree cleanup <id>` | Remove a clean checkout and retain its Git branch. |
 
 `/agents` opens the full-screen Agent workspace. It groups agents by needs-input, working, and completed states; supports task entry directly from the bottom prompt; and exposes peek, transcript, cancel, inject, and ignore actions. Results are not silently added to foreground context.
 Each job owns a bounded `todo_write` plan; Agent View shows its completed/total
@@ -431,6 +641,8 @@ In `/transcript` or `/agents <id>`, press `/` and type a search. Enter keeps
 the matches, `n` and `N` move between them, and Esc clears the search.
 Use `G` or End to return to the latest output and resume following it.
 
+Concurrent instances leave each other's live jobs alone. Keep job lock files
+beside their JSON records and exit older versions before upgrading.
 After an app exit, running jobs are recorded as abandoned and jobs that never
 started as cancelled. `/jobs resubmit` lists eligible saved prompts with full
 IDs. Inspect `/jobs <id>` before `/jobs resubmit <id>` starts a new run;
@@ -463,16 +675,18 @@ the same agent and token budgets. See [Workflows](https://github.com/packetloss4
 /loop stop all
 ```
 
-Self-paced loops stop on a versioned `packetcode-loop-decision` block or the
-legacy `LOOP_DONE` sentinel, and always stop after 25 iterations. Interval
-loops run immediately, then on the requested interval; later ticks skip while
+Self-paced loops repeat a prompt up to 25 times. Only the final answer's
+trailing `packetcode-loop-decision` block or a final line containing just
+`LOOP_DONE` can signal completion. Slash commands require an interval, as in
+`/loop 5m /cost`. Interval loops run immediately. Later ticks skip while
 foreground work is active or the queue is paused. `/loop stop` removes queued
 iterations too. Ctrl+C stops self-paced continuation, including when a success
 response was already buffered.
 
-Separately, every agent run has a bounded no-progress detector for repeated
-tool calls with identical executed arguments and identical results. It stops
-that run with the repeated call named; changing output still counts as progress.
+Within one prompt, the agent can keep using tools past 25 rounds without
+another message from you. Repeated calls with unchanged arguments and results
+can still stop a stalled task, as can 25 consecutive rounds where every
+call fails. Press Ctrl+C to cancel the current run.
 
 See [Background agents](https://github.com/packetloss404/packetcode/blob/main/docs/feature-background-agents.md) and [Agent View](https://github.com/packetloss404/packetcode/blob/main/docs/feature-agent-view.md).
 
@@ -481,9 +695,22 @@ See [Background agents](https://github.com/packetloss404/packetcode/blob/main/do
 | Command | Purpose |
 | --- | --- |
 | `/provider [add [slug]\|slug]` | Open the provider picker, add/update a key, or switch. |
-| `/model [id]` | Open the model picker or switch models. |
-| `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra]` | Show or set reasoning effort for models that expose it. |
-| `/spawn [--computer <name>] [--write] <prompt>` | Start a local or remote background agent. |
+| `/model [--session] [id]` | Pick or switch models. Use `--session` to keep the saved default. |
+| `/diff [--staged\|--unstaged\|--untracked]` | Inspect local Git changes. |
+| `/review [--staged\|--include-untracked] [--include-nits]` | Run a five-job read-only review. |
+| `/steer <correction>` | Guide an active turn after its current tool batch. |
+| `/rewind` | Preview a previous prompt and choose what to restore. |
+| `/shell [list\|status <id>\|output <id> [offset]\|stop <id> --yes]` | Check or stop a local background command. |
+| `/worktree [list\|apply\|merge\|cleanup] [id] [--yes]` | Manage local job and fork checkouts. |
+| `/btw <question>` or `/btw --cancel` | Ask or cancel a separate tool-free question. |
+| `/fork [--worktree] [session-id]` | Branch a conversation and keep its original. |
+| `/goal [--turns N] [--tokens N] <task> [--done-when <criteria>]` | Pursue a task. Use `/goal status` or `/goal stop`. |
+| `/stats [days]` | Show 1–90 days of local usage and estimated cost. |
+| `/limits [budget <USD\|off> [percent]]` | Inspect provider limits and configure local budget warnings. |
+| `/reasoning [off\|concise\|detailed]` | Choose provider summary detail for this run. |
+| `/verbose [on\|off]` | Toggle detailed tool output and legacy provider traces. |
+| `/effort [default\|low\|medium\|high\|xhigh\|max\|ultra\|persistent]` | Show or set reasoning effort for models that expose it. |
+| `/spawn [--computer <name>] [--provider <slug>] [--model <id>] [--write] [--] <prompt>` | Start a local or remote background agent. |
 | `/agents [id]` | Open Agent View or one transcript. |
 | `/jobs [id]` | List jobs or open one transcript. |
 | `/jobs resubmit [id]` | Re-run a job abandoned by a previous app exit (new job; the original is not resumed). |
@@ -495,17 +722,29 @@ See [Background agents](https://github.com/packetloss404/packetcode/blob/main/do
 | `/computers remove <name> --yes` | Remove a computer record. |
 | `/workflows [run [--computer <name>] <name>\|validate <name>\|list\|stop [id\|all]\|<id>]` | Validate, run, and inspect local or remote workflows. |
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop`. |
-| `/plan [on\|off]` | Toggle read-only planning mode. |
-| `/queue [drop <n>\|resume\|clear]` | Inspect, resume, or clear queued prompts. |
+| `/plan [on\|off]`, `/plan review`, `/plan revise <feedback>` | Draft and review a plan read-only. |
+| `/plan approve <revision>`, `/plan implement`, `/plan verify <command>` | Approve, implement and check a plan in separate steps. |
+| `/image [path]`, `/image drop <n>`, `/image clear` | Stage or review local PNG and JPEG files. |
+| `/image send <prompt>` | Send the staged images with one prompt. |
+| `/map [token-budget]` | Show a ranked repository overview locally. |
+| `/queue [list [page]\|pause\|resume\|clear]` | Inspect or control queued prompts. |
+| `/queue edit <n> [text]`, `/queue move <from> <to>`, `/queue take <n>`, `/queue drop <n>` | Edit, reorder, reclaim or remove a draft. |
+| `/answer [id <text>\|id --choice N\|id --skip]` | List or answer questions from foreground and background agents. |
 | `/sessions` | List, resume, rename, or delete sessions. |
-| `/compact [--keep N]` | Summarize older context. |
+| `/new`, `/resume [id\|--legacy]` | Start a fresh chat or find a previous one. |
+| `/instructions [review [dir]\|allow <code>\|refresh\|off]` | Review and enable local AGENTS.md guidance. |
+| `/context` | Show local token estimates and request counts. |
+| `/compact [--preview] [--keep N]`, `/compact --restore` | Preview, summarize or recover history. |
 | `/undo` | Restore the latest file backup. |
-| `/cost` | Show or reset tracked API cost. |
-| `/permissions` | Inspect or change tool policy; `reset` revokes session rules. |
+| `/cost`, `/cost receipts [n]` | Show totals or recent request estimates with cache counts, tiers and rates. |
+| `/cost catalog`, `/cost refresh` | Inspect [offline model metadata](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md#model-metadata-and-pricing) or explicitly refresh it for this process. |
+| `/permissions` | Inspect or change tool policy. Try `/permissions explain execute_command git status` to check a command without running it. |
 | `/trust [on\|off]` | Show or set bypass mode. |
 | `/ollama [status\|models\|ps\|pull <model>]` | Inspect and manage local/remote Ollama. |
 | `/mcp` | Inspect MCP servers, status, tools, and logs. |
+| `/mcp select`, `/mcp budget` | Choose the MCP tools for this chat and limit their estimated schema tokens. |
 | `/statusline [refresh]` | Show or refresh statusline output. |
+| `/update [check\|notes]` | Check or read release notes. Bare `/update` installs a signed release and resumes the chat. |
 | `/transcript` | Open the current saved transcript. |
 | `/clear` | Clear visible output only. |
 | `/help` | Show all keys and commands. |
@@ -562,19 +801,19 @@ version, and what happens when a build meets a file it was not built for.
 
 ## Context and Token Use
 
-The statusline context gauge shows current request occupancy, not cumulative billed tokens. Cumulative usage still drives cost. `/cost`, background-job usage, and statusline JSON report cache creation/read tokens separately where providers supply them; those figures are subsets of input, not extra tokens. Automatic compaction includes system prompts and tool-schema estimates, preserves complete recent tool exchanges, and records compaction usage.
+The statusline context gauge shows current request occupancy, not cumulative billed tokens. Cumulative usage still drives cost. `/cost`, background-job usage, and statusline JSON report cache creation/read tokens separately where providers supply them; those figures are subsets of input, not extra tokens. PacketCode checks context before interactive prompts and between tool rounds. Automatic compaction preserves complete recent tool exchanges and records summary usage. A job or workflow with a token budget stops if the provider omits a usage report.
 
-New cost-tally updates attribute token increases to the provider/model that
-used them, so a model switch does not reprice earlier tokens at the new model's
-rate. Older
-tallies retain their previous last-model estimate; historical attribution that
-was never saved cannot be recovered. Provider billing remains authoritative.
+`/cost receipts` shows the latest ten request estimates, including the price
+source, cache rates and any long-context tier. Each request keeps its own
+estimate across model switches and catalog updates. An `unpriced` label
+means part or all of the cost is unknown. Older tallies without receipts
+still use standard rates. Provider billing remains authoritative.
 
 To reduce repeated context:
 
 - Older oversized tool results are compacted only in the model-facing copy; the complete result remains in the session and UI.
 - Code-intelligence defaults are bounded.
-- Anthropic requests mark stable system/tool prefixes for ephemeral prompt caching.
+- Anthropic requests mark stable system/tool prefixes for ephemeral prompt caching. [Output limits](https://github.com/packetloss404/packetcode/blob/main/docs/providers.md#anthropic-output-limits) follow the model and available context. Set `max_tokens` under `[providers.anthropic]` to lower the ceiling.
 - Background jobs and workflows can use token budgets.
 
 ## Skills
@@ -787,14 +1026,17 @@ are not all under the same terms as packetcode.
 
 ## MCP, Hooks, Themes, and Statusline
 
-- MCP servers are external stdio processes configured under `[mcp.<name>]`; discovered tools use `<server>__<tool>` names and remain policy-gated.
-- Streamable HTTP is not enabled. Its reviewed v1 trust contract now pins exact
-  origins/address classes, bounded bodyless same-origin redirects and atomically
-  bound target-only credential rules, disabled ambient proxies, system-root
-  TLS, bounded resources,
-  credential-bound untrusted output provenance/redaction, per-call approval,
-  revocation, and manual failure recovery before a transport implementation can
-  land.
+- Configure a local stdio server under `[mcp.<name>]` or use the complete
+  [Streamable HTTP example](https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md#streamable-http) under
+  `[mcp.<name>.http]`. Both expose `<server>__<tool>` aliases.
+- Use `/mcp select` to inspect schema costs. For example, `/mcp select filesystem__read_file`
+  keeps one MCP tool and `/mcp budget 1000` caps schema estimates. Restore
+  the defaults with `/mcp select all` and `/mcp budget off`. [Selection](https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md#choose-tools-for-a-chat)
+  follows the saved chat and leaves native tools and approvals unchanged.
+- Check remote settings offline with `packetcode doctor --check mcp`.
+  HTTP calls require approval even in Bypass unless you remember that exact
+  tool and destination for the session. Inspect failures with `/mcp status <name>`
+  and reconnect with `/mcp restart <name>`. PacketCode never replays a failed call.
 - Hooks run on user prompt submission, before a tool, or after a tool.
 - A native Claude Code-style statusline is enabled by default. A custom command can consume a Claude-compatible JSON snapshot.
 - `~/.packetcode/theme.toml` overrides semantic colors and provider colors.
@@ -809,6 +1051,7 @@ See [MCP servers](https://github.com/packetloss404/packetcode/blob/main/docs/mcp
 - [Audit handoff and remaining decisions](https://github.com/packetloss404/packetcode/blob/main/docs/handoff.md)
 - [User manual](https://github.com/packetloss404/packetcode/blob/main/docs/manual.md)
 - [Advanced guide](https://github.com/packetloss404/packetcode/blob/main/docs/advanced-guide.md)
+- [GUI and agent integration research](https://github.com/packetloss404/packetcode/blob/main/docs/research/gui-integrations.md)
 - [Terminal cheat sheet](https://github.com/packetloss404/packetcode/blob/main/docs/cheat-sheet.md)
 - [Offline HTML5 manual](docs/packetcode-manual.html)
 - [Getting started](https://github.com/packetloss404/packetcode/blob/main/docs/getting-started.md)
@@ -837,6 +1080,9 @@ See [MCP servers](https://github.com/packetloss404/packetcode/blob/main/docs/mcp
 - PacketCode is pre-1.0. Inspect proposed commands and edits before approving.
   Hosted providers receive the context you send. Review [security](https://github.com/packetloss404/packetcode/blob/main/docs/security.md)
   before enabling hooks, MCP servers, or remote execution.
+- PacketCode masks known credentials in selected output paths. Review the
+  [redaction limits](https://github.com/packetloss404/packetcode/blob/main/docs/security.md#output-redaction) before sharing job
+  records, transcripts or logs.
 - A background job cannot keep running after the CLI exits. Inspect abandoned
   work before resubmitting it. A cancelled remote write may already have reached
   the server. Check the destination before retrying.

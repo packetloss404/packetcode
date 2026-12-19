@@ -5,6 +5,182 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Fixed
+
+- Native SubQ negotiates HTTP/2 and HTTP/1.1 and keeps generation requests
+  from replaying on ambiguous delivery. The queue identifies the next unsent
+  draft as the starting point when resuming.
+- Ctrl+J and Alt+Enter keep adding lines when a draft fills the composer.
+  Backslash followed by Enter also adds a line in Agent View.
+- Local tools and code intelligence now share workspace path checks.
+  Native edits reject symlink destinations. Undo checks the original
+  parent directory before restoring a file.
+- Doctor redacts malformed provider URLs and inline MCP credentials.
+  Search and directory listings make truncated results visible.
+- Transcript search finds phrases across soft wraps and keeps the selected
+  occurrence through resizing and new output. Turns, jobs and background
+  commands distinguish pending stop requests from final outcomes.
+- Shell prefix rules set to `ask` now prompt on matching commands inside
+  chains and pipelines in Auto and Bypass. Uncertain matches can also
+  prompt. Explicit denies continue to take precedence.
+- Operator and ACP mode overrides preserve configured denies. Turning
+  off Bypass while planning keeps Plan read-only and restores the earlier
+  profile and session restrictions on exit.
+
+### Added
+
+- Native undo backups have a configurable 128 MiB budget per session.
+  Over-budget edits stop before changing files and preserve undo history.
+- The foreground `doctor` tool reports sanitized startup settings without
+  running host probes.
+- Press `Ctrl+O` in `/model` to set model-specific reasoning or output
+  limits for one chat. Ollama now shows download progress and supports
+  cancellation and confirmed model removal.
+- Workflow pipelines preview each stage and require confirmation. Bounded
+  recovery can retry read-only work or verification without replaying writes.
+- In Agent View, press `f` on a running job to follow filtered assistant
+  text and tool names without adding either to the foreground model's context.
+- The opt-in diagnostic log records live permission changes and remembered
+  approvals without command text, rule patterns or free-form reasons.
+- Offline interactive restart tests and native Windows ConPTY checks cover
+  saved state, approval navigation, live resizing and tool output.
+
+## [0.9.1] - 2026-12-17
+
+### Changed
+
+- Local interactive sessions without permission settings start in Auto.
+  File edits and shell commands can run without prompting. Use
+  `--permission-mode ask` to review them. Existing saved profiles and
+  the Ask defaults for `run`, ACP and SSH remain in effect.
+- The mode footer stays visible while working or retrying, distinguishes
+  Read-only from Plan and Manual, and adapts to narrow terminals.
+
+### Fixed
+
+- An explicit interactive permission mode overrides saved trust mode and
+  custom profile grants. Configured denies and global rules still apply.
+- Pickers keep loading behind approval prompts and stay visible over long
+  drafts. Agent View keeps the selected job in view and distinguishes
+  unsuccessful jobs from completed work.
+- Paused drafts show their count, unknown context limits show `ctx ?`,
+  and background jobs only report approvals when a prompt is requested.
+- Transcript search accepts fast typing. Resuming a chat no longer prints
+  raw question payloads and replies in the conversation preview.
+
+## [0.9.0] - 2026-12-17
+
+### Added
+
+- Opt into a Linux shell sandbox with `[sandbox] profile = "read-only"` or
+  `"workspace-write"`. Local commands and shell jobs use Bubblewrap. An
+  unavailable profile blocks execution. The default remains `"off"`.
+- Connect to Streamable HTTP MCP tools with a complete `[mcp.<name>.http]`
+  trust policy. Inspect the destination and arguments before approving a
+  call. Reconnect explicitly with `/mcp restart <name>` after a failure.
+- Choose MCP tools per chat with `/mcp select` and cap their estimated
+  schema tokens with `/mcp budget`. The settings follow resumed chats.
+- Enable `[discovery] lmstudio = true` to find loaded local models, their
+  context windows and reported tool support on LM Studio's default port.
+- Page through long approvals and check a complete shell command with
+  `/permissions explain execute_command …` before running it.
+- Inspect per-request token counts, cache rates and pricing tiers with
+  `/cost receipts`. Check offline metadata with `/cost catalog` or fetch a
+  process-local update with `/cost refresh`.
+- Follow headless progress with `packetcode run --jsonl`. Scripts receive
+  ordered activity, usage and a terminal result with sanitized errors.
+- Stage local PNG or JPEG screenshots with `/image`. Explicitly send them
+  for one turn on supported Codex, OpenAI, Claude and Gemini models.
+- Enable the foreground `web_search` tool with `PACKETCODE_BRAVE_SEARCH_API_KEY`.
+  Inspect the query before approval and follow the returned source links.
+- Use `/map` to inspect a local repository without calling a model. The
+  read-only `repo_map` tool provides ranked paths and symbols within a budget.
+- Pause, edit, reorder and reclaim queued prompts with `/queue`. Cancelling
+  keeps unsent user drafts paused in memory, including during token counting.
+- Answer a foreground or background agent's `ask_user` question with
+  `/answer` or select a waiting job in Agent View and press `a`. Read-only
+  jobs can ask questions. Answers never grant tool access.
+- Review, revise and approve a specific plan before asking for implementation.
+  Preview a local check with `/plan verify` and confirm it separately.
+  `/plan review` shows the exit status and a bounded excerpt of the output.
+- Start a separate chat with `/new`, search the current workspace with
+  `/resume` and reopen its latest nonempty chat with `--continue`, including
+  in `packetcode run`. Browse unbound local history with `/resume --legacy`.
+- Review and approve local `AGENTS.md` files with `/instructions`. Approval
+  is scoped to the current chat and the exact text reviewed.
+- Compare local token estimates with request counts using `/context`.
+  Preview compaction with `/compact --preview` and recover the last
+  pre-compaction transcript with `/compact --restore`.
+- Guard local native writes against changes since the last read. Extend
+  `/rewind` to eligible foreground shell edits, deletions and renames with
+  private Git checkpoints and conflict checks.
+- Start a local background command from the interactive agent. Use `/shell`
+  to check status, read output or stop the command.
+- Preserve both ends of large command output and page through retained
+  text using `read_tool_output` instead of cutting it off at 100 KiB.
+- Request type diagnostics, definitions, references and document symbols
+  from supported installed language servers. Automatic checks are opt-in.
+- Preview and confirm a managed local worktree transfer or cleanup with
+  `/worktree`. Merge accepts fast-forwards only. Cleanup retains the branch.
+- Ask a tool-free side question with `/btw` or fork a chat with `/fork`.
+  A local fork can open in a separate Git worktree.
+- Track a bounded task with `/goal`. Choose provider summary detail with
+  `/reasoning` independently of model effort.
+- Inspect daily token and cost estimates with `/stats` and provider-reported
+  limits with `/limits`. Optional local monthly budget warnings are advisory.
+- Browse local changes with `/diff` and launch a focused four-reviewer
+  workflow with `/review`. The latter uses five jobs including synthesis.
+- Use `Tab` or `/steer` to guide an active turn, and `/model --session`
+  to try a model without changing the launch default.
+- Foreground requests report temporary throttling and quota stops on
+  supported transports.
+
+### Changed
+
+- The terminal groups routine exploration, previews long command output
+  and keeps provider reasoning out of the default view. Use `/verbose`
+  for more detail or `/transcript` to inspect saved tool output.
+
+### Fixed
+
+- Keep temporary permissions, queued prompts, loop state and tool handles
+  from following users between chats. Retain explicit denies.
+- Protect live jobs and resubmissions across simultaneous terminals.
+- Surface OpenAI Responses and Codex refusals, account for reported usage
+  once and suppress tool execution on declined responses.
+- Verify remote process group cancellation on supported SSH hosts and
+  allow time for the check before a background job closes its connection.
+- Clarify that `/plan off` restores the previous permission profile.
+- Pickers prioritize exact model IDs and keep the highlighted row when
+  results refresh. Stale key checks and picker replies are ignored.
+- Switching models updates the saved session and default without saving
+  unrelated overrides. Slow catalog lookups can be cancelled with `Esc`.
+- `/spawn --provider` uses model defaults that belong to the requested
+  provider, even when two catalogs share a model ID.
+- Slash completion respects literal `//` prompts. Commands such as `/quit`,
+  `/clear` and `/cancel` reject extra arguments before acting.
+- Long tasks continue past 25 tool rounds without another prompt. PacketCode
+  still stops repeated calls and now catches cycles of repeated tool results.
+  It also stops after 25 consecutive rounds where every call failed.
+- Validate each tool batch before execution. Reject interrupted or failed
+  streams and retain reported usage on truncated replies. Avoid replaying
+  generation requests when delivery is uncertain.
+- Stop budgeted jobs and workflows when usage is unconfirmed. Check context
+  between tool rounds, charge summaries and preserve recent tool exchanges.
+- Remove the two-minute summary deadline. Resuming a prompt after a failed
+  automatic summary skips that summary once.
+- Let queued children use a waiting parent's worker slot. Require an interval
+  for slash-command loops and check stop decisions only in the final answer.
+- Use Anthropic's per-model output limit within estimated remaining context.
+  Set `[providers.anthropic] max_tokens` to impose a lower ceiling.
+
+### Security
+
+- Mask known credentials in hook and status-line output, background job
+  summaries and artifacts, and provider streams. Refuse a tool call that
+  contains the provider's request credential. Hook errors identify the
+  hook by number and diagnostics omit its shell command.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added
