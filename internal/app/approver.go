@@ -234,6 +234,31 @@ func (u *uiApprover) Next() (pendingApproval, bool) {
 	return out, found
 }
 
+// Waiting reports how many queued requests still need the user, without
+// displaying one. Requests the live policy can now settle are settled here,
+// so a mode change still releases them while the App is holding the modal.
+func (u *uiApprover) Waiting() int {
+	var resolved []resolvedEnvelope
+	u.mu.Lock()
+	u.pruneLocked()
+	kept := u.queue[:0]
+	for _, env := range u.queue {
+		if decision, done := envelopePolicyDecision(u.policy, env); done {
+			resolved = append(resolved, resolvedEnvelope{env: env, decision: decision})
+			continue
+		}
+		kept = append(kept, env)
+	}
+	clear(u.queue[len(kept):])
+	u.queue = kept
+	waiting := len(kept)
+	u.mu.Unlock()
+	for _, r := range resolved {
+		deliverApprovalDecision(r.env, r.decision)
+	}
+	return waiting
+}
+
 type resolvedEnvelope struct {
 	env      *approvalEnvelope
 	decision agent.ApprovalDecision

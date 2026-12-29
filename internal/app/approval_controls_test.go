@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/permissions"
+	"github.com/packetcode/packetcode/internal/testwait"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
 )
 
@@ -28,7 +30,12 @@ func TestApprovalPagingThroughAppPreservesDraftAndIdentity(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { decisions <- a.approver.PromptApproval(ctx, req) }()
-	showApprovalWhenPending(t, a)
+	testwait.For(t, time.Second, "approval held behind the draft", func() bool {
+		a.showPendingApproval()
+		return a.approvalsWaiting == 1
+	})
+	require.LessOrEqual(t, lipgloss.Width(a.View()), 30)
+	a.Update(tea.KeyMsg{Type: tea.KeyTab})
 	id := a.approvalID
 	require.NotZero(t, id)
 	view := a.View()

@@ -248,8 +248,12 @@ type App struct {
 	// through the id: without it, a keypress resolves "whatever is showing",
 	// which is a different request the moment a cancelled job's prompt is
 	// replaced. 0 means no approval is bound.
-	approvalID       uint64
-	approvalOrigin   approvalOrigin
+	approvalID     uint64
+	approvalOrigin approvalOrigin
+	// approvalsWaiting counts requests held back while the user types, and
+	// lastKey is the last key that did not go to an open approval.
+	approvalsWaiting int
+	lastKey          time.Time
 	permissionPolicy *permissions.Policy
 	permissionBase   *permissions.Policy
 	preTrustPolicy   *permissions.Policy
@@ -1121,6 +1125,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.Type == tea.KeyRunes && !msg.Alt && len(msg.Runes) > 1 && !typedSearch {
 		msg.Paste = true
 	}
+	if !a.approval.Visible() {
+		a.lastKey = time.Now()
+	}
 
 	// Only a visible selection owns navigation and acceptance keys. A
 	// modal, an empty result set or a literal "enter" must not pick a row.
@@ -1147,6 +1154,15 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			var cmd tea.Cmd
 			a.autocomplete, cmd = a.autocomplete.Update(msg)
 			return a, cmd
+		}
+	}
+
+	// Reviewing a held approval outranks steering: the turn or job behind it
+	// is blocked. An open completion popup has already taken Tab above.
+	if msg.Type == tea.KeyTab && !msg.Alt && a.approvalHeldByDraft() {
+		a.showNextApproval()
+		if a.approval.Visible() {
+			return a, nil
 		}
 	}
 
@@ -1562,6 +1578,7 @@ func (a *App) View() string {
 		status = ""
 	}
 	pending := a.conversation.PendingView()
+	approvalHint := a.approvalWaitingHint()
 
 	overlay := ""
 	if a.approval.Visible() {
@@ -1574,7 +1591,11 @@ func (a *App) View() string {
 		// Agent View budgets for a one-line composer with two borders.
 		// Fit extra draft lines without changing the navigation viewport.
 		agents := a.agentView
-		if extra := lipgloss.Height(in) - 3; extra > 0 {
+		extra := lipgloss.Height(in) - 3
+		if approvalHint != "" {
+			extra++
+		}
+		if extra > 0 {
 			agents.Resize(a.width, max(1, a.height-extra))
 		}
 		overlay = agents.View()
@@ -1595,6 +1616,8 @@ func (a *App) View() string {
 	aboveInput := ""
 	if !a.modalOwnsKeyboard() && a.autocomplete.Visible() {
 		aboveInput = a.autocomplete.View()
+	} else if approvalHint != "" {
+		aboveInput = approvalHint
 	} else if a.updates.available != "" && !a.modalOwnsKeyboard() && !a.streaming && overlay == "" {
 		aboveInput = a.updateHint()
 	}

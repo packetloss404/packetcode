@@ -593,6 +593,10 @@ The approval menu supports arrow keys and numbers:
 2. Allow exact command this session (shell), or allow this tool this session
 3. Reject this request
 
+While you have an unsent message, approvals wait and a line above the
+composer counts them. Press `Tab` to review one without losing your draft, or
+send or clear the message and the menu opens by itself.
+
 For long previews, page with `PgUp`/`PgDn` or `Ctrl+U`/`Ctrl+D`. Jump to the
 first or last page with `Home`/`End`. The selected decision stays put.
 

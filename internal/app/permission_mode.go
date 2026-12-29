@@ -95,6 +95,8 @@ func (a *App) cyclePermissionMode() {
 	// user is looking at.
 	if a.approver.ResolveActiveByPolicy(a.approvalID) {
 		a.hideApproval()
+		a.showNextApproval()
+		return
 	}
 	a.showPendingApproval()
 }

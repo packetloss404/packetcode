@@ -7,6 +7,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Approvals no longer open while you are typing, when the next `y`, `a` or
+  `n` of a message could answer them. They wait behind an unsent draft with a
+  notice above the composer. Press `Tab` to review them and keep the draft.
 - Native SubQ negotiates HTTP/2 and HTTP/1.1 and keeps generation requests
   from replaying on ambiguous delivery. The queue identifies the next unsent
   draft as the starting point when resuming.

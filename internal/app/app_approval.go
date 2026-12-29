@@ -1,18 +1,38 @@
 package app
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/ui/components/approval"
+	"github.com/packetcode/packetcode/internal/ui/theme"
 )
+
+// approvalKeyGrace is how long the keyboard must be idle before an approval
+// may take it. It covers the gaps an unsent draft does not: the first letter
+// of a message, a draft deleted to be retyped, and a second Enter.
+const approvalKeyGrace = 750 * time.Millisecond
 
 // showPendingApproval reconciles the modal with the approver queue. It is
 // called on every approvalPendingMsg and on the top bar tick, so an approval
 // that dies while it is displayed cannot hold the screen.
-func (a *App) showPendingApproval() {
+//
+// The modal answers to single letters, so it must not open under someone who
+// is typing: the next "y" or "a" of their message would approve a request
+// they never read. While that is possible the request stays queued, and Tab
+// opens it on purpose.
+func (a *App) showPendingApproval() { a.reconcileApproval(true) }
+
+// showNextApproval opens the next request even over a draft. Use it only
+// when the user has just asked for approvals or answered one.
+func (a *App) showNextApproval() { a.reconcileApproval(false) }
+
+func (a *App) reconcileApproval(yieldToTyping bool) {
 	a.announceQuestions()
 	if a.approval.Visible() {
 		// approvalID == 0 means the modal was raised outside the approver
@@ -28,6 +48,11 @@ func (a *App) showPendingApproval() {
 		// and every other job's request behind a dead question.
 		a.hideApproval()
 	}
+	if yieldToTyping && (a.hasUnsentDraft() || time.Since(a.lastKey) < approvalKeyGrace) {
+		a.approvalsWaiting = a.approver.Waiting()
+		return
+	}
+	a.approvalsWaiting = 0
 	next, ok := a.approver.Next()
 	if !ok {
 		return
@@ -41,6 +66,31 @@ func (a *App) showPendingApproval() {
 	a.approval.Show(next.req.Tool, next.req.ToolCall)
 	a.approval.SetRequestID(next.id)
 	a.approval.SetQueueDepth(a.approver.QueueDepth())
+}
+
+// hasUnsentDraft reports whether keys currently go to a composer that holds
+// text. A draft parked behind a picker or a full-screen view does not count.
+func (a *App) hasUnsentDraft() bool {
+	if a.prompt.Visible() || a.picker.Visible() || a.jobsPanel.Visible() || a.workflowView.Visible() ||
+		a.agentView.Visible() && !a.agentDispatchFocused {
+		return false
+	}
+	return strings.TrimSpace(a.input.Value()) != ""
+}
+
+func (a *App) approvalHeldByDraft() bool {
+	return a.approvalsWaiting > 0 && !a.approval.Visible() && a.hasUnsentDraft()
+}
+
+// approvalWaitingHint tells the user that work is blocked behind their draft
+// and how to look at it.
+func (a *App) approvalWaitingHint() string {
+	if !a.approvalHeldByDraft() {
+		return ""
+	}
+	text := fmt.Sprintf("  %d %s waiting · Tab to review · your draft is kept",
+		a.approvalsWaiting, plural(a.approvalsWaiting, "approval", "approvals"))
+	return theme.StyleWarning.Render(ansi.Truncate(text, a.width, "…"))
 }
 
 // hideApproval drops the modal and the identity it was bound to together.
@@ -86,7 +136,7 @@ func (a *App) resolveApprovalResult(msg approval.ResultMsg) {
 	}
 	a.approvalID = 0
 	a.approvalOrigin = originForeground
-	a.showPendingApproval()
+	a.showNextApproval()
 }
 
 func pollApproverFallback() tea.Cmd {

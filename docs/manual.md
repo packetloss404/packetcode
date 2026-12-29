@@ -434,7 +434,8 @@ job. Use `Ctrl+C` to cancel a foreground turn or `/cancel <id>` to stop a job.
 ### Steer an active turn
 
 While PacketCode works, type a correction and press `Tab`. Completion still
-takes priority when its popup is open. You can also submit
+takes priority when its popup is open, and `Tab` reviews a waiting approval
+before it steers. You can also submit
 `/steer use the existing helper and keep the public API unchanged`. Steering
 uses literal text, including any `@` references, and runs the prompt hook.
 The agent finishes the current response and tool batch before taking the
@@ -606,6 +607,14 @@ When packetcode asks before a tool action, choose:
 3. Reject this request
 
 Arrow keys and `Enter` work, as do `1`/`2`/`3` and the legacy `Y`/`A`/`N` shortcuts.
+
+The menu never opens over a message you are writing, so typed letters cannot
+answer it. A line above the composer shows how many approvals are waiting.
+Press `Tab` to review them with your draft kept. If a completion popup is
+open, close it first. Once you send or clear the message, the menu opens by
+itself after a short pause in typing. Work that needs the approval stays
+paused until you answer.
+
 Page through long previews with `PgUp`/`PgDn` or `Ctrl+U`/`Ctrl+D`. Use
 `Home`/`End` to jump to the first or last page. Paging leaves the decision
 unchanged. Below 12 columns or 5 rows, enlarge the terminal or reject with `Esc`.

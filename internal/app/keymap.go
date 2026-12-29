@@ -17,6 +17,7 @@ var (
 		{"live region", "Shows the current streaming reply or tool call"},
 	}
 	ApprovalKeys = []KeyHelp{
+		{"Tab", "Review an approval that is waiting behind an unsent draft"},
 		{"PgUp/PgDn · Ctrl+U/D", "Page through request details"},
 		{"Home / End", "Jump to the first or last page of an approval"},
 		{"↑/↓ · Enter", "Select and confirm an approval choice"},

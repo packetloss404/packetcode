@@ -585,7 +585,7 @@ packetcode sugar login</code></pre>
 /goal stop</code></pre>
         <p>A goal allows five turns by default. The model must report progress to continue. Check its evidence for completion. Repeated progress, unclear decisions, blockers, failure, queued prompts and cancellation stop follow-ups. A token budget counts reported input and output including tools and compaction. The check runs between requests, so a request can exceed the budget. Missing usage stops a budgeted goal. Goals do not restart on launch.</p>
         <h3 id="steer-active-turn">Steer an active turn</h3>
-        <p>To steer the active agent, type a correction and press <kbd>Tab</kbd> with completion closed, or use <code>/steer</code> followed by the correction. The change takes effect after the current response and tool batch. Enter queues a separate turn. The retry indicator counts down temporary provider throttles and reports quota stops where supported.</p>
+        <p>To steer the active agent, type a correction and press <kbd>Tab</kbd> with completion closed and no approval waiting, or use <code>/steer</code> followed by the correction. The change takes effect after the current response and tool batch. Enter queues a separate turn. The retry indicator counts down temporary provider throttles and reports quota stops where supported.</p>
         <p>Queued prompts run in order. The listing shows up to the first 20 with one-based indexes.</p>
       </section>
 
@@ -709,7 +709,7 @@ supports_tools = true</code></pre>
 /plan off
 /trust on
 /trust off</code></pre>
-        <p>Session policy commands do not rewrite the saved configuration. The approval menu offers Allow once, Allow exact command this session (or Allow this tool this session), and Reject this request. A remembered shell approval matches exact command text in any working directory; other remembered approvals cover all arguments and paths for that tool. Running jobs keep their existing policy, and explicit denies still apply. <code>/permissions reset</code> revokes session rules, exits temporary Plan or Bypass state, and restores the startup policy.</p>
+        <p>Session policy commands do not rewrite the saved configuration. The approval menu offers Allow once, Allow exact command this session (or Allow this tool this session), and Reject this request. While you have an unsent message, approvals wait and a line above the composer counts them. Press <kbd>Tab</kbd> to review them with your draft kept, or send or clear the message and the menu opens by itself. A remembered shell approval matches exact command text in any working directory; other remembered approvals cover all arguments and paths for that tool. Running jobs keep their existing policy, and explicit denies still apply. <code>/permissions reset</code> revokes session rules, exits temporary Plan or Bypass state, and restores the startup policy.</p>
 
         <p>Include literal shell text after <code>/permissions explain execute_command</code> to check the active policy without running anything or granting approval. In a long approval preview, page with <kbd>PgUp</kbd>/<kbd>PgDn</kbd> or <kbd>Ctrl+U</kbd>/<kbd>Ctrl+D</kbd>. Jump with <kbd>Home</kbd>/<kbd>End</kbd>. Below 12 columns or 5 rows, resize or reject with <kbd>Esc</kbd>.</p>
 
