@@ -21,10 +21,10 @@ func unlock(f *os.File) error {
 // Network and FUSE mounts report missing lock support in several ways. NFS
 // uses ENOLCK when no lock service is reachable.
 func lockError(err error) error {
-	switch {
-	case err == unix.EWOULDBLOCK:
+	switch err {
+	case unix.EWOULDBLOCK:
 		return ErrBusy
-	case err == unix.ENOLCK:
+	case unix.ENOLCK:
 		return fmt.Errorf("%w: %w", errors.ErrUnsupported, err)
 	}
 	return err
