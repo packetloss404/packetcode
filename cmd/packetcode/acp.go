@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/packetcode/packetcode/internal/acp"
@@ -36,6 +37,41 @@ type packetACPFactory struct {
 	sessionsDir string
 	backupsDir  string
 	log         io.Writer
+	open        openSessions
+}
+
+// openSessions maps each running ACP session to the Manager its runtime saves
+// through. A write through any other Manager makes that runtime's copy stale.
+type openSessions struct {
+	mu       sync.Mutex
+	managers map[string]*session.Manager
+}
+
+func (o *openSessions) add(id string, manager *session.Manager) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.managers == nil {
+		o.managers = make(map[string]*session.Manager)
+	}
+	o.managers[id] = manager
+}
+
+// remove ignores a runtime that session/load has already replaced.
+func (o *openSessions) remove(id string, manager *session.Manager) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.managers[id] == manager {
+		delete(o.managers, id)
+	}
+}
+
+func (o *openSessions) get(id string) *session.Manager {
+	if o == nil {
+		return nil
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.managers[id]
 }
 
 // profileRank orders the built-in profiles from least to most permissive for
@@ -172,7 +208,7 @@ func runACPCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	}
 	server := acp.NewServer(stdin, stdout, stderr, factory, welcomeVersion())
 	server.SetSessionLister(&packetSessionLister{dir: sessionsDir})
-	server.SetSessionRenamer(&packetSessionRenamer{dir: sessionsDir})
+	server.SetSessionRenamer(&packetSessionRenamer{dir: sessionsDir, open: &factory.open})
 	server.SetUsageReader(&packetUsageReader{dir: sessionsDir})
 	server.SetModelCatalog(&packetModelCatalog{cfg: cfg, activeProvider: activeProvider, activeModel: activeModel})
 	server.SetMCPLister(&packetMCPLister{cfg: cfg})
@@ -308,18 +344,22 @@ func (f *packetACPFactory) sessionPolicy(mode string) (*permissions.Policy, erro
 }
 
 // packetSessionRenamer persists display-name changes for ACP clients via the
-// _packetcode/sessions/rename extension. Each call builds its own Manager, so
-// Load only sets that throwaway Manager's current session and Rename+Save act
-// on it alone — a live runtime's Manager (created per NewSession call) is
-// never touched. An open runtime must reload after an external rename.
-// Its next save otherwise reports a session conflict.
+// _packetcode/sessions/rename extension. A session this server has open is
+// renamed through its runtime's own Manager, which keeps that runtime's
+// revision current so its next prompt can still save. A closed session gets a
+// throwaway Manager. A session open in another process must reload after the
+// rename; its next save otherwise reports a session conflict.
 // The name is normalized by session.Manager.Rename (sanitizeName: lowercase,
 // spaces to hyphens, a-z0-9-_ only, 40 chars max).
 type packetSessionRenamer struct {
-	dir string
+	dir  string
+	open *openSessions
 }
 
 func (r *packetSessionRenamer) RenameSession(id, name string) error {
+	if manager := r.open.get(id); manager != nil {
+		return manager.Rename(name)
+	}
 	manager := session.NewManager(r.dir)
 	if _, err := manager.Load(id); err != nil {
 		return err
@@ -586,10 +626,15 @@ func (f *packetACPFactory) NewSession(ctx context.Context, cfg acp.SessionConfig
 			client, ok := rt.MCP.Client(name)
 			return ok && client != nil && client.IsAlive()
 		},
-		Close: rt.Close,
+		Close: func() error {
+			// After the runtime, so a rename cannot slip in before its last save.
+			defer f.open.remove(rt.SessionID, rt.Sessions)
+			return rt.Close()
+		},
 	}
 	if rt.Resumed {
 		result.History = rt.CurrentSession().Messages
 	}
+	f.open.add(rt.SessionID, rt.Sessions)
 	return result, nil
 }

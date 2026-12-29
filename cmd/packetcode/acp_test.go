@@ -35,6 +35,52 @@ func TestServerSessionRenamerPersistsSanitizedName(t *testing.T) {
 	require.Error(t, renamer.RenameSession("does-not-exist", "anything"))
 }
 
+// Renaming an open session through a second Manager made the runtime's copy
+// stale, so every later prompt failed until the client reloaded the session.
+func TestRenameOpenACPSessionKeepsItUsable(t *testing.T) {
+	cfg := config.Default()
+	cfg.Default.Provider, cfg.Default.Model = "ollama", "test-model"
+	cfg.Providers["ollama"] = config.ProviderConfig{DefaultModel: "test-model"}
+	factory := &packetACPFactory{
+		cfg: cfg, provider: "ollama", model: "test-model", log: io.Discard,
+		sessionsDir: t.TempDir(), backupsDir: t.TempDir(),
+	}
+	renamer := &packetSessionRenamer{dir: factory.sessionsDir, open: &factory.open}
+	cwd := t.TempDir()
+	rt, err := factory.NewSession(t.Context(), acp.SessionConfig{CWD: cwd}, nil)
+	require.NoError(t, err)
+
+	prompt := func(text string) {
+		t.Helper()
+		require.NoError(t, factory.open.get(rt.ID).AddMessage(provider.Message{Role: provider.RoleUser, Content: text}))
+	}
+	saved := func() *session.Session {
+		t.Helper()
+		s, err := session.NewManager(factory.sessionsDir).Load(rt.ID)
+		require.NoError(t, err)
+		return s
+	}
+	prompt("before")
+	require.NoError(t, renamer.RenameSession(rt.ID, "New Name"))
+	prompt("after")
+	require.Equal(t, "new-name", saved().Name)
+	require.Len(t, saved().Messages, 2)
+
+	// session/load builds the replacement before it closes the old runtime.
+	next, err := factory.NewSession(t.Context(), acp.SessionConfig{CWD: cwd, SessionID: rt.ID}, nil)
+	require.NoError(t, err)
+	require.NoError(t, rt.Close())
+	require.NoError(t, renamer.RenameSession(rt.ID, "second"))
+	prompt("replacement")
+	require.Equal(t, "second", saved().Name)
+	require.Len(t, saved().Messages, 3)
+
+	require.NoError(t, next.Close())
+	require.Nil(t, factory.open.get(rt.ID))
+	require.NoError(t, renamer.RenameSession(rt.ID, "closed"))
+	require.Equal(t, "closed", saved().Name)
+}
+
 func TestServerUsageReaderReadsPersistedSession(t *testing.T) {
 	dir := t.TempDir()
 	manager := session.NewManager(dir)
