@@ -563,6 +563,9 @@ func (r *Registry) loadDirWith(dir, source, origin string, foreignProject bool) 
 			// Dotfiles are editor and OS droppings, not attempted skills.
 			continue
 		}
+		if entry.IsDir() && isClaudeSyncedContainer(dir, source, origin, name) {
+			continue
+		}
 		// The per-skill description cap bounds one index line; without a cap
 		// on the count, a directory of 5000 skills still puts a megabyte of
 		// attacker-supplied text in front of every request. Reported once

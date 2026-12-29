@@ -23,6 +23,8 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 - Shell prefix rules set to `ask` now prompt on matching commands inside
   chains and pipelines in Auto and Bypass. Uncertain matches can also
   prompt. Explicit denies continue to take precedence.
+- Startup and `packetcode skills list` no longer report Claude Code's
+  `~/.claude/skills/synced` folder as a skill with a missing `SKILL.md`.
 - Operator and ACP mode overrides preserve configured denies. Turning
   off Bypass while planning keeps Plan read-only and restores the earlier
   profile and session restrictions on exit.

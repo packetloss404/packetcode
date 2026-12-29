@@ -284,6 +284,76 @@ func TestLoad_NativeLayoutWinsWithinAScope(t *testing.T) {
 	}
 }
 
+// writeSyncedSkill lays out a skill the way Claude Code syncs one from an
+// account: <skills dir>/synced/<account>/<name>/SKILL.md.
+func writeSyncedSkill(t *testing.T, skillsDir, name string) {
+	t.Helper()
+	writeSkill(t, filepath.Join(skillsDir, claudeSyncedDir, "account-id"), name,
+		"---\ndescription: synced\n---\nbody\n")
+}
+
+// Claude Code writes ~/.claude/skills/synced itself, so reporting it as a
+// skill with a missing SKILL.md told every synced user to repair a file they
+// never made, on every start.
+func TestLoad_SkipsClaudeSyncedContainer(t *testing.T) {
+	isolate(t)
+	claudeDir := osHomeSkillsDir(t, ".claude")
+	writeSyncedSkill(t, claudeDir, "from-account")
+	writeSkill(t, claudeDir, "mine", "---\ndescription: d\n---\nbody\n")
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("UserHomeDir: %v", err)
+	}
+	// From the home directory too, where the project and user scopes are the
+	// same folder.
+	for _, wd := range []string{t.TempDir(), home} {
+		reg := Load(wd)
+		if errs := reg.Errors(); len(errs) != 0 {
+			t.Fatalf("Load(%s) reported the synced folder: %v", wd, errs)
+		}
+		if _, ok := reg.Lookup("mine"); !ok {
+			t.Fatalf("Load(%s): a skill beside the synced folder did not resolve", wd)
+		}
+		if _, ok := reg.Lookup("from-account"); ok {
+			t.Fatalf("Load(%s): a skill inside the synced folder was loaded", wd)
+		}
+	}
+}
+
+// The exemption is for the folder Claude Code writes, not for the name.
+func TestLoad_SyncedIsOrdinaryEverywhereElse(t *testing.T) {
+	t.Run("a real skill called synced loads", func(t *testing.T) {
+		isolate(t)
+		writeSkill(t, osHomeSkillsDir(t, ".claude"), claudeSyncedDir,
+			"---\ndescription: d\n---\nbody\n")
+		if _, ok := Load(t.TempDir()).Lookup(claudeSyncedDir); !ok {
+			t.Fatal("a skill named synced was skipped")
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		dir  func(t *testing.T, project string) string
+	}{
+		{"packetcode user scope", func(t *testing.T, _ string) string { return mustUserSkillsDir(t) }},
+		{"agents user scope", func(t *testing.T, _ string) string { return osHomeSkillsDir(t, ".agents") }},
+		{"claude project scope", func(_ *testing.T, project string) string {
+			return filepath.Join(project, ".claude", "skills")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			project := t.TempDir()
+			writeSyncedSkill(t, tc.dir(t, project), "nested")
+			errs := Load(project).Errors()
+			if len(errs) != 1 || !strings.Contains(errs[0], "missing "+FileName) {
+				t.Fatalf("a malformed skill went unreported: %v", errs)
+			}
+		})
+	}
+}
+
 func mustUserSkillsDir(t *testing.T) string {
 	t.Helper()
 	dir, err := UserSkillsDir()

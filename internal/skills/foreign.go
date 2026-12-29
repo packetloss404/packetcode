@@ -73,6 +73,29 @@ func ProjectSkillsDir(workingDir string) string {
 	return filepath.Join(workingDir, ".packetcode", dirName)
 }
 
+// claudeSyncedDir is where Claude Code keeps the skills it syncs from an
+// account, as ~/.claude/skills/synced/<account>/<skill>/SKILL.md.
+const claudeSyncedDir = "synced"
+
+// isClaudeSyncedContainer reports whether name, inside the skills directory
+// dir, is Claude Code's synced-skills folder rather than a skill.
+//
+// Another program writes that folder, so "missing SKILL.md" would tell people
+// to repair something they never made. The match is deliberately narrow: only
+// the user's own .claude layout has it, and a folder of that name that does
+// hold a SKILL.md is an ordinary skill. Anywhere else the folder is still
+// reported as malformed.
+//
+// The skills inside are not loaded. They are managed by Claude Code, many are
+// written for its tools, and each one would cost an index line on every turn.
+func isClaudeSyncedContainer(dir, source, origin, name string) bool {
+	if source != SourceUser || origin != OriginClaude || name != claudeSyncedDir {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(dir, name, FileName))
+	return os.IsNotExist(err)
+}
+
 // skillScope is one directory to scan, with everything the loader needs to
 // label what it finds there.
 type skillScope struct {

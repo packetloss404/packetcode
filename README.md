@@ -837,6 +837,10 @@ Each is a directory holding a `SKILL.md` with a frontmatter `description`. Where
 one name appears in two layouts in the same scope, `.packetcode/` wins — that
 file was written by someone who knew packetcode would read it.
 
+Skills that Claude Code syncs from your account, under
+`~/.claude/skills/synced/`, are not loaded. To use one here, copy its folder
+into `~/.packetcode/skills/`.
+
 ### Repository skills under another agent's layout are not loaded until you say so
 
 `~/.claude/skills/` is your own directory, so those load on sight. A
