@@ -738,8 +738,9 @@ func (m *Manager) resolveID(ref string, includeJobPrefixes bool) (string, error)
 func (m *Manager) Delete(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Without a sessions folder there is nothing to lock or remove.
 	lock, err := m.lockSession(id)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	defer lock.Close()

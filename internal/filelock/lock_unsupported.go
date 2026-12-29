@@ -2,6 +2,11 @@
 
 package filelock
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
-func tryExclusive(*os.File) error { return os.ErrInvalid }
+func tryExclusive(*os.File) error { return errors.ErrUnsupported }
+
+func unlock(*os.File) error { return nil }

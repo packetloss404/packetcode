@@ -25,7 +25,7 @@ func (b *BackupManager) SetByteLimit(n int64) {
 
 // Serialize the disk scan and snapshot creation across CLI, ACP and TUI
 // instances that resumed the same session. No durable reservation is needed.
-func lockBackupBudget(root *os.Root) (*os.File, error) {
+func lockBackupBudget(root *os.Root) (*sidecarLock, error) {
 	return lockSidecar(root, ".undo.lock")
 }
 
