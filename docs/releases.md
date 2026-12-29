@@ -49,6 +49,10 @@ the installation or use the user-only install in the [getting started guide](get
 Finish background work and resolve drafts before installing from the TUI.
 It restarts with `--resume <session-id>` after shutting down the old runtime.
 With automatic window placement, `--in-place` keeps the same terminal.
+The current permission mode carries over, but a temporary bypass does not.
+If the restart would loosen this session's permissions, for example by losing
+a `/permissions` deny rule, PacketCode installs the update and leaves the
+restart to you.
 The CLI leaves running chats alone. If a replacement or version
 check fails, the updater keeps the installed copy or restores it. If the
 filesystem prevents restoration, close active processes and restore the

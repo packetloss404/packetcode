@@ -143,6 +143,28 @@ func (a *App) handleUpdate(args []string) (tea.Model, tea.Cmd) {
 	}
 }
 
+// restartPermissionMode picks the --permission-mode for an automatic restart.
+// The new process reloads the configured policy, workspace checks and the
+// saved provider/model. Session rules do not survive it, and an override also
+// drops the configured profile's own allow and ask rules. Build what the new
+// process would enforce and report false if it is looser than this session.
+func (a *App) restartPermissionMode() (string, bool) {
+	current := a.sessionPermissionPolicy()
+	// Never forward a temporary bypass. Return to the policy underneath it.
+	if current.Profile() == permissions.ProfileFull && a.preTrustPolicy != nil {
+		current = a.preTrustPolicy
+	}
+	next, err := permissions.ForTUI(a.deps.Config, a.deps.RemoteWorkspace, "")
+	if err == nil && current.KeepsLimits(next) {
+		return "", true
+	}
+	if current.Profile() == permissions.ProfileFull {
+		return "", false
+	}
+	next, err = permissions.ForTUI(a.deps.Config, a.deps.RemoteWorkspace, current.Profile())
+	return permissions.ProfileConfigName(current.Profile()), err == nil && current.KeepsLimits(next)
+}
+
 func (a *App) finishUpdate(msg updateDone) (tea.Model, tea.Cmd) {
 	u := a.deps.Updater
 	if msg.action == "auto" {
@@ -182,13 +204,10 @@ func (a *App) finishUpdate(msg updateDone) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem(fmt.Sprintf("Installed %s. Finish your work, then restart with packetcode --resume %s", msg.release.Tag, msg.session))
 		return a, nil
 	}
-	// Never forward transient bypass grants. The new process reloads the
-	// configured policy, workspace checks and the saved provider/model.
-	mode := ""
-	current := a.currentPermissionPolicy().Profile()
-	configured, err := permissions.ForTUI(a.deps.Config, a.deps.RemoteWorkspace, "")
-	if current != permissions.ProfileFull && (err != nil || current != configured.Profile()) {
-		mode = permissions.ProfileConfigName(current)
+	mode, ok := a.restartPermissionMode()
+	if !ok {
+		a.conversation.AppendSystem(fmt.Sprintf("Installed %s. PacketCode did not restart because that would drop permission limits set for this session. Exit and reopen the chat with your usual options, then set them again with /permissions.\npacketcode --resume %s", msg.release.Tag, msg.session))
+		return a, nil
 	}
 	// Only installations with automatic window placement need the extra
 	// flag. Ordinary terminals can resume using just the session ID.

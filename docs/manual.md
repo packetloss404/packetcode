@@ -62,7 +62,8 @@ notes, and `/update` to verify and install. Finish active tasks and resolve
 queued prompts and attachments first. Esc cancels during download.
 PacketCode restarts in the same terminal with the saved session ID.
 It never resends the last prompt. If you type a draft while installing,
-PacketCode keeps the draft and shows how to restart manually.
+PacketCode keeps the draft and shows how to restart manually. It also stays
+open if a restart would drop an ask or deny rule set during the session.
 
 `packetcode update`, `packetcode update check` and `packetcode update notes`
 work in the shell. A shell update takes effect on the next launch.

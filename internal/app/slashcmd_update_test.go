@@ -9,6 +9,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/require"
 
+	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
 	"github.com/packetcode/packetcode/internal/update"
 )
@@ -91,6 +93,60 @@ func TestUpdateRestartsOnlySavedChat(t *testing.T) {
 	require.Equal(t, id, a.UpdateRestart().SessionID)
 	require.Equal(t, u.Executable(), a.UpdateRestart().Path)
 	require.False(t, a.UpdateRestart().InPlace)
+}
+
+// The restarted process only gets --permission-mode. It must never end up with
+// looser limits than the session it replaces.
+func TestUpdateRestartKeepsPermissionLimits(t *testing.T) {
+	finish := func(t *testing.T, pc config.PermissionConfig, launch permissions.Profile, change ...string) (*App, bool) {
+		t.Helper()
+		a, _ := updateRig(t)
+		a.deps.Config = config.Default()
+		a.deps.Config.Permissions = pc
+		policy, err := permissions.ForTUI(a.deps.Config, false, launch)
+		require.NoError(t, err)
+		a.permissionBase = policy
+		a.setPermissionPolicy(policy)
+		for _, command := range change {
+			a.updateInner(input.SubmitMsg{Text: command})
+		}
+		_, cmd := a.handleUpdate(nil)
+		require.NotNil(t, cmd)
+		_, quit := a.finishUpdate(cmd().(updateDone))
+		return a, quit != nil
+	}
+	allowAll := config.PermissionConfig{Default: "allow"}
+	for name, tc := range map[string]struct {
+		config config.PermissionConfig
+		launch permissions.Profile
+		change []string
+		mode   string
+	}{
+		"unchanged":                   {},
+		"launch flag, same profile":   {config: allowAll, launch: permissions.ProfileAsk, mode: "ask"},
+		"mode chosen in the session":  {change: []string{"/permissions profile read_only"}, mode: "read_only"},
+		"remembered approval is lost": {change: []string{"/permissions rule write_file allow"}},
+		"bypass over a launch flag":   {config: allowAll, launch: permissions.ProfileAsk, change: []string{"/trust on"}, mode: "ask"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, restarted := finish(t, tc.config, tc.launch, tc.change...)
+			require.True(t, restarted)
+			require.Equal(t, tc.mode, a.UpdateRestart().Mode)
+		})
+	}
+	for name, change := range map[string][]string{
+		"session deny":              {"/permissions rule write_file deny"},
+		"session ask":               {"/permissions rule write_file ask"},
+		"session deny under bypass": {"/permissions rule write_file deny", "/trust on"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, restarted := finish(t, config.PermissionConfig{}, "", change...)
+			require.False(t, restarted)
+			require.Empty(t, a.UpdateRestart().Path)
+			convContains(t, a, "drop permission limits")
+			convContains(t, a, a.deps.Sessions.Current().ID)
+		})
+	}
 }
 
 func TestUpdateKeepsDedicatedWindow(t *testing.T) {

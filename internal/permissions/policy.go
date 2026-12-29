@@ -3,6 +3,7 @@ package permissions
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -213,6 +214,26 @@ func (p *Policy) WithProfile(profile Profile) *Policy {
 		out.rules = p.Rules()
 	}
 	return out
+}
+
+// KeepsLimits reports whether next is at least as strict as p for every
+// request. It may refuse an equally strict policy, never accept a looser one.
+// Full allows by default, so any other profile is stricter. Dropping an allow
+// rule only tightens. Every ask and deny must remain in the same order, and
+// next must not add rules of its own: a later allow would override them.
+func (p *Policy) KeepsLimits(next *Policy) bool {
+	if p.Profile() != ProfileFull && p.Profile() != next.Profile() {
+		return false
+	}
+	rest := next.Rules()
+	for _, rule := range p.Rules() {
+		if len(rest) > 0 && reflect.DeepEqual(rule, rest[0]) {
+			rest = rest[1:]
+		} else if rule.Decision != DecisionAllow {
+			return false
+		}
+	}
+	return len(rest) == 0
 }
 
 func (p *Policy) WithRule(tool string, decision Decision) *Policy {

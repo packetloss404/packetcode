@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -112,13 +113,39 @@ func probe(ctx context.Context, exe, want string) error {
 	return nil
 }
 
+// Windows cannot replace an executable while it runs, but it can rename one.
+// After an update the old process waits on the restarted one, so the backup
+// from that update is usually still running. Move it to a numbered name and
+// remove those files in a later update, once nothing is running from them.
+func moveToBackup(target, backup string, rename func(from, to string) error) error {
+	entries, _ := os.ReadDir(filepath.Dir(backup))
+	for _, entry := range entries {
+		number, ok := strings.CutPrefix(entry.Name(), filepath.Base(backup)+"-")
+		if _, err := strconv.ParseUint(number, 10, 64); ok && err == nil {
+			_ = os.Remove(filepath.Join(filepath.Dir(backup), entry.Name()))
+		}
+	}
+	err := rename(target, backup)
+	if err == nil {
+		return nil
+	}
+	aside := backup + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if rename(backup, aside) != nil {
+		return err
+	}
+	if err = rename(target, backup); err != nil {
+		_ = rename(aside, backup)
+	}
+	return err
+}
+
 // Retain the previous installation alongside the new one. Unix can swap
 // atomically over a running executable. Windows must first move that image
 // aside. Never remove the backup when either replacement or recovery fails.
 func replace(target, staged string, verify func() error) error {
 	backup := target + ".previous"
 	if runtime.GOOS == "windows" {
-		if err := os.Rename(target, backup); err != nil {
+		if err := moveToBackup(target, backup, os.Rename); err != nil {
 			return fmt.Errorf("backing up executable: %w", installError(err))
 		}
 	} else {

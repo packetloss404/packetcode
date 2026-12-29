@@ -12,8 +12,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -25,8 +27,14 @@ import (
 
 const testCommit = "262f9b775a398a11b39abad298a48951f896e9b8"
 
-// A copy of the test executable plays the new binary during both probes.
+// A copy of the test executable plays the new binary during both probes, and
+// a session that is still open during a later update.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "--wait" {
+		fmt.Println("running")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		fmt.Println("packetcode 0.9.1 (" + testCommit + ")")
 		return
@@ -219,4 +227,84 @@ func TestFailedReplacementRestoresOldBinary(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "previous", string(got))
 	}
+}
+
+// Each restarted session keeps its predecessor running, so by the second
+// update the .previous file is a running executable. Run this on Windows too:
+// only there does the system refuse to replace it.
+func TestRepeatUpdatesWhileOldCopiesRun(t *testing.T) {
+	c := testTarget(t)
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	body, err := os.ReadFile(exe)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(c.target, body, 0755))
+	staging := filepath.Join(filepath.Dir(c.target), "staging")
+	require.NoError(t, os.Mkdir(staging, 0700))
+	for range 3 {
+		cmd := exec.Command(c.target, "--wait")
+		stdin, err := cmd.StdinPipe()
+		require.NoError(t, err)
+		stdout, err := cmd.StdoutPipe()
+		require.NoError(t, err)
+		require.NoError(t, cmd.Start())
+		t.Cleanup(func() { _ = stdin.Close(); _ = cmd.Wait() })
+		_, err = io.ReadFull(stdout, make([]byte, len("running")))
+		require.NoError(t, err)
+
+		next := filepath.Join(staging, filepath.Base(c.target))
+		require.NoError(t, os.WriteFile(next, body, 0755))
+		require.NoError(t, replace(c.target, next, func() error { return nil }))
+		require.FileExists(t, c.target)
+		require.FileExists(t, c.target+".previous")
+	}
+}
+
+// Stands in for Windows, which refuses to replace a running executable.
+func TestBackupMovesARunningPreviousCopyAside(t *testing.T) {
+	dir := t.TempDir()
+	target, backup := filepath.Join(dir, "packetcode.exe"), filepath.Join(dir, "packetcode.exe.previous")
+	write := func(path, text string) { require.NoError(t, os.WriteFile(path, []byte(text), 0755)) }
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return string(b)
+	}
+	noReplace := func(from, to string) error {
+		if _, err := os.Lstat(to); err == nil {
+			return os.ErrPermission
+		}
+		return os.Rename(from, to)
+	}
+	write(target, "v2")
+	write(backup, "v1")
+	write(backup+"-123", "v0")
+	write(backup+"-notes", "keep")
+	require.NoError(t, moveToBackup(target, backup, noReplace))
+	require.Equal(t, "v2", read(backup))
+	require.NoFileExists(t, target)
+	require.NoFileExists(t, backup+"-123")
+	require.Equal(t, "keep", read(backup+"-notes"))
+	aside, err := filepath.Glob(backup + "-[0-9]*")
+	require.NoError(t, err)
+	require.Len(t, aside, 1)
+	require.Equal(t, "v1", read(aside[0]))
+
+	// A folder that really is read-only leaves everything where it was.
+	write(target, "v3")
+	denied := func(string, string) error { return os.ErrPermission }
+	require.ErrorIs(t, moveToBackup(target, backup, denied), os.ErrPermission)
+	require.Equal(t, "v3", read(target))
+	require.Equal(t, "v2", read(backup))
+
+	// So does a target which cannot be moved.
+	stuck := func(from, to string) error {
+		if from == target {
+			return os.ErrPermission
+		}
+		return os.Rename(from, to)
+	}
+	require.ErrorIs(t, moveToBackup(target, backup, stuck), os.ErrPermission)
+	require.Equal(t, "v3", read(target))
+	require.Equal(t, "v2", read(backup))
 }
