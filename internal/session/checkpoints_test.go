@@ -220,3 +220,49 @@ func TestShellCheckpointExcludedRenamePreserved(t *testing.T) {
 	require.True(t, partial)
 	require.Equal(t, "local", c.contents("plain.txt"))
 }
+
+func TestCheckpointReportCountsOncePerTurnWithoutEvictingEdits(t *testing.T) {
+	c := newCheckpoint(t)
+	c.write("ignored", "keep")
+	c.write("cache/file", "keep")
+	c.write(".env", "keep")
+	c.write("secret.data", "never-store-this")
+	c.write("large", "")
+	require.NoError(t, os.Truncate(c.path("large"), maxCheckpointBytes+1))
+	cp := c.turn(func() {
+		c.native("x", "changed")
+		c.shell(func() { c.write("secret.data", "changed") })
+		c.shell(func() { c.write("x", "changed again") })
+	})
+	r := cp.Report()
+	require.True(t, r.Available)
+	require.True(t, r.Shell)
+	require.Equal(t, []string{c.path("x")}, r.Paths)
+	require.Equal(t, 5, r.Excluded)
+	require.Equal(t, 2, r.Ignored)
+	require.Equal(t, 2, r.Private)
+	require.Equal(t, 1, r.Budget)
+	require.Equal(t, 32<<20, r.ByteLimit)
+	require.Equal(t, 10000, r.PathLimit)
+	require.NotContains(t, r.Paths, "secret.data")
+	next := c.turn(func() { c.shell(func() {}) })
+	require.Equal(t, 4, next.Report().Excluded)
+	require.Equal(t, 9, cp.Report().Excluded)
+	require.Len(t, c.backups.work.batches, 1)
+}
+
+func TestCheckpointReportScanFailure(t *testing.T) {
+	c := newCheckpoint(t)
+	require.NoError(t, os.Rename(c.path(".git"), c.path("hidden")))
+	cp := c.turn(func() {
+		c.shell(func() { c.write("unknown", "new") })
+	})
+	r := cp.Report()
+	require.Equal(t, 1, r.FailedScans)
+	require.True(t, r.Incomplete)
+	require.Empty(t, r.Paths)
+	turn := new(commandCapture)
+	turn.scanResult(nil, errCheckpointBudget)
+	turn.scanResult(nil, errCheckpointPaths)
+	require.Equal(t, 2, turn.budgetStops)
+}

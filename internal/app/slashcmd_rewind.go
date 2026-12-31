@@ -125,11 +125,20 @@ func (a *App) selectRewind(msg picker.SelectMsg) (tea.Model, tea.Cmd) {
 			{ID: "cancel", Label: "Cancel", Detail: "Leave the session and files unchanged"},
 			{ID: "chat", Label: "Conversation only", Detail: "Keep current files and save the earlier chat as a new session", Extra: target},
 		}
-		shell, incomplete := target.checkpoint.Coverage()
-		if incomplete {
+		report := target.checkpoint.Report()
+		if report.Available {
+			a.conversation.AppendSystem(fmt.Sprintf("Checkpoint · captured files %d · excluded shell paths %d (once per turn) · ignored %d, private %d, unsupported %d, over budget %d, ambiguous %d, storage failure %d",
+				len(report.Paths), report.Excluded, report.Ignored, report.Private, report.Unsupported, report.Budget, report.Ambiguous, report.Storage))
+			a.conversation.AppendSystem(fmt.Sprintf("Shell limits · %d paths / %d MiB per scan and turn · retain up to %d batches / %d MiB",
+				report.PathLimit, report.ByteLimit>>20, report.BatchLimit, report.HistoryByteLimit>>20))
+			if report.FailedScans != 0 || report.Truncated {
+				a.conversation.AppendSystem(fmt.Sprintf("Exclusion count incomplete · %d failed scans (%d over budget)", report.FailedScans, report.BudgetStops))
+			}
+		}
+		if report.Incomplete {
 			a.conversation.AppendSystem("Some shell changes have no checkpoint. Only listed files can be restored.")
 		}
-		if files := target.checkpoint.Paths(); len(files) > 0 && a.canRestoreFiles() {
+		if files := report.Paths; len(files) > 0 && a.canRestoreFiles() {
 			for i, path := range files {
 				if rel, err := filepath.Rel(a.deps.WorkingDir, path); err == nil {
 					files[i] = rel
@@ -137,7 +146,7 @@ func (a *App) selectRewind(msg picker.SelectMsg) (tea.Model, tea.Cmd) {
 			}
 			names := a.deps.Config.OutputFilter().Text(terminaltext.Clean(strings.Join(files, ", ")))
 			detail := "Restore verified native file edits"
-			if shell {
+			if report.Shell {
 				detail = "Restore listed files, including local shell changes"
 				a.conversation.AppendSystem("Git checkpoint includes changes made while shell commands ran. Check for concurrent editor changes. Git history, staging, jobs and external effects stay unchanged.")
 			}

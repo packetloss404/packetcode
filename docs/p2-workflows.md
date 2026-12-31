@@ -33,3 +33,13 @@ list of recent receipts, uses context estimates as charges, or reconstructs
 historical rates. A missing entry is different from a zero receipt.
 A reset, an in-flight turn or a pending save can explain discrepancies.
 Check again when idle. This command leaves both records untouched.
+
+## Rewind coverage
+
+Select a turn in `/rewind` to see the unique captured files and the limits
+before confirming. Excluded shell paths count once per turn, including
+unchanged ignored directories (one per directory), private paths or content,
+unsupported file types, budget skips, ambiguous renames and failed stores.
+Only totals survive the turn. A failed scan or a truncated count means
+additional paths may be missing. Native edits retain their existing backup
+rules. File restore still checks every recorded image for later changes.
