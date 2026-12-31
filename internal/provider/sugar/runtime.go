@@ -157,10 +157,11 @@ func (DisabledRuntimeHooks) Continue(context.Context, string, string) (*RuntimeC
 // explicitly created with enabled=true. There is no automatic production
 // shadowing and no model decision is applied to the active chat request.
 type RuntimeClient struct {
-	baseURL    string
-	apiKey     string
-	httpClient *http.Client
-	enabled    atomic.Bool
+	baseURL        string
+	apiKey         string
+	httpClient     *http.Client
+	enabled        atomic.Bool
+	fallbackStatus atomic.Int32
 }
 
 func NewRuntimeClient(baseURL, apiKey string, httpClient *http.Client, enabled bool) *RuntimeClient {
@@ -222,6 +223,7 @@ func (c *RuntimeClient) EmitEvent(ctx context.Context, event RuntimeEvent) (*Run
 		return nil, err
 	}
 	if runtimeEndpointUnavailable(status, responseBody) {
+		c.fallbackStatus.Store(int32(status))
 		c.enabled.Store(false)
 		return nil, nil
 	}
@@ -248,6 +250,7 @@ func (c *RuntimeClient) Continue(ctx context.Context, runID, idempotencyKey stri
 		return nil, err
 	}
 	if runtimeEndpointUnavailable(status, responseBody) {
+		c.fallbackStatus.Store(int32(status))
 		c.enabled.Store(false)
 		return nil, nil
 	}
@@ -287,6 +290,7 @@ func (c *RuntimeClient) startFallback(status int) bool {
 	if status != http.StatusNotFound && status != http.StatusMethodNotAllowed && status != http.StatusNotImplemented {
 		return false
 	}
+	c.fallbackStatus.Store(int32(status))
 	c.enabled.Store(false)
 	return true
 }
@@ -386,4 +390,17 @@ func validSHA256Fingerprint(fingerprint string) bool {
 
 func validOptionalInt(value *int, min, max int) bool {
 	return value == nil || (*value >= min && *value <= max)
+}
+
+// ModelNotices exposes only the status of an unavailable optional route.
+// Neither run identifiers nor upstream errors belong in the transcript.
+func (p *Provider) ModelNotices(model string) []string {
+	if model == DefaultModel {
+		if c, ok := p.RuntimeHooks().(*RuntimeClient); ok && c != nil {
+			if status := c.fallbackStatus.Load(); status != 0 {
+				return []string{fmt.Sprintf("Sugar Conduit shadow runtime unavailable (HTTP %d). Optional hooks are disabled for this connection. Chat continues on the normal endpoint. Check deployment support before reconnecting.", status)}
+			}
+		}
+	}
+	return nil
 }

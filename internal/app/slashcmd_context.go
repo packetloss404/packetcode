@@ -29,6 +29,11 @@ func (a *App) handleContext() (tea.Model, tea.Cmd) {
 	}
 	fmt.Fprintf(&out, "\nSystem prompt ~%d · history ~%d (%d messages) · tool schemas ~%d (%d tools)",
 		est.SystemPrompt, est.Transcript, len(cur.Messages), est.ToolSchemas, len(tools))
+	if n, ok := p.(provider.ModelNoticer); ok {
+		for _, notice := range n.ModelNotices(model) {
+			fmt.Fprintf(&out, "\n%s", notice)
+		}
+	}
 	if s := a.mcpSelection(); s.configured() {
 		fmt.Fprintf(&out, "\n%s · /mcp select for details", s.summary())
 	}

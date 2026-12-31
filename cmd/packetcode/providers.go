@@ -59,8 +59,14 @@ func providerFactoriesFromConfig(cfg *config.Config) app.FactoryMap {
 			}
 			return anthropic.New(key)
 		},
-		"gemini":     func(key string) provider.Provider { return gemini.New(key) },
-		"minimax":    func(key string) provider.Provider { return minimax.New(key) },
+		"gemini": func(key string) provider.Provider { return gemini.New(key) },
+		"minimax": func(key string) provider.Provider {
+			p := minimax.New(key)
+			if cfg != nil {
+				p.SetConfiguredReasoningEffort(cfg.Providers["minimax"].ReasoningEffort)
+			}
+			return p
+		},
 		"deepseek":   func(key string) provider.Provider { return deepseek.New(key) },
 		"grok":       func(key string) provider.Provider { return grok.New(key) },
 		"mistral":    func(key string) provider.Provider { return mistral.New(key) },

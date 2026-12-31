@@ -194,3 +194,25 @@ func validRuntimeEvent() RuntimeEvent {
 		ExitCode:       &exitCode,
 	}
 }
+
+func TestShadowFallbackNoticeOnlyReportsStatus(t *testing.T) {
+	for _, status := range []int{404, 405, 501} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "private-detail", status)
+		}))
+		defer srv.Close()
+		p := NewWithBaseURL(srv.URL, "fixture")
+		client := NewRuntimeClient(srv.URL, "private-key", srv.Client(), true)
+		p.SetRuntimeHooks(client)
+		require.Empty(t, p.ModelNotices(DefaultModel))
+		response, err := client.StartRun(t.Context(), validRuntimeRunStart())
+		require.NoError(t, err)
+		require.Nil(t, response)
+		require.False(t, client.Enabled())
+		require.Empty(t, p.ModelNotices("other"))
+		notices := p.ModelNotices(DefaultModel)
+		require.Len(t, notices, 1)
+		require.Contains(t, notices[0], fmt.Sprintf("HTTP %d", status))
+		require.NotContains(t, notices[0], "private")
+	}
+}

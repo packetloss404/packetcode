@@ -67,3 +67,36 @@ of both requests. Compare the two estimates to an isolated, redacted
 billing receipt for the same account and interval. A cache miss is
 inconclusive about general cache support. Estimates alone cannot verify
 billing. Live verification remains pending.
+
+## MiniMax and Sugar
+
+Use `/effort` to see the choices for the active model. On MiniMax-M3,
+`/effort off` sets thinking to disabled and `/effort adaptive` restores
+adaptive thinking. MiniMax-M4, MiniMax-M4-Highspeed and MiniMax-M3.1-Flash
+use the depth levels low through max. These choices follow the
+[MiniMax Chat Completions model table](https://platform.minimax.io/docs/api-reference/text-openai-api).
+A saved preference is ignored with a notice on incompatible models.
+`/effort default` clears the preference and omits the wire field. Existing
+eligible tool history stays bound to its original model and endpoint.
+Live MiniMax checks and statement reconciliation remain pending.
+
+On Sugar Conduit, `/context` reports when an optional shadow route
+returns HTTP 404, 405 or 501 and the client disables shadow hooks.
+Ordinary chat continues. A missing individual run is distinct from
+a missing endpoint. Notices omit credentials, response bodies and IDs.
+
+## Local LM Studio check
+
+Load one tool-trained instance and one plain text instance on
+127.0.0.1:1234. Set `LMSTUDIO_TOOL_MODEL` and `LMSTUDIO_TEXT_MODEL` to
+their exact instance IDs. The opt-in test below sends synthetic prompts
+to those loaded instances only. It checks a text response, local rejection
+of unsupported tools, and a pair of distinct lookup calls in one response.
+It never executes the calls. A pass describes those two instances only.
+
+```sh
+LMSTUDIO_VERIFY=1 go test -count=1 -v ./internal/discover -run '^TestLiveLMStudioInstances$'
+```
+
+The fixture suite exercises the same pair validator with interleaved
+arguments. Real loaded-model verification remains pending.

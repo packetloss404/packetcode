@@ -292,6 +292,7 @@ data: [DONE]
 	req := provider.ChatRequest{Model: "coder", Tools: []provider.ToolDefinition{lookupTool}}
 	events := collect(t, p, req)
 	require.Len(t, events, 7)
+	checkLookupPair(t, events)
 	require.Equal(t, "a", events[0].ToolCall.ID)
 	require.Equal(t, `{"n":1}`, events[1].ToolCall.ArgumentsDelta)
 	require.Equal(t, "b", events[3].ToolCall.ID)
