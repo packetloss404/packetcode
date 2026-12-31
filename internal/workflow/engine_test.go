@@ -209,34 +209,18 @@ func waitRun(t *testing.T, e *Engine, id string, want RunState, timeout time.Dur
 
 func TestEngine_StartWithOptionsRoutesAttemptsRetriesAndVerifier(t *testing.T) {
 	prov := &fakeProvider{}
-	remoteRoot := t.TempDir()
-	mgr := newTestManager(t, prov, func(cfg *jobs.Config) {
-		cfg.ResolveWorkspace = func(selector string) (jobs.Workspace, error) {
-			if selector != "production" {
-				return jobs.Workspace{}, fmt.Errorf("unexpected selector %q", selector)
-			}
-			return jobs.Workspace{
-				ComputerID:   "pc_production",
-				ComputerName: "production",
-				WorkingDir:   "/srv/app",
-				Identity:     "test-endpoint-identity",
-				Kind:         computers.KindSSH,
-			}, nil
+	mgr := routedManager(t, prov, func(selector string) (jobs.Workspace, error) {
+		if selector != "production" {
+			return jobs.Workspace{}, fmt.Errorf("unexpected selector %q", selector)
 		}
-		cfg.OpenBackend = func(context.Context, jobs.Workspace) (computers.RuntimeBackend, error) {
-			// The scripted provider invokes no tools. A local backend is enough
-			// to exercise independent worker backend ownership without SSH.
-			local, err := computers.NewLocalBackend(remoteRoot)
-			if err != nil {
-				return nil, err
-			}
-			return &routedTestBackend{
-				RuntimeBackend: local,
-				computerID:     "pc_production",
-				root:           "/srv/app",
-			}, nil
-		}
-	})
+		return jobs.Workspace{
+			ComputerID:   "pc_production",
+			ComputerName: "production",
+			WorkingDir:   "/srv/app",
+			Identity:     "test-endpoint-identity",
+			Kind:         computers.KindSSH,
+		}, nil
+	}, false)
 	e := NewEngine(mgr)
 	wf := Workflow{
 		Name: "routed-retry",

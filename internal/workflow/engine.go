@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -97,12 +98,9 @@ type Run struct {
 	StartedAt  time.Time
 	FinishedAt time.Time
 	Computer   string // requested selector; empty inherits manager default
-	ComputerID string
-	// ComputerName and WorkingDir are resolved from the first spawned job.
-	ComputerName string
-	WorkingDir   string
 
 	mu           sync.Mutex
+	workspace    jobs.Workspace // fixed before the first preview or dispatch
 	sessionID    string
 	state        RunState
 	err          error
@@ -123,15 +121,19 @@ func (e *Engine) Start(ctx context.Context, wf Workflow) (*Run, error) {
 	return e.StartWithOptions(ctx, wf, RunOptions{})
 }
 
-// StartWithOptions starts a workflow with run-level execution placement. The
-// selector is forwarded to every work attempt, retry, and verifier; the first
-// queued job stamps the run with resolved target identity and working dir.
+// StartWithOptions binds the target before publishing the run. Each spawn
+// checks the current registration against the same binding.
 func (e *Engine) StartWithOptions(ctx context.Context, wf Workflow, opts RunOptions) (*Run, error) {
 	if e.jobs == nil {
 		return nil, fmt.Errorf("workflow: no jobs manager configured")
 	}
 	if err := validate(wf); err != nil {
 		return nil, err
+	}
+	computer := strings.TrimSpace(opts.Computer)
+	workspace, spawnErr := e.jobs.BindWorkspace(computer)
+	if spawnErr != nil {
+		return nil, fmt.Errorf("workflow: %w", spawnErr)
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -142,7 +144,8 @@ func (e *Engine) StartWithOptions(ctx context.Context, wf Workflow, opts RunOpti
 		ID:        newRunID(),
 		sessionID: opts.SessionID,
 		Workflow:  wf.Name,
-		Computer:  strings.TrimSpace(opts.Computer),
+		Computer:  computer,
+		workspace: workspace,
 		StartedAt: time.Now().UTC(),
 		state:     RunPending,
 		cancel:    cancel,
@@ -257,9 +260,9 @@ outer:
 				if firstErr == nil {
 					firstErr = sr.Err
 				}
-				// Fail-fast unless the phase opts into continuing. Either
-				// way the run's terminal state reflects the error.
-				if !ph.ContinueOnError {
+				// A workspace error invalidates the entire run, even in
+				// a phase that tolerates individual step failures.
+				if !ph.ContinueOnError || workspaceFailure(sr.Err) {
 					break outer
 				}
 			}
@@ -440,8 +443,13 @@ func (e *Engine) runStep(
 		current.Reason = reason
 		sr.Verification = verdict
 		sr.VerifyReason = reason
+		// Retrying work cannot fix a lost workspace binding.
+		if workspaceFailure(verifierErr) {
+			sr.Err = verifierErr
+			publish()
+			return sr
+		}
 		publish()
-
 		if verifierResult.UsageUnconfirmed && tokenBudget > 0 {
 			sr.Err = fmt.Errorf("step %q: verifier usage unconfirmed, stopping budgeted workflow", st.Name)
 			publish()
@@ -542,23 +550,21 @@ func (e *Engine) runWorkAttempt(
 				attemptNumber, previousVerifyReason,
 			)
 		}
-		snap, spawnErr := e.jobs.Spawn(jobs.SpawnRequest{
+		snap, spawnErr := e.spawn(run, jobs.SpawnRequest{
 			RequireUsage: requireUsage,
 			Summarized:   st.Agent.summarized,
 			Prompt:       prompt,
 			Provider:     st.Agent.Provider,
 			Model:        st.Agent.Model,
-			Computer:     run.Computer,
 			SystemPrompt: st.Agent.SystemPrompt,
 			AllowWrite:   st.Agent.AllowWrite,
 		})
 		if spawnErr != nil {
 			attempt.JobIDs = append([]string(nil), ids...)
 			attempt.Agents = e.cancelAndDrain(ids)
-			attempt.Err = fmt.Errorf("step %q: spawn failed: %s", st.Name, spawnErr.Error())
+			attempt.Err = fmt.Errorf("step %q: spawn failed: %w", st.Name, spawnErr)
 			return attempt
 		}
-		run.bindWorkspace(snap.ComputerID, snap.ComputerName, snap.WorkingDir)
 		ids = append(ids, snap.ID)
 		(*spawned)++
 		attempt.JobIDs = append([]string(nil), ids...)
@@ -620,12 +626,11 @@ func (e *Engine) runVerifier(
 	}
 	prompt += fmt.Sprintf("\n\nCompleted work for attempt %d:\n%s\n\n%s%s",
 		attemptNumber, workSummary, workspace.Framing, verifierContractInstruction(st.Verify.PassContract))
-	snap, spawnErr := e.jobs.Spawn(jobs.SpawnRequest{
+	snap, spawnErr := e.spawn(run, jobs.SpawnRequest{
 		RequireUsage: requireUsage,
 		Prompt:       prompt,
 		Provider:     st.Verify.Provider,
 		Model:        st.Verify.Model,
-		Computer:     run.Computer,
 		SystemPrompt: st.Verify.SystemPrompt,
 		AllowWrite:   false,
 		// The verifier reads the candidate change in the work agent's own
@@ -635,9 +640,8 @@ func (e *Engine) runVerifier(
 		VerifyWorktreeOf: workspace.WorktreeJobID,
 	})
 	if spawnErr != nil {
-		return jobs.Result{}, "", fmt.Errorf("step %q: verifier spawn failed: %s", st.Name, spawnErr.Error())
+		return jobs.Result{}, "", fmt.Errorf("step %q: verifier spawn failed: %w", st.Name, spawnErr)
 	}
-	run.bindWorkspace(snap.ComputerID, snap.ComputerName, snap.WorkingDir)
 	(*spawned)++
 	if run.registerChild(snap.ID) {
 		e.cancelAndDrain([]string{snap.ID})
@@ -920,9 +924,9 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 		StartedAt:    run.StartedAt,
 		FinishedAt:   run.FinishedAt,
 		Computer:     run.Computer,
-		ComputerID:   run.ComputerID,
-		ComputerName: run.ComputerName,
-		WorkingDir:   run.WorkingDir,
+		ComputerID:   run.workspace.ComputerID,
+		ComputerName: run.workspace.ComputerName,
+		WorkingDir:   run.workspace.WorkingDir,
 	}
 	if run.confirmation != nil && !run.cancelled {
 		c := *run.confirmation
@@ -1015,21 +1019,15 @@ func (r *Run) setStep(pi, si int, sr StepResult) {
 	r.mu.Unlock()
 }
 
-// bindWorkspace records the immutable placement resolved by jobs.Manager.
-// Parallel fan-out jobs should all resolve identically; once a non-empty
-// field is stamped it is never replaced by a later snapshot.
-func (r *Run) bindWorkspace(computerID, computerName, workingDir string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.ComputerID == "" {
-		r.ComputerID = computerID
-	}
-	if r.ComputerName == "" {
-		r.ComputerName = computerName
-	}
-	if r.WorkingDir == "" {
-		r.WorkingDir = workingDir
-	}
+func (e *Engine) spawn(run *Run, req jobs.SpawnRequest) (jobs.Snapshot, *jobs.SpawnError) {
+	req.Computer = run.Computer
+	req.ExpectedWorkspace = &run.workspace
+	return e.jobs.Spawn(req)
+}
+
+func workspaceFailure(err error) bool {
+	var spawnErr *jobs.SpawnError
+	return errors.As(err, &spawnErr) && (spawnErr.Code == "workspace_identity_mismatch" || spawnErr.Code == "workspace_unavailable")
 }
 
 // childIDsLocked returns every registered child. Caller holds r.mu.

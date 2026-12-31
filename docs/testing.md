@@ -341,6 +341,11 @@ go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview
   starts no jobs. Confirm one stage, reject stale confirmations and stop
   at a later gate. Force a verifier failure and check the job IDs, work
   counts, retry limits and token totals after an offered recovery.
+- In the [workspace tests](../internal/workflow/workspace_test.go), change
+  the registration between stages and before a verifier, retry or recovery.
+  Check that the run keeps its original target and queues no job on the
+  replacement. Remove the registration during fan-out and check that the
+  engine cancels an already queued sibling.
 - Press `f` on a running agent. Check that credentials split across
   chunks, reasoning and tool arguments stay out of this view and the
   foreground context. Complete the job while following and verify the

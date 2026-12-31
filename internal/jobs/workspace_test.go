@@ -109,6 +109,27 @@ func TestResolveSpawnWorkspacePrecedenceAndNestedConfinement(t *testing.T) {
 	assert.Equal(t, "cross_target_denied", perr.Code)
 }
 
+func TestExpectedWorkspaceOnlyConstrainsPlacement(t *testing.T) {
+	current := testRemoteWorkspace("build", "pc_build", "/srv/app")
+	m := &Manager{cfg: Config{
+		Root:             t.TempDir(),
+		ResolveWorkspace: func(string) (Workspace, error) { return current, nil },
+	}}
+	expected, perr := m.BindWorkspace("build")
+	require.Nil(t, perr)
+
+	// A matching identity must still use the resolver's policy.
+	current.Policy.Write = computers.PolicyDeny
+	got, perr := m.resolveSpawnWorkspace(SpawnRequest{Computer: "build", ExpectedWorkspace: &expected})
+	require.Nil(t, perr)
+	require.Equal(t, current, got)
+
+	// Supplying an expectation alone cannot route a local job to a remote.
+	_, perr = m.resolveSpawnWorkspace(SpawnRequest{ExpectedWorkspace: &expected})
+	require.NotNil(t, perr)
+	require.Equal(t, "workspace_identity_mismatch", perr.Code)
+}
+
 func TestRemoteJobsOwnAndCloseUniqueBackends(t *testing.T) {
 	prov := &scriptedProvider{turns: append(scriptedHello(), scriptedHello()...)}
 	ws := testRemoteWorkspace("build", "pc_build", "/srv/app")

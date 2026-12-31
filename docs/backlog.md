@@ -8,8 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–3, 8 and 11 are implemented. Start with workflow workspace
-identity (4), then take 5a–6c, followed by 7, 9 and 10.
+P1 items 1–4, 8 and 11 are implemented. Start with reporting the first
+workflow failure (5a), then take 5b–6c, followed by 7, 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -25,7 +25,7 @@ the issue locally before changing behavior.
 | 1 | [ACP session usage](#1-session-ownership-and-accounting) | **Implemented.** Open chats retain renames. Usage queries and prompt results distinguish estimated context, missing receipts and measured zero. |
 | 2 | Concurrent session protection | **Done on main.** Two writers must preserve both messages or report a conflict while retaining the unsaved draft. |
 | 3 | Shared cost and configuration writes | **Done on main.** Serialize ledger updates and resets so concurrent writes cannot silently lose receipts. Sugar sign-in must leave a concurrent SubQ effort change intact. |
-| 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | Changing a computer registration must never redirect a later step, retry or verifier. |
+| 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | **Implemented.** The run binds its target before preview. A changed or missing target stops the next job before it queues. |
 | 5a | [First workflow failure](#2-workflow-cancellation-and-child-results) | Report the failure that triggered cancellation even when a cancelled sibling appears first. |
 | 5b | Bounded cancellation | Stop waiting for a stuck child within a tested deadline and identify jobs whose exit is unconfirmed. |
 | 5c | Nested agent budgets and cancellation | Include grandchild usage in the run budget and propagate cancellation to every descendant. |
@@ -216,10 +216,12 @@ record the evidence.
 
 ### 2. Workflow cancellation and child results
 
-- **4.** Bind the workspace identity at run start and check every step, retry and
-  verifier against it. Changing a computer registration between stages must
-  never redirect a later job. In a local fixture at `d9bde2b`, stage two
-  ran on the replacement while the run still displayed the original target.
+- **4. Implemented.** At `d9bde2b`, stage two ran on a replacement computer
+  while the run still displayed the original target. The [jobs manager](../internal/jobs/workspace.go)
+  now compares the computer ID, endpoint identity and root with the run's
+  original target before queuing each job. [Offline tests](../internal/workflow/workspace_test.go)
+  change the registration during confirmation, fan-out, verification,
+  retry and recovery. No job queues on the replacement.
 - **5a.** Preserve the failure that triggered sibling cancellation. The
   [fan-out test](../internal/workflow/engine_test.go) already fails the middle
   child. Assert the reported cause too. It named the first cancelled sibling

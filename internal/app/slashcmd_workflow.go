@@ -218,9 +218,9 @@ func (a *App) workflowDecision(run workflow.RunSnapshot) string {
 		return "Return to the originating chat to confirm this pipeline."
 	}
 	stage := run.Stages[c.Stage-1]
-	target := cmp.Or(run.TargetLabel(), a.deps.ComputerID, "active workspace")
-	if run.Computer == "" {
-		target += " " + a.deps.WorkingDir
+	target := cmp.Or(run.TargetLabel(), "active workspace")
+	if run.WorkingDir != "" {
+		target += " " + run.WorkingDir
 	}
 	what := fmt.Sprintf("Stage %d %q · target %q", c.Stage, stage.Name, target)
 	cmd := fmt.Sprintf("/workflows confirm %s %d", run.ID, c.Stage)

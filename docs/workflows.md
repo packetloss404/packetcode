@@ -26,8 +26,15 @@ agent or spending tokens.
 
 In a remote foreground session, every work agent, retry, and verifier inherits
 the active Packet Computer. From a local session, `--computer <name>` routes
-the whole run to that registered SSH computer. Placement is a run option, not
-part of workflow schema v1; a run cannot silently fan out across computers.
+the whole run to that registered SSH computer. Choose the target when you
+start the run. Workflow TOML has no placement setting.
+
+Packetcode binds the computer and project root before the first job or
+pipeline preview. Each confirmation shows that target. If the registration
+disappears or the computer ID, SSH endpoint, host key or root changes,
+Packetcode stops before queuing the next job, including a retry or verifier.
+This also applies to phases with `continue_on_error`. Check the registration
+and start a new run to use the changed target.
 
 Definitions are resolved in this order, highest precedence first:
 

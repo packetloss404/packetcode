@@ -1243,7 +1243,14 @@ view only lists runs started in the current process.
 
 A built-in `review` workflow is available immediately. User definitions live in `~/.packetcode/workflows/*.toml`; local project definitions live in `.packetcode/workflows/*.toml` and take precedence. Remote sessions load built-ins plus local user definitions; remote project workflow discovery is deferred so workflow loading does not block the TUI on SFTP.
 
-`--computer <name>` routes the whole workflow run to one registered computer. Every work agent, retry, and verifier uses that target. Each write-enabled workflow agent receives its own worktree; later steps receive summaries, not another job's unmerged files, so keep one cohesive mutation in one write step.
+`--computer <name>` routes the whole workflow run to one registered computer.
+Check the computer and project root in the pipeline preview. If the target
+changes or disappears, the run stops before queuing another job, including
+a retry or verifier. Check the registration before starting a new run.
+
+Each write-enabled workflow agent receives its own worktree. Later steps
+receive summaries and cannot see another job's unmerged files, so keep one
+cohesive mutation in one write step.
 
 A compact custom example:
 

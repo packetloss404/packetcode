@@ -419,6 +419,8 @@ server engineering. A remote foreground session inherits its active computer;
 from a local session use `/spawn --computer production ...` or `/workflows run
 --computer production review`. Every remote job owns an SSH connection, and a
 write job fails closed unless it can create an isolated remote Git worktree.
+[Workflows](docs/workflows.md#commands) bind the computer and root at startup.
+If the target changes or disappears, the run stops before queuing another job.
 
 On POSIX hosts with `/usr/bin/python3`, cancellation checks that the remote
 process group stopped. Inspect unconfirmed outcomes and detached processes

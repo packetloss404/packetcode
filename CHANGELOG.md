@@ -7,6 +7,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Changing a computer registration can no longer redirect a running
+  [workflow](docs/workflows.md#commands). The pipeline preview shows the
+  computer and root, and the run stops if the next job would use a different target.
 - Editors can now distinguish a measured zero from a missing usage report.
   [ACP usage queries and prompt results](docs/advanced-guide.md#acp-server-surface)
   flag estimated context and count requests without confirmed usage.

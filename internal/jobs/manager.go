@@ -153,6 +153,9 @@ type SpawnRequest struct {
 	SystemPrompt string
 	AllowWrite   bool
 	Computer     string // optional registered computer name/id selector
+	// ExpectedWorkspace constrains a workflow spawn. It can only veto the
+	// resolved target, never supply a backend, path or permission policy.
+	ExpectedWorkspace *Workspace
 
 	// VerifyWorktreeOf names an earlier job whose isolated worktree becomes
 	// this job's root, so a read-only verifier can inspect the candidate
@@ -176,6 +179,8 @@ type SpawnRequest struct {
 //   - "no_provider"       — neither request nor defaults nor Active()
 //     yields a (provider, model) pair
 //   - "manager_closed"    — Spawn called after Shutdown
+//   - "workspace_unavailable" — target could not be resolved
+//   - "workspace_identity_mismatch" — target changed since it was bound
 type SpawnError struct {
 	Code   string
 	Reason string

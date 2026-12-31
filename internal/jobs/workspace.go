@@ -90,6 +90,29 @@ func sameWorkspace(a, b Workspace) bool {
 	return a.ComputerID == b.ComputerID && a.WorkingDir == b.WorkingDir && a.Identity == b.Identity
 }
 
+// BindWorkspace resolves a workflow target before preview without opening a backend.
+func (m *Manager) BindWorkspace(computer string) (Workspace, *SpawnError) {
+	return m.selectWorkspace(computer, "", true)
+}
+
+func (m *Manager) resolveSpawnWorkspace(req SpawnRequest) (Workspace, *SpawnError) {
+	ws, err := m.selectWorkspace(req.Computer, req.ParentJobID, req.ExpectedWorkspace != nil)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if req.ExpectedWorkspace != nil && !sameWorkspace(ws, *req.ExpectedWorkspace) {
+		return Workspace{}, workspaceChanged(*req.ExpectedWorkspace)
+	}
+	return ws, nil
+}
+
+func workspaceChanged(expected Workspace) *SpawnError {
+	return &SpawnError{
+		Code:   "workspace_identity_mismatch",
+		Reason: fmt.Sprintf("the target for %s changed. Check the computer registration and start a new workflow", workspaceLabel(expected)),
+	}
+}
+
 func (m *Manager) resolveWorkspaceSelector(selector string) (Workspace, *SpawnError) {
 	m.mu.RLock()
 	resolver := m.cfg.ResolveWorkspace
@@ -112,22 +135,22 @@ func (m *Manager) resolveWorkspaceSelector(selector string) (Workspace, *SpawnEr
 	return ws, nil
 }
 
-// resolveSpawnWorkspace applies explicit top-level selection, nested
+// selectWorkspace applies explicit top-level selection, nested
 // inheritance, then the manager default. A nested explicit selector is only
 // accepted when it resolves to the exact workspace already owned by its
 // parent; background jobs cannot jump hosts or roots.
-func (m *Manager) resolveSpawnWorkspace(req SpawnRequest) (Workspace, *SpawnError) {
-	selector := strings.TrimSpace(req.Computer)
-	if req.ParentJobID != "" {
+func (m *Manager) selectWorkspace(computer, parentID string, checkDefault bool) (Workspace, *SpawnError) {
+	selector := strings.TrimSpace(computer)
+	if parentID != "" {
 		m.mu.RLock()
-		parent := m.jobs[req.ParentJobID]
+		parent := m.jobs[parentID]
 		localRoot := m.cfg.Root
 		parentWS := workspaceOfJob(parent, localRoot)
 		m.mu.RUnlock()
 		if parent == nil {
 			return Workspace{}, &SpawnError{
 				Code:   "unknown_parent",
-				Reason: fmt.Sprintf("parent job %s does not exist", req.ParentJobID),
+				Reason: fmt.Sprintf("parent job %s does not exist", parentID),
 			}
 		}
 		if selector == "" {
@@ -142,7 +165,7 @@ func (m *Manager) resolveSpawnWorkspace(req SpawnRequest) (Workspace, *SpawnErro
 				Code: "cross_target_denied",
 				Reason: fmt.Sprintf(
 					"background job %s is bound to %s; it cannot spawn on %s",
-					req.ParentJobID, workspaceLabel(parentWS), workspaceLabel(requested),
+					parentID, workspaceLabel(parentWS), workspaceLabel(requested),
 				),
 			}
 		}
@@ -155,10 +178,22 @@ func (m *Manager) resolveSpawnWorkspace(req SpawnRequest) (Workspace, *SpawnErro
 	m.mu.RLock()
 	ws := m.cfg.DefaultWorkspace
 	localRoot := m.cfg.Root
+	hasResolver := m.cfg.ResolveWorkspace != nil
 	m.mu.RUnlock()
 	ws, err := normalizeWorkspace(ws, localRoot)
 	if err != nil {
 		return Workspace{}, &SpawnError{Code: "workspace_unavailable", Reason: err.Error()}
+	}
+	// The foreground session pins its SSH target at startup. Check the
+	// current registration by ID without replacing that pinned workspace.
+	if checkDefault && ws.ComputerID != "" && hasResolver {
+		current, perr := m.resolveWorkspaceSelector(ws.ComputerID)
+		if perr != nil {
+			return Workspace{}, perr
+		}
+		if !sameWorkspace(ws, current) {
+			return Workspace{}, workspaceChanged(ws)
+		}
 	}
 	return ws, nil
 }

@@ -265,14 +265,12 @@ type RunSnapshot struct {
 	StartedAt    time.Time
 	FinishedAt   time.Time
 	Computer     string // requested selector; empty means manager default
-	ComputerID   string // immutable resolved target id, populated after spawn
-	ComputerName string // resolved friendly name, populated after spawn
+	ComputerID   string // resolved when the run starts
+	ComputerName string // friendly name at run start
 	WorkingDir   string // canonical resolved workspace root
 }
 
-// TargetLabel returns a compact human-facing placement label. Before the
-// first job resolves, an explicit Computer selector remains useful; an empty
-// label means the jobs.Manager's default workspace has not resolved yet.
+// TargetLabel returns a compact placement label, empty for a local run.
 func (s RunSnapshot) TargetLabel() string {
 	if s.ComputerName != "" {
 		return s.ComputerName

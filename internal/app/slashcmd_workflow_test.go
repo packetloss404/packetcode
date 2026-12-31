@@ -45,6 +45,18 @@ system_prompt = "follow scoped instructions"
 prompt = "write {{.item}}"
 `
 
+func TestWorkflowDecisionShowsBoundComputerAndRoot(t *testing.T) {
+	r := newTestApp(t)
+	run := workflow.RunSnapshot{
+		SessionID: r.sessions.Current().ID, Computer: "alias", ComputerName: "build", WorkingDir: "/srv/app",
+		Stages:       []workflow.StageSnapshot{{Name: "check"}},
+		Confirmation: &workflow.Confirmation{Stage: 1},
+	}
+	require.Contains(t, r.app.workflowDecision(run), `target "build /srv/app"`)
+	run.Computer = "" // inherited target
+	require.Contains(t, r.app.workflowDecision(run), `target "build /srv/app"`)
+}
+
 func TestWorkflowPipelinePreviewConfirmationAndRecovery(t *testing.T) {
 	r := newTestApp(t)
 	a := r.app
