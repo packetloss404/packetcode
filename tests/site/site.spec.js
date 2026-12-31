@@ -17,7 +17,10 @@ test.beforeEach(async ({ page }) => {
   test.info().siteErrors = errors;
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (message.type() !== 'error') return;
+    // Chromium reports an intentional missing-page navigation as an error.
+    if (message.location().url === test.info().missingPage && /^Failed to load resource: .*404/.test(message.text())) return;
+    errors.push(message.text());
   });
   await page.goto('./');
 });
@@ -310,4 +313,18 @@ test('small screens contain long commands and tables without horizontal page scr
       expect(dimensions.page, `${path} at ${width}px`).toBeLessThanOrEqual(dimensions.viewport + 1);
     }
   }
+});
+
+test('the skip link stays on a nested 404 and focuses its main content', async ({ page, baseURL }) => {
+  const missing = new URL('missing/nested/page?keep=1', baseURL).href;
+  test.info().missingPage = missing;
+  const response = await page.goto(missing);
+  expect(response.status()).toBe(404);
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await page.keyboard.press('Tab');
+  await expect(skip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(missing + '#main');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Back to PacketCode' })).toHaveAttribute('href', '/packetcode/');
 });
