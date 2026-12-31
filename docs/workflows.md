@@ -120,8 +120,8 @@ prompt = "Inspect the README change for {{.item}} and cite evidence."
 ```
 
 The source must be a unique earlier single writer's binding (its name if
-`bind` is omitted). Readers and their verifier see that writer's worktree.
-The manager resolves a successful job within this run. Paths, other runs,
+`bind` is omitted). Readers, their verifier and nested read-only
+agents all see that writer's worktree. The manager resolves a successful job within this run. Paths, other runs,
 parallel writers and writable readers are ineligible. If the worktree is
 missing or a writer failed, inspection stops. A reader cannot be resubmitted
 after restart against the project checkout. Nothing merges the candidate

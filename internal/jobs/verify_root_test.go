@@ -323,3 +323,24 @@ func TestWorktreeReaderCannotResubmitInDefaultRoot(t *testing.T) {
 	require.NotNil(t, err)
 	require.Equal(t, "verify_root_denied", err.Code)
 }
+
+func TestReaderDescendantsInheritSameReadOnlyWorktree(t *testing.T) {
+	mgr, _ := newTestManager(t, &scriptedProvider{turns: scriptedHello()})
+	want := worktreeBinding{ComputerID: "remote", Root: "/candidate"}
+	mgr.mu.Lock()
+	mgr.verifyRoots["reader"] = want
+	mgr.mu.Unlock()
+	ws := Workspace{ComputerID: "remote"}
+	req := SpawnRequest{ParentJobID: "reader"}
+	root, ok, err := mgr.resolveVerifyRoot(req, ws)
+	require.Nil(t, err)
+	require.True(t, ok)
+	require.Equal(t, want, root)
+	req.AllowWrite = true
+	_, _, err = mgr.resolveVerifyRoot(req, ws)
+	require.NotNil(t, err)
+	req.AllowWrite = false
+	req.VerifyWorktreeOf = "other"
+	_, _, err = mgr.resolveVerifyRoot(req, ws)
+	require.NotNil(t, err)
+}

@@ -48,6 +48,16 @@ func (m *Manager) recordWorktreeRoot(j *Job, root string) {
 // Non-workflow callers may still verify an ordinary read-only job in place.
 func (m *Manager) resolveVerifyRoot(req SpawnRequest, ws Workspace) (worktreeBinding, bool, *SpawnError) {
 	target := strings.TrimSpace(req.VerifyWorktreeOf)
+	if req.ParentJobID != "" {
+		// A reader's nested tools must inspect the same candidate. Neither
+		// the model nor an explicit selector may replace its worktree.
+		if inherited, ok := m.verifyRootFor(req.ParentJobID); ok {
+			if req.AllowWrite || target != "" {
+				return worktreeBinding{}, false, &SpawnError{Code: "verify_root_denied", Reason: "a worktree reader's children must inherit the same read-only root"}
+			}
+			return m.checkReadBinding(inherited, req.ParentJobID, ws)
+		}
+	}
 	if target == "" {
 		return worktreeBinding{}, false, nil
 	}
@@ -70,6 +80,10 @@ func (m *Manager) resolveVerifyRoot(req SpawnRequest, ws Workspace) (worktreeBin
 	if !ok {
 		return worktreeBinding{}, false, nil
 	}
+	return m.checkReadBinding(binding, target, ws)
+}
+
+func (m *Manager) checkReadBinding(binding worktreeBinding, target string, ws Workspace) (worktreeBinding, bool, *SpawnError) {
 	if binding.ComputerID != ws.ComputerID {
 		return worktreeBinding{}, false, &SpawnError{
 			Code: "verify_root_denied",
