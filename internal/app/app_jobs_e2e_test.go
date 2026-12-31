@@ -183,15 +183,22 @@ func TestE2E_SpawnAgentToolViaSlashCommand(t *testing.T) {
 		_, _ = app.handleJobUpdate(snap)
 	})
 
-	// Fire `/spawn hi` through the slash-command dispatcher the same
+	// Fire a multiline task through the slash-command dispatcher the same
 	// way input.SubmitMsg does in Update.
-	cmd, args, ok := ParseSlashCommand("/spawn hi")
+	const task = "    inspect  this\n\n    keep the indentation\n\t--write stays literal"
+	const raw = "/spawn --provider scripted --model scripted-model --\n" + task
+	cmd, args, ok := ParseSlashCommand(raw)
 	if !ok {
-		t.Fatalf("ParseSlashCommand rejected /spawn hi")
+		t.Fatalf("ParseSlashCommand rejected multiline /spawn")
 	}
 	appMu.Lock()
-	_, _ = app.handleSlashCommand(cmd, args, "/spawn hi")
+	_, _ = app.handleSlashCommand(cmd, args, raw)
 	appMu.Unlock()
+
+	if jobs := mgr.List(); len(jobs) != 1 || jobs[0].Prompt != task {
+		close(prov.blockCh)
+		t.Fatalf("expected one job preserving multiline task, job count %d", len(jobs))
+	}
 
 	// (1) Conversation got the queued echo.
 	appMu.Lock()

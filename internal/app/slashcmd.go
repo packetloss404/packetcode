@@ -91,6 +91,10 @@ type SpawnOptions struct {
 // later flag-looking tokens are preserved verbatim. Use -- to end options
 // explicitly when a prompt itself starts with a long option.
 func ParseSpawnOptions(args []string) (SpawnOptions, error) {
+	return parseSpawnOptions(args, "")
+}
+
+func parseSpawnOptions(args []string, raw string) (SpawnOptions, error) {
 	var opts SpawnOptions
 	var rest []string
 	i := 0
@@ -131,7 +135,18 @@ func ParseSpawnOptions(args []string) (SpawnOptions, error) {
 		}
 	}
 	opts.Prompt = strings.TrimSpace(strings.Join(rest, " "))
-	if opts.Prompt == "" {
+	if raw != "" && len(rest) != 0 {
+		// Consume only the recognized flag fields. Keep all whitespace after
+		// the first line break, including indentation on the first task line.
+		tail := strings.TrimPrefix(strings.TrimLeftFunc(raw, unicode.IsSpace), "/spawn")
+		for _, field := range args[:len(args)-len(rest)] {
+			tail = strings.TrimPrefix(strings.TrimLeftFunc(tail, unicode.IsSpace), field)
+		}
+		tail = strings.TrimLeft(tail, " \t")
+		tail = strings.TrimPrefix(tail, "\r")
+		opts.Prompt = strings.TrimPrefix(tail, "\n")
+	}
+	if strings.TrimSpace(opts.Prompt) == "" {
 		return SpawnOptions{}, errors.New("prompt is required")
 	}
 	return opts, nil

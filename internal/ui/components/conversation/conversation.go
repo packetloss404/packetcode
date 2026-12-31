@@ -115,6 +115,16 @@ func New() Model {
 	return Model{}
 }
 
+// Cleared discards transcript and streamed previews but keeps the active
+// call identity. Its final result must still have a pending block to commit.
+func (m Model) Cleared() Model {
+	fresh := New()
+	if p := m.pending; p != nil && p.Kind == KindToolCall {
+		fresh.AppendToolCallWithID(p.ToolName, p.ToolArgs, p.ToolCallID)
+	}
+	return fresh
+}
+
 // SetVersion sets the version label used on the welcome splash.
 func (m *Model) SetVersion(v string) { m.version = v }
 

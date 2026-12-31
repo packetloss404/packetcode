@@ -74,7 +74,7 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 	case "review":
 		return a.handleReviewCommand(args)
 	case "spawn":
-		return a.handleSpawnCommand(args)
+		return a.spawnParsed(parseSpawnOptions(args, original))
 	case "agents":
 		return a.handleAgentsCommand(args)
 	case "jobs":

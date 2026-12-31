@@ -305,11 +305,14 @@ func roundedDuration(d time.Duration) string {
 }
 
 func (a *App) handleSpawnCommand(args []string) (tea.Model, tea.Cmd) {
+	return a.spawnParsed(ParseSpawnOptions(args))
+}
+
+func (a *App) spawnParsed(opts SpawnOptions, err error) (tea.Model, tea.Cmd) {
 	if a.jobs == nil {
 		a.conversation.AppendSystem("spawn: background jobs are disabled (no jobs.Manager wired)")
 		return a, nil
 	}
-	opts, err := ParseSpawnOptions(args)
 	if err != nil {
 		a.conversation.AppendSystem("spawn: " + err.Error())
 		return a, nil
