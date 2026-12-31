@@ -561,3 +561,14 @@ func TestAgentView_DistinguishesQuestionFromApproval(t *testing.T) {
 	// Both still wait in the same section: either way a human is the blocker.
 	assert.Contains(t, out, "Needs input")
 }
+
+func TestUnsavedRecordBadgeClearsAfterRetry(t *testing.T) {
+	m := New()
+	m.Resize(45, 20)
+	s := jobspkg.Snapshot{ID: "abcdef01", State: jobspkg.StateCompleted, Unsaved: true}
+	m.Show([]jobspkg.Snapshot{s})
+	assert.Contains(t, ansi.Strip(m.View()), "UNSAVED /jobs retry")
+	s.Unsaved = false
+	m.SetJobs([]jobspkg.Snapshot{s})
+	assert.NotContains(t, ansi.Strip(m.View()), "UNSAVED")
+}

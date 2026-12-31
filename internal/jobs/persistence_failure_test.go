@@ -90,3 +90,45 @@ func TestFailedJobSnapshotsRemainPendingUntilDurable(t *testing.T) {
 		})
 	}
 }
+
+func TestUnsavedIsVisibleUntilWriteSucceeds(t *testing.T) {
+	m, _ := newTestManager(t, &scriptedProvider{})
+	m.persistDelay = time.Hour
+	j := &Job{ID: "unsaved", State: StateRunning, Seq: 2}
+	m.jobs[j.ID] = j
+	notifications := make(chan Snapshot, 4)
+	m.Subscribe(func(s Snapshot) { notifications <- s })
+	blockJobStorage(t, m.cfg.JobsDir)
+	t.Cleanup(func() {
+		if st, err := os.Stat(m.cfg.JobsDir); err == nil && !st.IsDir() {
+			restoreJobStorage(t, m.cfg.JobsDir)
+		}
+	})
+	require.NoError(t, m.savePersistedSnapshot(toPersisted(j)))
+	assert.False(t, m.List()[0].Unsaved, "a scheduled write has not failed")
+	m.flushPendingSnapshot(j.ID)
+	select {
+	case snap := <-notifications:
+		assert.True(t, snap.Unsaved)
+		assert.Equal(t, int64(2), snap.Seq)
+	case <-time.After(time.Second):
+		t.Fatal("missing unsaved event")
+	}
+	ok, failed := m.RetryUnsaved()
+	assert.Equal(t, 0, ok)
+	assert.Equal(t, 1, failed)
+	assert.True(t, m.List()[0].Unsaved)
+	restoreJobStorage(t, m.cfg.JobsDir)
+	ok, failed = m.RetryUnsaved()
+	assert.Equal(t, 1, ok)
+	assert.Equal(t, 0, failed)
+	select {
+	case snap := <-notifications:
+		assert.False(t, snap.Unsaved)
+	case <-time.After(time.Second):
+		t.Fatal("missing save recovery event")
+	}
+	s, _ := m.Get(j.ID)
+	assert.False(t, s.Unsaved)
+	assert.Equal(t, StateRunning, s.State)
+}

@@ -185,6 +185,7 @@ func parseCompactFlags(args []string) (keep int, err error) {
 // parseSessionsArgs parses the /sessions argument tail. Accepted shapes:
 //
 //	<nothing>
+//	health
 //	resume <id>
 //	rename <name>
 //	delete <id>
@@ -197,8 +198,14 @@ func parseSessionsArgs(args []string) (sub, id, name string, yes bool, err error
 		return "", "", "", false, nil
 	}
 	sub = args[0]
+	if sub == "health" {
+		if len(args) != 1 {
+			return "", "", "", false, fmt.Errorf("usage /sessions health")
+		}
+		return sub, "", "", false, nil
+	}
 	if sub != "resume" && sub != "rename" && sub != "delete" {
-		return "", "", "", false, fmt.Errorf("unknown subcommand %q (want \"resume\", \"rename\", or \"delete\")", sub)
+		return "", "", "", false, fmt.Errorf("unknown subcommand %q (want \"health\", \"resume\", \"rename\", or \"delete\")", sub)
 	}
 	if sub == "rename" {
 		name = strings.TrimSpace(strings.Join(args[1:], " "))

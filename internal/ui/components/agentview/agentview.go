@@ -32,6 +32,7 @@ const (
 // Job is the display projection Agent View needs. App code can map this from
 // jobs.Snapshot without coupling this component to manager internals.
 type Job struct {
+	Unsaved                                  bool
 	ID, ParentJobID, Prompt, Provider, Model string
 	ComputerID, ComputerName, WorkingDir     string
 	State                                    string
@@ -199,6 +200,7 @@ func normalizeJobs(items any) []Job {
 func fromSnapshot(s jobspkg.Snapshot) Job {
 	j := Job{
 		ID:             s.ID,
+		Unsaved:        s.Unsaved,
 		ParentJobID:    s.ParentJobID,
 		Prompt:         s.Prompt,
 		Provider:       s.Provider,
@@ -683,6 +685,9 @@ func (m Model) renderJobRow(j Job, selected bool, w int) string {
 	space := max(1, w-lipgloss.Width(lead)-lipgloss.Width(age))
 	line := truncate(lead+strings.Repeat(" ", space)+theme.StyleDim.Render(age), w)
 	details := fmt.Sprintf("    %s · %s · %s · api %d/%d · %s", targetLabel(j), providerLabel(j), statusBadge(j), j.Tokens.Input, j.Tokens.Output, cost.FormatEstimate(j.CostUSD, j.CostUnpriced))
+	if j.Unsaved {
+		details = "    UNSAVED /jobs retry · " + strings.TrimSpace(details)
+	}
 	line += "\n" + theme.StyleDim.Render(truncate(details, w))
 	// The agent's own plan, when it kept one. This is the only place a
 	// background job can say what it is part-way through, so it belongs

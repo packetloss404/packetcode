@@ -298,7 +298,7 @@ func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, t
 		computerID = activeComputer.ID
 		workspaceIdentity = computerWorkspaceIdentity(*activeComputer)
 		remotePrompt = fmt.Sprintf(
-			"\n\n# Active Packet Computer\nAll foreground workspace file and shell tools operate on SSH computer %q inside %s. Paths are relative to that remote root. Background agents and workflows inherit this computer unless explicitly targeted from a local session; every remote job gets its own SSH connection, and write jobs require an isolated remote Git worktree. Remote code-intelligence tools, local hooks, and /undo are unavailable. Remote execution lasts only while this PacketCode process and its SSH connections remain alive; it does not reconnect after restart.",
+			"\n\n# Active Packet Computer\nAll foreground workspace file and shell tools operate on SSH computer %q inside %s. Paths are relative to that remote root. Background agents and workflows inherit this computer unless explicitly targeted from a local session; every remote job leases an exclusive SSH connection, and write jobs require an isolated remote Git worktree. Remote code-intelligence tools, local hooks, and /undo are unavailable. Remote execution lasts only while this PacketCode process and its SSH connections remain alive; it does not reconnect after restart.",
 			activeComputer.Name, root)
 	}
 	runtime, err := buildPacketRuntime(context.Background(), packetRuntimeConfig{
@@ -376,6 +376,8 @@ func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, t
 		return nil, disabledComputersError()
 	}
 	if cfg.PacketComputers.IsEnabled() {
+		connections := computers.NewSSHManager()
+		runtime.AddCleanup(func() error { connections.Close(); return nil })
 		lookupComputer := func(selector string) (computers.Computer, bool, error) {
 			// /computers may update the durable registry after startup. Resolve
 			// placement from a fresh snapshot so a newly registered target works
@@ -420,13 +422,14 @@ func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, t
 				return nil, fmt.Errorf("reload computer registry: %w", lookupErr)
 			}
 			if !ok {
+				connections.Invalidate(ws.ComputerID)
 				return nil, fmt.Errorf("computer id %q is no longer registered", ws.ComputerID)
 			}
-			if current := computerWorkspaceIdentity(computer); current != ws.Identity {
-				return nil, fmt.Errorf("computer %q endpoint or registered root changed after this job was bound", computer.Name)
+			if current := computerWorkspaceIdentity(computer); current != ws.Identity || computer.Policy != ws.Policy || !computer.Reachable() {
+				connections.Invalidate(ws.ComputerID)
+				return nil, fmt.Errorf("computer %q endpoint, policy or registered root changed after this job was bound", computer.Name)
 			}
-			computer.ProjectRoots = []string{ws.WorkingDir}
-			return computers.NewSSHBackend(ctx, computer)
+			return connections.Open(ctx, computer, ws.WorkingDir)
 		}
 	}
 	jobsMgr, recovered, err := jobs.NewManager(jobs.Config{
@@ -535,6 +538,7 @@ func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, t
 		Skills:            skillRegistry,
 		PermissionPolicy:  permissionPolicy,
 		WorkingDir:        root,
+		RemoteWorkflows:   runtimeBackend,
 		RemoteWorkspace:   runtimeBackend != nil,
 		ComputerID:        computerID,
 		WorkspaceIdentity: workspaceIdentity,

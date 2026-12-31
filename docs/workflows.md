@@ -6,11 +6,47 @@ ordinary background jobs. Phases and steps run in declaration order; a
 independent, read-only verifier and a hard retry cap. Optional
 [pipeline stages](#pipeline-stages) let you review and confirm groups of phases.
 
+## Runnable examples
+
+The [example library](../examples/workflows/) contains complete version 1
+files. Copy only the template you intend to activate into your project's
+`.packetcode/workflows/` directory. For example, from this repository's root
+on macOS or Linux, run
+
+```sh
+mkdir -p .packetcode/workflows
+cp -i examples/workflows/change-impact.toml .packetcode/workflows/
+```
+
+On Windows, create the same directory and copy the file in Explorer. You
+can also put a file in `~/.packetcode/workflows/` for use across projects.
+Validate it in PacketCode before running it.
+
+```text
+/workflows validate change-impact
+/workflows run change-impact target="the configuration loader"
+```
+
+| Template | What runs | Before starting |
+| --- | --- | --- |
+| [change-impact](../examples/workflows/change-impact.toml) | Three readers trace callers, compatibility and tests. A fourth combines their findings into a plan. | Set `target`. The read-only run starts immediately. |
+| [release-evidence](../examples/workflows/release-evidence.toml) | Three readers gather local evidence. A report and independent verifier check the conclusions. | Set `version`. Confirm each stage separately. One read-only recovery is available. A passing report can still advise holding the release. |
+| [docs-candidate](../examples/workflows/docs-candidate.toml) | A reader finds a broken relative link. After approval one writer prepares a candidate. Two readers and their verifier inspect the same worktree. | Set `document` to a tracked file in a Git project. Review the first finding before confirming stage two. Inspect the resulting worktree before merging anything. |
+
+The last two examples send evidence to the explicitly configured verifier
+(`codex`, `gpt-6.3-astra`). Review that choice and substitute a provider
+and model available to you in the copied file before running it. Validation
+checks structure offline. It does not check account access or spend tokens.
+Use `/workflows receipt <run-id>` to inspect the jobs and
+`/workflows stop <run-id>` to stop before another stage.
+
 ## Commands
 
 ```text
 /workflows
 /workflows list
+/workflows discover
+/workflows receipt <run-id>
 /workflows validate <name>
 /workflows run [--computer <name>] <name> [key=value...]
 /workflows confirm <run-id> <stage-number>
@@ -45,14 +81,52 @@ Definitions are resolved in this order, highest precedence first:
 A malformed higher-precedence file fails loudly; Packetcode never falls back
 to a lower-precedence definition with the same name.
 
-For remote foreground sessions, project-scoped definitions on the server are
-not synchronously scanned over SFTP. Built-ins and local user definitions are
-available; remote project discovery is deferred to an asynchronous loader.
+## Discover a remote project's workflows
 
-Every write-enabled workflow agent still receives its own isolated worktree.
-Later steps receive prior summaries through template bindings, but do not
-automatically share prior filesystem edits. Keep one cohesive mutation in one
-write step; a workflow-scoped shared worktree is a later runtime feature.
+In an SSH foreground session, run `/workflows discover` to refresh a snapshot
+of `.packetcode/workflows` through the current backend. Discovery runs
+asynchronously with a ten-second timeout. It reads regular TOML files with
+simple names and allows up to 32 files, 64 KiB per file and 512 KiB total.
+Refreshing clears the previous snapshot even if discovery fails. Built-ins
+and local user workflows stay available under their ordinary names.
+
+Use `/workflows validate remote/check` to inspect the snapshot of `check.toml`
+and `/workflows run remote/check` to start the approval process. Remote
+definitions always require confirmation on the originating computer. Review
+untrusted prompts, providers and write access before approving. A definition
+without stages receives a single approval stage. Use unique phase names
+and omit `continue_on_error`. A remote file named `review.toml` leaves
+`/workflows run review` unchanged. Refresh explicitly to pick up edits.
+
+## Reading a candidate worktree
+
+Each write-enabled step works in its own isolated Git worktree. Later steps
+receive summaries by default. Set `read_worktree_of` on a read-only step to
+inspect the files from one earlier writer in this run.
+
+```toml
+[[phases.steps]]
+name = "edit"
+bind = "candidate"
+allow_write = true
+prompt = "Correct the broken README link."
+
+[[phases.steps]]
+name = "inspect"
+read_worktree_of = "candidate"
+mode = "parallel"
+fan_out = ["target exists", "link text matches"]
+prompt = "Inspect the README change for {{.item}} and cite evidence."
+```
+
+The source must be a unique earlier single writer's binding (its name if
+`bind` is omitted). Readers and their verifier see that writer's worktree.
+The manager resolves a successful job within this run. Paths, other runs,
+parallel writers and writable readers are ineligible. If the worktree is
+missing or a writer failed, inspection stops. A reader cannot be resubmitted
+after restart against the project checkout. Nothing merges the candidate
+or grants extra permissions. Use `/workflows receipt <run-id>` to inspect job
+results and any outstanding cancellation.
 
 ## Built-in review
 

@@ -127,6 +127,10 @@ func (a *spawnerAdapter) CollectResults(ctx context.Context, req tools.JobCollec
 			return tools.JobCollection{}, err
 		}
 		if claim != nil {
+			claim.collector = req.ParentJobID
+			if claim.collector == "" {
+				claim.collector = "foreground"
+			}
 			claims = append(claims, claim)
 			batch.Results = append(batch.Results, toToolWaitResult(res))
 		}

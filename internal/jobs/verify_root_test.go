@@ -288,3 +288,38 @@ func TestSpawn_VerifierOpensRecordedRemoteWorktree(t *testing.T) {
 	defer mu.Unlock()
 	assert.Equal(t, []string{remoteWorktree}, opened)
 }
+
+func TestWorkflowReadRootRequiresSameRunAndRecordedWriter(t *testing.T) {
+	mgr, _ := newTestManager(t, &scriptedProvider{turns: scriptedHello()})
+	run := mgr.NewWorkflowGroup(t.Context(), 4, 0)
+	other := mgr.NewWorkflowGroup(t.Context(), 4, 0)
+	writer := &Job{ID: "work0001", State: StateCompleted, AllowWrite: true, workflow: run, ComputerID: "remote"}
+	mgr.mu.Lock()
+	mgr.jobs[writer.ID] = writer
+	mgr.mu.Unlock()
+	req := SpawnRequest{Workflow: run, VerifyWorktreeOf: writer.ID}
+	ws := Workspace{ComputerID: "remote"}
+	_, _, denied := mgr.resolveVerifyRoot(req, ws)
+	require.NotNil(t, denied)
+	mgr.recordWorktreeRoot(writer, "/worktree")
+	b, ok, denied := mgr.resolveVerifyRoot(req, ws)
+	require.Nil(t, denied)
+	require.True(t, ok)
+	require.Equal(t, "/worktree", b.Root)
+	req.Workflow = other
+	_, _, denied = mgr.resolveVerifyRoot(req, ws)
+	require.NotNil(t, denied)
+}
+
+func TestWorktreeReaderCannotResubmitInDefaultRoot(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, saveSnapshot(dir, &Job{
+		ID: "work0001", SessionID: "main-job-work0001", Prompt: "inspect", State: StateRunning,
+		requiresWorktree: true,
+	}))
+	mgr, _ := newTestManager(t, &scriptedProvider{turns: scriptedHello()}, func(cfg *Config) { cfg.JobsDir = dir })
+	require.Empty(t, mgr.RecoveredResubmittable())
+	_, err := mgr.Resubmit("work0001")
+	require.NotNil(t, err)
+	require.Equal(t, "verify_root_denied", err.Code)
+}

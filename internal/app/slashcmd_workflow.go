@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 	"github.com/packetcode/packetcode/internal/workflow"
 )
 
@@ -37,6 +38,20 @@ func (a *App) handleWorkflowCommand(args []string) (tea.Model, tea.Cmd) {
 	}
 
 	switch strings.ToLower(args[0]) {
+	case "discover":
+		return a.discoverWorkflows()
+	case "receipt":
+		if len(args) != 2 {
+			a.conversation.AppendSystem("usage /workflows receipt <id>")
+			return a, nil
+		}
+		run, found := a.workflow.Get(args[1])
+		if !found {
+			a.conversation.AppendSystem("Workflow run not found.")
+			return a, nil
+		}
+		a.conversation.AppendSystem(a.deps.Config.OutputFilter().Text(formatWorkflowReceipt(run)))
+		return a, nil
 	case "list", "ls":
 		return a.handleWorkflowList()
 	case "run", "start":
@@ -124,6 +139,10 @@ func (a *App) handleWorkflowRun(args []string) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem("workflows run: missing name. available: " + strings.Join(names, ", "))
 		return a, nil
 	}
+	if strings.HasPrefix(name, "remote/") && (!a.deps.RemoteWorkspace || opts.Computer != "") {
+		a.conversation.AppendSystem("Remote project workflows run only on their originating SSH workspace.")
+		return a, nil
+	}
 	wf, err := a.workflowLoader.Load(name)
 	if err != nil {
 		a.conversation.AppendSystem("workflows run: " + err.Error())
@@ -197,6 +216,8 @@ func (a *App) workflowPreview(wf workflow.Workflow) string {
 				}
 				if step.Agent.AllowWrite {
 					access = "write · isolated worktree"
+				} else if step.ReadWorktreeOf != "" {
+					access = fmt.Sprintf("read-only · worktree from %q", step.ReadWorktreeOf)
 				}
 				fmt.Fprintf(&b, "\n  %q / %q · %s · %s · %q/%q · %q", phase.Name, step.Name, access, mode,
 					cmp.Or(step.Agent.Provider, "default"), cmp.Or(step.Agent.Model, "default"), step.Agent.Prompt)
@@ -466,4 +487,45 @@ func firstLine(s string) string {
 		return strings.TrimSpace(s[:i])
 	}
 	return strings.TrimSpace(s)
+}
+
+func formatWorkflowReceipt(run workflow.RunSnapshot) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Workflow %s · %q · %s\nWorkspace %q", run.ID, run.Workflow, run.State, workflowRunTarget(run))
+	if run.ComputerID != "" {
+		fmt.Fprintf(&b, " (%q)", run.ComputerID)
+	}
+	fmt.Fprintf(&b, " · %q", run.WorkingDir)
+	if run.FirstFailure != "" {
+		fmt.Fprintf(&b, "\nFirst failure · %s", truncOneLine(run.FirstFailure, 400))
+	} else if run.Err != "" {
+		fmt.Fprintf(&b, "\nOutcome · %s", truncOneLine(run.Err, 400))
+	}
+	if len(run.UnconfirmedJobIDs) > 0 {
+		fmt.Fprintf(&b, "\nUnconfirmed at deadline · %s", strings.Join(run.UnconfirmedJobIDs, ", "))
+	}
+	var stops []string
+	for _, job := range run.JobReceipts {
+		if job.Stopping {
+			stops = append(stops, job.JobID)
+		}
+	}
+	fmt.Fprintf(&b, "\nStill stopping · %s", cmp.Or(strings.Join(stops, ", "), "none"))
+	for _, job := range run.JobReceipts {
+		fmt.Fprintf(&b, "\n  %s · %s", job.JobID, job.State)
+		if job.ParentID != "" {
+			fmt.Fprintf(&b, " · parent %s", job.ParentID)
+		}
+		if job.State.IsTerminal() {
+			if job.DeliveredTo != "" {
+				fmt.Fprintf(&b, " · delivered to %s", job.DeliveredTo)
+			} else {
+				fmt.Fprintf(&b, " · result %s", job.Status.String())
+			}
+		}
+		if job.Unsaved {
+			b.WriteString(" · UNSAVED")
+		}
+	}
+	return terminaltext.Clean(b.String())
 }

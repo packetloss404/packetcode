@@ -23,6 +23,7 @@ type Checkpoint struct {
 	epoch  uint64
 	depth  int
 	shadow int
+	totals coverageTotals
 }
 
 func (b *BackupManager) Checkpoint() Checkpoint {
@@ -32,7 +33,7 @@ func (b *BackupManager) Checkpoint() Checkpoint {
 }
 
 func (b *BackupManager) checkpoint() Checkpoint {
-	return Checkpoint{b, b.epoch, len(b.stack), b.work.offset + len(b.work.batches)}
+	return Checkpoint{b, b.epoch, len(b.stack), b.work.offset + len(b.work.batches), b.work.totals}
 }
 
 // RecordWrite records the intended post-image, never a later read of a file
@@ -85,6 +86,10 @@ func (p Checkpoint) Paths() []string {
 	b := p.owner
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return p.paths()
+}
+
+func (p Checkpoint) paths() []string {
 	if !p.valid() {
 		return nil
 	}
@@ -159,7 +164,7 @@ func readImage(root *os.Root, name string, limit int64) ([]byte, os.FileMode, er
 		return nil, 0, errors.New("missing or non-regular file")
 	}
 	if st.Size() > limit {
-		return nil, 0, errors.New("file rewind exceeds 32 MiB limit")
+		return nil, 0, errCheckpointBudget
 	}
 	f, err := root.Open(name)
 	if err != nil {

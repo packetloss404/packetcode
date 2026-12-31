@@ -73,6 +73,10 @@ func (a *App) handleSessionsCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	if sub == "health" {
+		a.conversation.AppendSystem(sessionHealth(a.deps.Sessions.Health(), a.deps.CostTracker))
+		return a, nil
+	}
 	if sub == "" {
 		summaries, problems, listErr := a.deps.Sessions.ListWithProblems()
 		if listErr != nil {

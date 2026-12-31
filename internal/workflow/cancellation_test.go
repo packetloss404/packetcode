@@ -101,6 +101,8 @@ func TestWorkflowBoundedCancellation(t *testing.T) {
 				if cause == "sibling failure" {
 					require.Contains(t, done.Err, step.Agents[1].JobID)
 					require.Contains(t, done.Err, "scripted failure")
+					require.Contains(t, done.FirstFailure, step.Agents[1].JobID)
+					require.NotContains(t, done.FirstFailure, step.Agents[0].JobID)
 				} else {
 					require.Equal(t, jobs.StateCancelled, step.Agents[1].Job.State)
 					require.NotContains(t, done.Err, step.Agents[1].JobID)
@@ -116,6 +118,9 @@ func TestWorkflowBoundedCancellation(t *testing.T) {
 				late, _ := e.Get(run.ID)
 				require.Equal(t, done.Err, late.Err)
 				require.Equal(t, done.UnconfirmedJobIDs, late.UnconfirmedJobIDs)
+				require.Len(t, done.JobReceipts, 3)
+				require.True(t, done.JobReceipts[0].Stopping)
+				require.False(t, late.JobReceipts[0].Stopping)
 			})
 		})
 	}

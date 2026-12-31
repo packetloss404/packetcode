@@ -208,8 +208,9 @@ func (e *Engine) drive(ctx context.Context, run *Run, wf Workflow) {
 		e.emit(run)
 	}
 
-	steps := map[string]string{} // bound step summaries for templating
-	var firstErr error           // first step error seen (fail-fast trigger and run error)
+	steps := map[string]string{}            // bound step summaries for templating
+	trees := map[string]verifierWorkspace{} // successful writers in this run only
+	var firstErr error                      // first step error seen (fail-fast trigger and run error)
 
 outer:
 	for pi, ph := range wf.Phases {
@@ -247,7 +248,10 @@ outer:
 				}
 				break outer
 			}
-			sr := e.runStep(ctx, run, pi, si, st, wf.Inputs, steps)
+			sr := e.runStep(ctx, run, pi, si, st, wf.Inputs, steps, trees[st.ReadWorktreeOf])
+			if sr.Err == nil && st.Agent.AllowWrite && normalizeMode(st.Mode) == StepSingle {
+				trees[st.BindKey()] = workspaceForVerifier(sr.Agents)
+			}
 
 			// Only the bundled synthesis gets more than display summaries.
 			// A TOML workflow can use the same name and bindings.
@@ -310,6 +314,7 @@ func (e *Engine) runStep(
 	pi, si int,
 	st Step,
 	inputs, steps map[string]string,
+	shared verifierWorkspace,
 ) StepResult {
 	mode := normalizeMode(st.Mode)
 	verification := VerificationUnverified
@@ -318,6 +323,11 @@ func (e *Engine) runStep(
 	}
 	sr := StepResult{Step: st.Name, Mode: mode, Verification: verification}
 	publish := func() { e.publishStep(run, pi, si, sr) }
+	if st.ReadWorktreeOf != "" && shared.WorktreeJobID == "" {
+		sr.Err = fmt.Errorf("step %q: no successful worktree for %q", st.Name, st.ReadWorktreeOf)
+		publish()
+		return sr
+	}
 
 	maxAttempts := st.Retry.Max + 1
 	lastVerifyReason := ""
@@ -346,7 +356,7 @@ func (e *Engine) runStep(
 		attempt := AttemptResult{Number: attemptNumber}
 		if !verifierOnly {
 			attempt = e.runWorkAttempt(
-				ctx, run, st, inputs, steps, attemptNumber, lastVerifyReason,
+				ctx, run, st, inputs, steps, shared, attemptNumber, lastVerifyReason,
 				progress,
 			)
 			sr.Agents = append([]jobs.Result(nil), attempt.Agents...)
@@ -392,8 +402,12 @@ func (e *Engine) runStep(
 		if strings.TrimSpace(workEvidence) == "" {
 			workEvidence = "(the work agents returned no evidence)"
 		}
+		workspace := shared
+		if workspace.WorktreeJobID == "" {
+			workspace = workspaceForVerifier(sr.Agents)
+		}
 		verifierResult, verifierID, verifierErr := e.runVerifier(
-			ctx, run, st, inputs, steps, workEvidence, workspaceForVerifier(sr.Agents), attemptNumber,
+			ctx, run, st, inputs, steps, workEvidence, workspace, attemptNumber,
 			func(id string) {
 				sr.Attempts[len(sr.Attempts)-1].VerifierJobID = id
 				publish()
@@ -484,6 +498,7 @@ func (e *Engine) runWorkAttempt(
 	run *Run,
 	st Step,
 	inputs, steps map[string]string,
+	shared verifierWorkspace,
 	attemptNumber int,
 	previousVerifyReason string,
 	onProgress func(AttemptResult),
@@ -531,14 +546,18 @@ func (e *Engine) runWorkAttempt(
 				attemptNumber, previousVerifyReason,
 			)
 		}
+		if shared.WorktreeJobID != "" {
+			prompt += fmt.Sprintf("\n\nYour read-only workspace is the isolated git worktree from job %s. Inspect the files directly.", shared.WorktreeJobID)
+		}
 		snap, spawnErr := e.spawn(run, jobs.SpawnRequest{
-			Summarized:   st.Agent.summarized,
-			EvidenceOnly: st.Agent.evidenceOnly,
-			Prompt:       prompt,
-			Provider:     st.Agent.Provider,
-			Model:        st.Agent.Model,
-			SystemPrompt: st.Agent.SystemPrompt,
-			AllowWrite:   st.Agent.AllowWrite,
+			EvidenceOnly:     st.Agent.evidenceOnly,
+			VerifyWorktreeOf: shared.WorktreeJobID,
+			Summarized:       st.Agent.summarized,
+			Prompt:           prompt,
+			Provider:         st.Agent.Provider,
+			Model:            st.Agent.Model,
+			SystemPrompt:     st.Agent.SystemPrompt,
+			AllowWrite:       st.Agent.AllowWrite,
 		})
 		if spawnErr != nil {
 			return finish(fmt.Errorf("step %q: spawn failed: %w", st.Name, spawnErr))
@@ -903,6 +922,9 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 
 		TruncatedReviewJobIDs: slices.Clone(run.truncatedReviewJobIDs),
 	}
+	if run.group != nil {
+		rs.JobReceipts = run.group.Receipts()
+	}
 	if run.confirmation != nil && !run.cancelled {
 		c := *run.confirmation
 		rs.Confirmation = &c
@@ -934,6 +956,15 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 			}
 			if st.Err != nil {
 				ss.Err = st.Err.Error()
+				if rs.FirstFailure == "" {
+					cause := st.Err
+					if timeout, ok := errors.AsType[*unconfirmedExitError](cause); ok {
+						cause = timeout.cause
+					}
+					if cause != nil && !errors.Is(cause, context.Canceled) {
+						rs.FirstFailure = ph.Name + " / " + st.Step + " · " + cause.Error()
+					}
+				}
 			}
 			if len(st.Attempts) == 0 {
 				for _, jid := range st.JobIDs {
@@ -1054,11 +1085,24 @@ func Validate(wf Workflow) error {
 	if err := validateStages(wf); err != nil {
 		return err
 	}
+	bindings := make(map[string]int)
+	writers := make(map[string]bool)
+	for _, ph := range wf.Phases {
+		for _, st := range ph.Steps {
+			bindings[st.BindKey()]++
+		}
+	}
 	for _, ph := range wf.Phases {
 		if len(ph.Steps) == 0 {
 			return fmt.Errorf("workflow %q: phase %q has no steps", wf.Name, ph.Name)
 		}
 		for _, st := range ph.Steps {
+			if source := st.ReadWorktreeOf; source != "" {
+				if st.Agent.AllowWrite || !writers[source] || bindings[source] != 1 {
+					return fmt.Errorf("workflow %q: step %q: read_worktree_of requires a read-only step and a unique earlier single writer", wf.Name, st.Name)
+				}
+			}
+			writers[st.BindKey()] = st.Agent.AllowWrite && normalizeMode(st.Mode) == StepSingle
 			if st.Name == "" {
 				return fmt.Errorf("workflow %q: phase %q has an unnamed step", wf.Name, ph.Name)
 			}

@@ -369,6 +369,15 @@ func (a *App) handleJobsCommand(args []string) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem(renderJobsTable(a.jobs.List()))
 		return a, nil
 	}
+	if args[0] == "retry" {
+		if len(args) != 1 {
+			a.conversation.AppendSystem("usage /jobs retry")
+			return a, nil
+		}
+		saved, failed := a.jobs.RetryUnsaved()
+		a.conversation.AppendSystem(fmt.Sprintf("Job record retry · %d saved · %d still unsaved", saved, failed))
+		return a, nil
+	}
 	if args[0] == "resubmit" {
 		return a.handleJobsResubmit(args[1:])
 	}
@@ -667,6 +676,9 @@ func renderJobsTable(snaps []jobs.Snapshot) string {
 		}
 		fmt.Fprintf(&b, "%-8s %-10s %-12s %-9s %-23s %-6s %-12s %s\n",
 			s.ID, trunc(s.DisplayState(), 10), trunc(target, 12), trunc(rootMode, 9), trunc(prov, 23), age, trunc(tok, 12), prompt)
+		if s.Unsaved {
+			b.WriteString("      UNSAVED · /jobs retry\n")
+		}
 		if wt := worktreeSummary(s); wt != "" {
 			fmt.Fprintf(&b, "      %s\n", wt)
 		}

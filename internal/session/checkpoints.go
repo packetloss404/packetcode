@@ -26,6 +26,8 @@ type captureScope struct {
 }
 
 type commandCapture struct {
+	coverageTotals
+	skipped    map[string]exclusion
 	data       [][]byte
 	size       int
 	edits      []entry
@@ -40,6 +42,7 @@ type shadowBatch struct {
 }
 
 type worktreeHistory struct {
+	totals     coverageTotals
 	generation int
 	marks      map[int]Checkpoint
 	offset     int
@@ -85,7 +88,7 @@ func (m *Manager) BeginFileCheckpoint(ctx context.Context) func() {
 	scope.active = capture
 	return func() {
 		scope.active = nil
-		if len(capture.edits) == 0 && !capture.incomplete {
+		if len(capture.edits) == 0 && !capture.incomplete && len(capture.skipped) == 0 {
 			return
 		}
 		batch := &shadowBatch{edits: capture.edits, incomplete: capture.incomplete}
@@ -94,6 +97,10 @@ func (m *Manager) BeginFileCheckpoint(ctx context.Context) func() {
 			timeout, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
 			if err := batch.store(timeout, filepath.Join(b.base, cur.ID), capture.data); err != nil {
+				for _, e := range batch.edits {
+					name, _ := filepath.Rel(scope.dir, e.original)
+					capture.exclude(name, storagePath)
+				}
 				batch.edits = nil
 				batch.incomplete = true
 			}
@@ -106,7 +113,10 @@ func (m *Manager) BeginFileCheckpoint(ctx context.Context) func() {
 		for i := range batch.edits {
 			batch.edits[i].batch = batch
 		}
-		b.work.append(batch)
+		b.work.totals.add(capture.coverageTotals)
+		if len(batch.edits) > 0 || batch.incomplete {
+			b.work.append(batch)
+		}
 	}
 }
 
@@ -145,13 +155,14 @@ func BeginShellCheckpoint(ctx context.Context) func() {
 	}
 	turn := scope.active
 	before, err := scope.scan(ctx)
+	turn.scanResult(before, err)
 	if err != nil {
-		turn.incomplete = true
 		return func() {}
 	}
 	depth := scope.backups.Depth()
 	return func() {
 		after, err := scope.scan(context.WithoutCancel(ctx))
+		turn.scanResult(after, err)
 		if err != nil || depth != scope.backups.Depth() {
 			turn.incomplete = true
 			return
@@ -161,8 +172,9 @@ func BeginShellCheckpoint(ctx context.Context) func() {
 		ambiguousAdds := false
 		for name, old := range before {
 			newImage, ok := after[name]
-			if !ok && (old.exclude || !missingRegular(scope.dir, name)) {
+			if !ok && (old.exclude != included || !missingRegular(scope.dir, name)) {
 				turn.incomplete = true
+				turn.exclude(name, ambiguousPath)
 				ambiguousAdds = true
 				continue
 			}
@@ -175,20 +187,31 @@ func BeginShellCheckpoint(ctx context.Context) func() {
 				ambiguousAdds = true
 			}
 		}
-		if ambiguousAdds {
-			return
-		}
 		for name, afterImage := range after {
-			if _, ok := before[name]; !ok && !before.excluded(name) {
-				scope.record(turn, depth, name, fileImage{}, afterImage)
+			if _, ok := before[name]; ok {
+				continue
 			}
+			if ambiguousAdds || before.excluded(name) {
+				turn.exclude(name, ambiguousPath)
+				continue
+			}
+			scope.record(turn, depth, name, fileImage{}, afterImage)
 		}
 	}
 }
 
 func (s *captureScope) record(turn *commandCapture, depth int, name string, old, after fileImage) {
-	if old.exclude || after.exclude || turn.size+len(old.data) > maxCheckpointBytes || len(turn.edits) >= maxCheckpointPaths ||
-		s.private(name, old.data) || s.private(name, after.data) {
+	switch {
+	case old.exclude != included || after.exclude != included:
+		// Both scans already counted the skipped paths.
+		turn.incomplete = true
+		return
+	case turn.size+len(old.data) > maxCheckpointBytes || len(turn.edits) >= maxCheckpointPaths:
+		turn.exclude(name, budgetPath)
+		turn.incomplete = true
+		return
+	case s.private(name, old.data) || s.private(name, after.data):
+		turn.exclude(name, privatePath)
 		turn.incomplete = true
 		return
 	}
@@ -225,20 +248,9 @@ func (p Checkpoint) edits() []entry {
 
 // Coverage is presented before confirmation, including when a Git scan failed.
 func (p Checkpoint) Coverage() (shell, incomplete bool) {
-	if p.owner == nil {
-		return false, false
-	}
-	b := p.owner
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if !p.valid() {
-		return false, true
-	}
-	for _, batch := range b.work.batches[p.shadow-b.work.offset:] {
-		shell = shell || len(batch.edits) != 0
-		incomplete = incomplete || batch.incomplete
-	}
-	return shell, incomplete
+	report := p.Report()
+	return report.Shell, report.Incomplete
+
 }
 
 func missingRegular(dir, name string) bool {

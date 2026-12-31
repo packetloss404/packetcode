@@ -96,3 +96,35 @@ func (t *Tracker) Receipts(limit int) []Receipt {
 	slices.Reverse(out)
 	return out
 }
+
+// SavedSession reads the durable aggregate even if another process has
+// written the tally since this window opened. Recent receipts are capped,
+// so their sum is never a substitute for a session total. Do not run
+// pricing callbacks or reprice legacy entries as part of a health check.
+func (t *Tracker) SavedSession(id string) (e Entry, found, pending bool, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	pending = len(t.pending) != 0
+	y, err := Load(t.path)
+	if err != nil {
+		return e, false, pending, err
+	}
+	s, found := y.Sessions[id]
+	if !found {
+		return e, false, pending, nil
+	}
+	e = Entry{SessionID: id, Input: s.Input, Output: s.Output, CacheCreation: s.CacheCreation, CacheRead: s.CacheRead}
+	var quoted QuotedUsage
+	for _, bucket := range s.UsageByModel {
+		if q := bucket.Quoted; q != nil {
+			quoted.Input += q.Input
+			quoted.Output += q.Output
+			quoted.CacheCreation += q.CacheCreation
+			quoted.CacheRead += q.CacheRead
+			e.USD += q.USD
+			e.Unpriced = e.Unpriced || q.Unpriced
+		}
+	}
+	e.Unpriced = e.Unpriced || quoted.Input != s.Input || quoted.Output != s.Output || quoted.CacheRead != s.CacheRead || quoted.CacheCreation != s.CacheCreation
+	return e, true, pending, nil
+}

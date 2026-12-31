@@ -206,3 +206,29 @@ func (g *WorkflowGroup) budgetErrorLocked() error {
 	}
 	return nil
 }
+
+// WorkflowReceipt excludes prompts and results. Only a saved collection
+// records its recipient. Waiting for completion also consumes a result but
+// does not establish delivery to the parent's saved conversation.
+type WorkflowReceipt struct {
+	JobID, ParentID, DeliveredTo string
+	State                        State
+	Status                       ResultStatus
+	Stopping, Unsaved            bool
+}
+
+func (g *WorkflowGroup) Receipts() []WorkflowReceipt {
+	m := g.manager
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]WorkflowReceipt, 0, len(g.members))
+	for _, j := range g.members {
+		_, unsaved := m.failedWrites.Load(j.ID)
+		out = append(out, WorkflowReceipt{
+			JobID: j.ID, ParentID: j.ParentJobID, DeliveredTo: j.deliveredTo,
+			State: j.State, Status: j.ResultStatus, Unsaved: unsaved,
+			Stopping: !j.State.IsTerminal() && (g.draining || j.CancelRequest != CancelRequestNone),
+		})
+	}
+	return out
+}

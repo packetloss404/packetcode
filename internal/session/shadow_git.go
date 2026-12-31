@@ -21,16 +21,17 @@ import (
 )
 
 type fileImage struct {
-	mode            os.FileMode
-	digest          [sha256.Size]byte
-	exists, exclude bool
-	data            []byte
+	mode    os.FileMode
+	digest  [sha256.Size]byte
+	exists  bool
+	exclude exclusion
+	data    []byte
 }
 type worktreeImages map[string]fileImage
 
 func (images worktreeImages) excluded(name string) bool {
 	for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
-		if images[dir].exclude {
+		if images[dir].exclude != included {
 			return true
 		}
 	}
@@ -141,14 +142,18 @@ func (s *captureScope) scan(ctx context.Context) (worktreeImages, error) {
 				return nil, ctx.Err()
 			}
 			if len(files) >= maxCheckpointPaths {
-				return nil, errors.New("too many checkpoint paths")
+				return nil, errCheckpointPaths
 			}
 			name := filepath.Clean(filepath.FromSlash(raw))
 			if !filepath.IsLocal(name) || name == "." || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 				return nil, errors.New("invalid checkpoint path")
 			}
 			if ignored || privateName(name) || pathWithinDir(privateDir, filepath.Join(s.dir, name)) {
-				files[name] = fileImage{exclude: true}
+				reason := privatePath
+				if ignored {
+					reason = ignoredPath
+				}
+				files[name] = fileImage{exclude: reason}
 				continue
 			}
 			info, err := root.Lstat(name)
@@ -159,7 +164,11 @@ func (s *captureScope) scan(ctx context.Context) (worktreeImages, error) {
 				return nil, err
 			}
 			if !info.Mode().IsRegular() || info.Size() > maxCheckpointBytes || checkParents(root, name) != nil {
-				files[name] = fileImage{exclude: true}
+				reason := unsupportedPath
+				if info.Size() > maxCheckpointBytes {
+					reason = budgetPath
+				}
+				files[name] = fileImage{exclude: reason}
 				continue
 			}
 			data, mode, err := readImage(root, name, remaining)
