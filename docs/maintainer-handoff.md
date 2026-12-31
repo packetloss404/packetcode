@@ -594,13 +594,15 @@ of missing rates.
 
 Follow the [P1 order](backlog.md#agreed-implementation-order).
 [ACP usage reporting](backlog.md#1-session-ownership-and-accounting),
-[workflow workspace identity](../internal/workflow/workspace_test.go) and
+[workflow workspace identity](../internal/workflow/workspace_test.go),
+[first workflow failure reporting](../internal/workflow/engine_test.go) and
 [parser cancellation checks](backlog.md#3-provider-reliability) are complete.
-Start with [the first workflow failure](backlog.md#2-workflow-cancellation-and-child-results)
-(5a). Fail the middle child of a parallel step and check that the run reports
-its error even when an earlier sibling is cancelled.
-Keep cancellation, budgets and result delivery
-separately testable (5b–6c). Finish 7, 9 and 10 before [v0.10.0](backlog.md#release-v0100).
+Start with [bounded workflow cancellation](backlog.md#2-workflow-cancellation-and-child-results)
+(5b). Hold one child open after a sibling fails or the user stops the run.
+Check that the engine returns within the cancellation deadline and reports
+the unconfirmed job ID alongside any original failure.
+Keep nested budgets and result delivery separately testable (5c–6c).
+Finish 7, 9 and 10 before [v0.10.0](backlog.md#release-v0100).
 Correct the offline manual's pipeline guidance during release preparation.
 
 [P2](backlog.md#p2-product-improvements) starts with Zed.

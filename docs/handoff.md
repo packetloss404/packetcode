@@ -31,11 +31,20 @@ cover explicit and inherited targets, partial fan-out, retries, verifiers
 and both recovery choices. A missing or changed target stops the run
 before the next job enters the queue.
 
-**Next up is [P1 item 5a, first workflow failure](backlog.md#2-workflow-cancellation-and-child-results).**
+**[P1 item 5a, first workflow failure](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+Running the [fan-out tests](../internal/workflow/engine_test.go) against
+the engine from `6b0ed48` reproduced the same error in both cases. The run
+named the first cancelled sibling. The step and run now name the middle
+job and show its provider error when it fails. When the user cancels the
+last job individually, both name that job even after all three are cancelled.
+Both tests passed 30 times each on macOS with `-race -count=10 -cpu=1,2,4`.
+
+**Next up is [P1 item 5b, bounded cancellation](backlog.md#2-workflow-cancellation-and-child-results).**
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
-Local fixtures reproduced a cancelled sibling hiding the first failure
-and lost citations during review synthesis.
+Test a child that ignores cancellation. Preserve the original error and
+identify any child whose exit remains unconfirmed. The local fixture for
+lost citations during review synthesis remains open under 6c.
 
 ## December 17 Savant review follow-up
 

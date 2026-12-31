@@ -373,9 +373,42 @@ func TestEngine_FanOutFailureCancelsSiblings(t *testing.T) {
 	run, err := e.Start(context.Background(), wf)
 	require.NoError(t, err)
 	snap := waitRun(t, e, run.ID, RunFailed, 5*time.Second)
-	require.Len(t, snap.Phases[0].Steps[0].Agents, 3)
-	for _, agent := range snap.Phases[0].Steps[0].Agents {
-		require.True(t, agent.Job.State.IsTerminal(), "sibling %s was left running", agent.JobID)
+	step := snap.Phases[0].Steps[0]
+	require.Len(t, step.Agents, 3)
+	require.Equal(t, jobs.StateCancelled, step.Agents[0].Job.State)
+	require.Equal(t, jobs.StateFailed, step.Agents[1].Job.State)
+	require.Equal(t, jobs.StateCancelled, step.Agents[2].Job.State)
+	require.Contains(t, snap.Err, "agent "+step.Agents[1].JobID+" failed")
+	require.Contains(t, snap.Err, "scripted failure")
+	require.Equal(t, snap.Err, step.Err)
+}
+
+// When every job ends up cancelled, only the child stopped independently
+// explains why the engine stopped its siblings.
+func TestEngine_FanOutReportsIndividuallyCancelledChild(t *testing.T) {
+	mgr := newTestManager(t, &fakeProvider{holdOpen: true})
+	e := NewEngine(mgr)
+	defer e.CancelAll()
+	wf := Workflow{Name: "fan-cancel", Phases: []Phase{{Name: "p", Steps: []Step{{
+		Name: "fan", Mode: StepParallel, FanOut: []string{"one", "two", "three"},
+		Agent: AgentSpec{Prompt: "{{.item}}"},
+	}}}}}
+	run, err := e.Start(t.Context(), wf)
+	require.NoError(t, err)
+	testwait.For(t, 3*time.Second, "all three agents registered", func() bool {
+		snap, ok := e.Get(run.ID)
+		return ok && len(snap.Phases[0].Steps[0].Agents) == 3
+	})
+	running, _ := e.Get(run.ID)
+	trigger := running.Phases[0].Steps[0].Agents[2].JobID
+	require.True(t, mgr.Cancel(trigger))
+
+	done := waitRun(t, e, run.ID, RunFailed, 5*time.Second)
+	step := done.Phases[0].Steps[0]
+	require.Contains(t, done.Err, "agent "+trigger+" cancelled")
+	require.Equal(t, done.Err, step.Err)
+	for _, agent := range step.Agents {
+		require.Equal(t, jobs.StateCancelled, agent.Job.State)
 	}
 }
 

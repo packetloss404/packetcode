@@ -99,6 +99,10 @@ Step fields `provider`, `model`, and `system_prompt` override the work agent;
 `allow_write = true` opts that work into the normal write-agent policy and
 worktree behavior. A phase outside a pipeline may set `continue_on_error = true`.
 
+If a parallel job fails, Packetcode cancels the other jobs still running in
+that step. The step and run report the job that triggered cancellation and
+its error. The job list stays in `fan_out` order.
+
 Templates may reference:
 
 | Value | Meaning |

@@ -7,6 +7,8 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- When a parallel workflow job fails, the step and run now identify that job
+  and show its error even if a cancelled sibling appears first in the list.
 - Changing a computer registration can no longer redirect a running
   [workflow](docs/workflows.md#commands). The pipeline preview shows the
   computer and root, and the run stops if the next job would use a different target.

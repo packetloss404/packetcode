@@ -8,8 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–4, 8 and 11 are implemented. Start with reporting the first
-workflow failure (5a), then take 5b–6c, followed by 7, 9 and 10.
+P1 items 1–4, 5a, 8 and 11 are implemented. Start with bounded workflow
+cancellation (5b), then take 5c–6c, followed by 7, 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -26,8 +26,8 @@ the issue locally before changing behavior.
 | 2 | Concurrent session protection | **Done on main.** Two writers must preserve both messages or report a conflict while retaining the unsaved draft. |
 | 3 | Shared cost and configuration writes | **Done on main.** Serialize ledger updates and resets so concurrent writes cannot silently lose receipts. Sugar sign-in must leave a concurrent SubQ effort change intact. |
 | 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | **Implemented.** The run binds its target before preview. A changed or missing target stops the next job before it queues. |
-| 5a | [First workflow failure](#2-workflow-cancellation-and-child-results) | Report the failure that triggered cancellation even when a cancelled sibling appears first. |
-| 5b | Bounded cancellation | Stop waiting for a stuck child within a tested deadline and identify jobs whose exit is unconfirmed. |
+| 5a | [First workflow failure](#2-workflow-cancellation-and-child-results) | **Implemented.** The step and run report the job that triggered sibling cancellation, even when a cancelled sibling appears first. |
+| 5b | [Bounded cancellation](#2-workflow-cancellation-and-child-results) | Stop waiting for a stuck child within a tested deadline and identify jobs whose exit is unconfirmed. |
 | 5c | Nested agent budgets and cancellation | Include grandchild usage in the run budget and propagate cancellation to every descendant. |
 | 6a | Background agent result delivery | Cancel collection before a child finishes. Keep its result available until the parent receives it. |
 | 6b | [Review input](#built-in-review-evidence) | Give all four reviewers the requested diff and identify omissions. |
@@ -222,10 +222,11 @@ record the evidence.
   original target before queuing each job. [Offline tests](../internal/workflow/workspace_test.go)
   change the registration during confirmation, fan-out, verification,
   retry and recovery. No job queues on the replacement.
-- **5a.** Preserve the failure that triggered sibling cancellation. The
-  [fan-out test](../internal/workflow/engine_test.go) already fails the middle
-  child. Assert the reported cause too. It named the first cancelled sibling
-  in the local fixture.
+- **5a. Implemented.** The [engine](../internal/workflow/engine.go) records the
+  triggering result before cancelling siblings and keeps results in declaration
+  order. The [fan-out tests](../internal/workflow/engine_test.go) fail the middle
+  job or cancel the last one independently. Both the step and run identify
+  the triggering job and preserve its reason.
 - **5b.** Add a stuck-child test to bound the wait after cancellation and
   report any unconfirmed outcome.
 - **5c.** Check [nested job ownership](../internal/jobs/manager.go). A child can

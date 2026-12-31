@@ -578,15 +578,12 @@ func (e *Engine) runWorkAttempt(
 		}
 	}
 
-	attempt.Agents = e.waitAll(ctx, ids)
+	results, failure := e.waitAll(ctx, ids)
+	attempt.Agents = results
 	attempt.JobIDs = append([]string(nil), ids...)
-	for _, result := range attempt.Agents {
-		if err := e.agentOutcomeError(st.Name, "agent "+result.JobID, result); err != nil {
-			attempt.Err = err
-			break
-		}
-	}
-	if attempt.Err == nil && len(attempt.Agents) != len(ids) {
+	if failure != nil {
+		attempt.Err = e.agentOutcomeError(st.Name, "agent "+failure.JobID, *failure)
+	} else if len(attempt.Agents) != len(ids) {
 		attempt.Err = fmt.Errorf("step %q: %d of %d agents did not report a result", st.Name, len(ids)-len(attempt.Agents), len(ids))
 	}
 	if onProgress != nil {
@@ -650,7 +647,7 @@ func (e *Engine) runVerifier(
 	if onStarted != nil {
 		onStarted(snap.ID)
 	}
-	results := e.waitAll(ctx, []string{snap.ID})
+	results, _ := e.waitAll(ctx, []string{snap.ID})
 	if len(results) != 1 {
 		return jobs.Result{}, snap.ID, fmt.Errorf("step %q: verifier did not report a result", st.Name)
 	}
@@ -747,15 +744,16 @@ func cloneAttemptResult(attempt AttemptResult) AttemptResult {
 	return out
 }
 
-// waitAll waits for every job id concurrently and returns their results in
-// the original id order, skipping any that never reported (timeout).
-func (e *Engine) waitAll(ctx context.Context, ids []string) []jobs.Result {
+// waitAll returns reported results in the original job order and the first
+// non-success observed by the waiters, which may be later in that order.
+func (e *Engine) waitAll(ctx context.Context, ids []string) ([]jobs.Result, *jobs.Result) {
 	e.mu.Lock()
 	timeout := e.waitTimeout
 	e.mu.Unlock()
 
 	var mu sync.Mutex
 	got := make(map[string]jobs.Result, len(ids))
+	var firstFailure *jobs.Result
 	failed := make(chan struct{}, 1)
 	var wg sync.WaitGroup
 	wg.Add(len(ids))
@@ -784,16 +782,16 @@ func (e *Engine) waitAll(ctx context.Context, ids []string) []jobs.Result {
 			}
 			mu.Lock()
 			got[id] = res
-			mu.Unlock()
-			// Any non-success terminal state trips fail-fast, including one
-			// added after this was written: an unconfirmed outcome is not a
-			// reason to leave sibling agents burning budget.
-			if !res.State.IsSuccess() {
+			// Save the trigger before cancelling siblings. Their cancellation
+			// results may come first in the ordered list returned below.
+			if !res.State.IsSuccess() && firstFailure == nil {
+				firstFailure = &res
 				select {
 				case failed <- struct{}{}:
 				default:
 				}
 			}
+			mu.Unlock()
 		}()
 	}
 	done := make(chan struct{})
@@ -814,7 +812,7 @@ func (e *Engine) waitAll(ctx context.Context, ids []string) []jobs.Result {
 			out = append(out, r)
 		}
 	}
-	return out
+	return out, firstFailure
 }
 
 // Cancel marks the run cancelled, cancels its driver context, and cancels every
