@@ -14,6 +14,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/git"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/testwait"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
@@ -81,7 +82,7 @@ func TestDiffNavigationAndProtection(t *testing.T) {
 func TestReviewUsesActualPatchAndLocalBuiltin(t *testing.T) {
 	r := newTestApp(t)
 	dir := newReviewProject(t, r)
-	req := reviewRequest{slug: "fake", model: "fake-model", staged: true}
+	req := reviewRequest{slug: "fake", model: "fake-model", scope: git.Staged}
 	ready := req.prepare(t.Context(), dir, r.cfg.OutputFilter())
 	require.NoError(t, ready.err)
 	patch := ready.spec.Inputs["patch"]
@@ -98,7 +99,7 @@ func TestReviewUsesActualPatchAndLocalBuiltin(t *testing.T) {
 			require.Contains(t, step.Agent.Prompt, "Omit style nits")
 		}
 	}
-	req.staged, req.untracked, req.nits = false, true, true
+	req.scope, req.nits = includeUntracked, true
 	ready = req.prepare(t.Context(), dir, r.cfg.OutputFilter())
 	require.NoError(t, ready.err)
 	require.Contains(t, ready.spec.Inputs["patch"], "untracked content")

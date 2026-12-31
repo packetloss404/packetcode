@@ -120,7 +120,12 @@ type Workflow struct {
 	Inputs        map[string]string
 	Stages        []Stage
 	Phases        []Phase
+	builtinReview bool
 }
+
+// IsBuiltinReview distinguishes the bundled reviewers from user and project
+// definitions with the same name. Only the bundled prompts receive Git data.
+func (wf Workflow) IsBuiltinReview() bool { return wf.builtinReview }
 
 // RunOptions controls execution placement without changing the reusable
 // workflow definition. Computer is a registered Packet Computer name (or an

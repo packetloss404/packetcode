@@ -907,6 +907,7 @@ git cherry-pick &lt;commit&gt;</code></pre>
 /workflows recover &lt;run-id&gt; &lt;code&gt;
 /workflows stop &lt;run-id&gt;
 /workflows stop all</code></pre>
+        <p>The built-in <code>review</code> gives four reviewers the same filtered local Git patch. It includes staged and unstaged changes by default. Use <code>target=staged</code> or <code>target=unstaged</code> to choose one. The patch covers up to 64 entries and 28 KiB. Packetcode reports omissions by reason. Remote reviews inspect files without a Git diff.</p>
         <p>To add confirmation gates, define <code>[[stages]]</code> with a unique <code>name</code> and a <code>phases</code> list for each stage. Cover all named phases once in declaration order. Leave <code>continue_on_error</code> off. Review the target, inputs, permissions and steps in the preview. Confirm one stage at a time in the originating chat within five minutes. Tool approvals still apply.</p>
         <p>If offered, use the single-use recovery code to retry failed read-only work or an inconclusive verifier within the original limits. Recovery never repeats a write. Stop the run to discard the request. Pending runs end on app exit.</p>
         <p>A built-in <code>review</code> workflow is immediately available. User definitions live in <code>~/.packetcode/workflows/*.toml</code>; local project definitions in <code>.packetcode/workflows/*.toml</code> take precedence. Remote sessions load built-ins plus local user definitions; remote project discovery is deferred so workflow loading does not block the TUI on SFTP.</p>

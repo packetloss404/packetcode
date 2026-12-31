@@ -598,17 +598,23 @@ Follow the [P1 order](backlog.md#agreed-implementation-order).
 [first workflow failure reporting](../internal/workflow/engine_test.go),
 [bounded cancellation](../internal/workflow/cancellation_test.go),
 [nested workflow limits](../internal/workflow/nested_test.go),
-[background agent result delivery](../internal/jobs/collection_test.go) and
+[background agent result delivery](../internal/jobs/collection_test.go),
+[review input](../internal/app/workflow_review_test.go) and
 [parser cancellation checks](backlog.md#3-provider-reliability) are complete.
 For 6a, the [jobs adapter](../internal/jobs/spawner_adapter.go) shares
 result reservations with Agent View injection. The [parent session save](../internal/agent/collection_test.go)
 determines delivery, including for a failed child or a partial reply.
 
-Start with [review input](backlog.md#built-in-review-evidence) (6b).
-Compare the four prompts from `/workflows run review` with the
-[bounded diff from `/review`](../internal/app/slashcmd_review.go). Check
-patch selection and omissions with separate staged and unstaged changes.
-Then test synthesis with a citation beyond the 280-byte summary (6c).
+For 6b, only the bundled reviewers receive the [bounded local diff](../internal/app/slashcmd_review.go).
+Preserve workflow overrides, remote placement and the distinction between
+the workflow view and `/review`'s single summary.
+
+Start with [review synthesis](backlog.md#built-in-review-evidence) (6c).
+Check the final prompt in both commands. The [step binding](../internal/workflow/template.go)
+currently joins [job summaries](../internal/jobs/worker.go) capped at 280
+bytes. Keep those summaries short and pass bounded findings and citations
+separately. Verify a citation beyond byte 280 from each reviewer, plus an
+explicit notice when the evidence is truncated.
 Finish 7, 9 and 10 before [v0.10.0](backlog.md#release-v0100).
 Correct the offline manual's pipeline guidance during release preparation.
 

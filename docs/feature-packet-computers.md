@@ -122,6 +122,10 @@ From a local session, target a registered computer explicitly:
 /workflows run --computer production review target="the deployed checkout"
 ```
 
+The [built-in review](workflows.md#built-in-review) inspects files on the
+selected computer. A request for a Git diff requires a local checkout
+and stops before launching any remote jobs.
+
 Each active remote job owns a separate SSH/SFTP connection so parallel workflow
 agents remain parallel. Read-only jobs inspect the registered root. A
 write-enabled job must create a dedicated remote Git worktree under the remote

@@ -8,8 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–4, 5a–5c, 6a, 8 and 11 are implemented. Start with
-[review input](#built-in-review-evidence) (6b), then take 6c, 7, 9 and 10.
+P1 items 1–4, 5a–5c, 6a–6b, 8 and 11 are implemented. Start with
+[review synthesis](#built-in-review-evidence) (6c), then take 7, 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -30,7 +30,7 @@ the issue locally before changing behavior.
 | 5b | [Bounded cancellation](#2-workflow-cancellation-and-child-results) | **Implemented.** Direct children share a five-second cancellation deadline. The run identifies outstanding jobs and preserves the original failure. |
 | 5c | [Nested agent budgets and cancellation](#2-workflow-cancellation-and-child-results) | **Implemented.** Descendants share the run's agent and token limits and cancellation deadline. Each receipt counts once. |
 | 6a | [Background agent result delivery](#2-workflow-cancellation-and-child-results) | **Implemented.** After cancellation or a failed session save, the next authorized collection can deliver each report once. |
-| 6b | [Review input](#built-in-review-evidence) | Give all four reviewers the requested diff and identify omissions. |
+| 6b | [Review input](#built-in-review-evidence) | **Implemented.** All four reviewers receive the same selected local diff and a count of omissions by reason. |
 | 6c | [Review synthesis](#built-in-review-evidence) | Preserve a finding and citation beyond the 280-byte display summary. Report any truncation. |
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
 | 8 | [Stream cancellation](#3-provider-reliability) | **Verified.** The parser exits on cancellation while its event buffer is full and the consumer has stopped reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
@@ -247,14 +247,15 @@ record the evidence.
 
 #### Built-in review evidence
 
-Two gaps affect P1 item 6. Fix these in the existing four-agent review
-before evaluating the separate [Repository Review proposal](#5-product-proposals).
+Finish the existing four-agent review before evaluating the separate
+[Repository Review proposal](#5-product-proposals).
 
-- **6b.** [`/workflows run review`](../internal/workflow/loader.go) can give
-  read-only reviewers a label such as “the staged diff” without the patch
-  or a Git command tool. Reuse [`/review`'s bounded diff](../internal/app/slashcmd_review.go).
-  In a checkout with staged and unstaged changes, verify all four reviewers
-  receive the requested changes and can identify omitted content.
+- **6b. Implemented.** The [built-in review](workflows.md#built-in-review)
+  shares [`/review`'s filtered patch](../internal/app/slashcmd_review.go).
+  [Offline tests](../internal/app/workflow_review_test.go) inspect all four
+  transcripts for tracked, staged and unstaged selections. Reviewers and
+  synthesis see omission counts by reason. User and project overrides keep
+  their own prompts. Remote runs never receive a local patch.
 - **6c.** Both paths pass [job summaries](../internal/jobs/worker.go) capped at
   280 bytes per reviewer to synthesis. Keep the short display summary and
   supply bounded review evidence separately. Place a finding and a file

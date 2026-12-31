@@ -68,12 +68,24 @@ A temporary Go test with a scripted provider also passed three runs under
 and collected twice. Only the first reply in the saved chat contained
 the child's report.
 
-**Next up is [P1 item 6b, review input](backlog.md#built-in-review-evidence).**
+**[P1 item 6b, review input](backlog.md#built-in-review-evidence) is implemented.**
+At `eaa7fff`, the default, staged and unstaged selections produced twelve
+reviewer prompts without a patch. The [workflow review tests](../internal/app/workflow_review_test.go)
+now check all twelve prompts against saved job transcripts. Each group of
+four receives identical patch data, with protected content filtered out.
+The chat and prompts report omissions by reason. If a listed change
+disappears, it counts as unavailable. The [Git reader](../internal/git/changes.go)
+only runs locally. Remote reviews describe the limits of file inspection.
+A temporary test with 67 staged entries included 64 in a 10,382-byte
+patch. The coverage note identified one protected entry and two beyond
+the entry limit.
+
+**Next up is [P1 item 6c, review synthesis](backlog.md#built-in-review-evidence).**
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
-Use a checkout with staged and unstaged changes. Check that all four reviewers
-receive the requested patch and can identify omissions. Keep the fixture
-for citations lost during review synthesis separate under 6c.
+For both review commands, place a finding and file citation after byte 280
+of each reviewer's reply. Check what reaches the synthesis job. Preserve
+the compact job summary and make any evidence truncation visible.
 
 ## December 17 Savant review follow-up
 

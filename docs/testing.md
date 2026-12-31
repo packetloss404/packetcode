@@ -362,6 +362,12 @@ go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview
   tool time out and check that the parent can collect the late child later.
   Force a [session save conflict](../internal/agent/collection_test.go)
   and check the saved tool message before acknowledging the retry.
+- In the [built-in review tests](../internal/app/workflow_review_test.go),
+  stage one line and add another in the worktree. Check all four saved
+  reviewer prompts for each selection. Verify the patch is identical
+  across reviewers, template syntax stays literal and protected content
+  stays out. Check the omission counts, project boundary, cancellation,
+  file-based overrides and both forms of remote placement.
 - Press `f` on a running agent. Check that credentials split across
   chunks, reasoning and tool arguments stay out of this view and the
   foreground context. Complete the job while following and verify the

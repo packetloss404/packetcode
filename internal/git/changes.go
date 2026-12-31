@@ -186,7 +186,7 @@ func (c Change) Patch(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if len(data) == 0 {
-		return "Change no longer present. Refresh the list.", nil
+		return "", errors.New("change no longer present. Refresh the list")
 	}
 	return string(data), nil
 }

@@ -7,6 +7,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- The built-in `/workflows run review` now gives all four reviewers the
+  selected local Git changes. It reports how many entries were skipped
+  and why. Remote reviews explain when no Git diff is available.
 - Cancelling `collect_agent_results` or failing to save the parent chat
   leaves child reports available for retry. A partial timeout consumes
   only the reports saved in the chat.

@@ -54,6 +54,34 @@ Later steps receive prior summaries through template bindings, but do not
 automatically share prior filesystem edits. Keep one cohesive mutation in one
 write step; a workflow-scoped shared worktree is a later runtime feature.
 
+## Built-in review
+
+The bundled `review` runs four read-only jobs and one synthesis job.
+For a local Git checkout, choose which changes to send to the reviewers.
+
+| Command | Changes under the project root |
+| --- | --- |
+| `/workflows run review` or `/workflows run review target=tracked` | Staged and unstaged changes, labelled separately |
+| `/workflows run review target=staged` | Only changes in the index |
+| `/workflows run review target=unstaged` | Only changes since staging |
+
+`target="the staged diff"` and `target="the unstaged diff"` also work.
+Each reviewer receives the same filtered patch. Preparation tries up to
+64 entries and includes up to 28 KiB of complete patches. The chat,
+reviewers and synthesis job get counts of protected, binary, unavailable
+and over-limit entries. When nothing qualifies, no jobs start. Press
+Esc during preparation to cancel. To include new, non-ignored files,
+use `/review --include-untracked`.
+
+For a subject such as `target="the test suite"`, reviewers can inspect files
+directly. A remote run defaults to file inspection and states that Git
+changes are unavailable. An explicit remote diff request stops before
+launch. Packetcode never sends the local checkout's patch to that run.
+
+A project or user definition named `review` keeps its own prompts and
+inputs. The [`/review` shortcut](manual.md#inspect-and-review-local-changes) always uses the bundled reviewers
+and prints a single summary.
+
 ## Version 1 schema
 
 Every TOML file must declare `schema_version = 1`. Missing versions, newer

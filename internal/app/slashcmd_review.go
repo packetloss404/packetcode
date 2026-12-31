@@ -17,12 +17,17 @@ import (
 	"github.com/packetcode/packetcode/internal/workflow"
 )
 
-const reviewUsage = "/review [--staged|--include-untracked] [--include-nits]"
+const (
+	reviewUsage      = "/review [--staged|--include-untracked] [--include-nits]"
+	includeUntracked = "include-untracked"
+)
 
 type reviewRequest struct {
-	cancel                  context.CancelFunc
-	session, slug, model    string
-	staged, untracked, nits bool
+	cancel               context.CancelFunc
+	session, slug, model string
+	scope                string
+	nits                 bool
+	workflow             *workflow.Workflow // nil for the /review shortcut
 }
 type reviewReady struct {
 	request *reviewRequest
@@ -31,14 +36,66 @@ type reviewReady struct {
 	err     error
 }
 
+func (a *App) runBuiltinReview(wf workflow.Workflow, opts workflow.RunOptions, explicitTarget bool) (tea.Model, tea.Cmd) {
+	scope := git.Tracked
+	if explicitTarget {
+		var err error
+		scope, err = workflowReviewScope(wf.Inputs["target"])
+		if err != nil {
+			a.conversation.AppendSystem("workflows run: " + err.Error())
+			return a, nil
+		}
+		if scope == "" {
+			return a.startWorkflow(wf, opts)
+		}
+	}
+
+	// The Git reader is local. Never prepare a controller-side patch for
+	// a remote run, whether inherited or explicitly placed.
+	if a.deps.RemoteWorkspace || opts.Computer != "" {
+		if explicitTarget {
+			a.conversation.AppendSystem("workflows run: Git diff review requires a local checkout. For remote file inspection use target=\"the deployed checkout\".")
+			return a, nil
+		}
+		wf.Inputs["target"] = "the remote checkout by inspecting files (no Git diff available, state this coverage limit)"
+		a.conversation.AppendSystem("Remote review inspects checked-out files. No Git diff is available.")
+		return a.startWorkflow(wf, opts)
+	}
+	return a.beginReview(&reviewRequest{scope: scope, workflow: &wf})
+}
+
+// Recognize the documented labels and short scope names. Other subjects
+// such as "the test suite" still use the ordinary read-only file tools.
+func workflowReviewScope(target string) (string, error) {
+	label := strings.TrimPrefix(strings.Join(strings.Fields(strings.ToLower(target)), " "), "the ")
+	switch label {
+	case "":
+		return "", errors.New("missing review target. Omit target to review tracked changes")
+	case "staged", "staged diff", "staged changes", "index":
+		return git.Staged, nil
+	case "unstaged", "unstaged diff", "unstaged changes":
+		return git.Unstaged, nil
+	case "tracked", "tracked changes", "tracked diff", "diff", "working tree diff", "working tree changes",
+		"current working tree changes", "current working tree diff", "staged and unstaged changes", "staged and unstaged diff":
+		return git.Tracked, nil
+	}
+	for _, word := range strings.Fields(label) {
+		switch word {
+		case "diff", "staged", "unstaged", "untracked":
+			return "", errors.New("unsupported review scope. Use target=tracked, target=staged or target=unstaged. Use /review --include-untracked to include new files")
+		}
+	}
+	return "", nil
+}
+
 func (a *App) handleReviewCommand(args []string) (tea.Model, tea.Cmd) {
-	r := &reviewRequest{}
+	r := &reviewRequest{scope: git.Tracked}
 	for _, arg := range args {
 		switch {
-		case arg == "--staged" && !r.staged && !r.untracked:
-			r.staged = true
-		case arg == "--include-untracked" && !r.staged && !r.untracked:
-			r.untracked = true
+		case arg == "--staged" && r.scope == git.Tracked:
+			r.scope = git.Staged
+		case arg == "--include-untracked" && r.scope == git.Tracked:
+			r.scope = includeUntracked
 		case arg == "--include-nits" && !r.nits:
 			r.nits = true
 		default:
@@ -47,9 +104,13 @@ func (a *App) handleReviewCommand(args []string) (tea.Model, tea.Cmd) {
 		}
 	}
 	if a.workflow == nil || a.deps.RemoteWorkspace {
-		a.conversation.AppendSystem("review: requires local workflows. Use /workflows run review for remote review.")
+		a.conversation.AppendSystem("review: requires local workflows. Use /workflows run review for remote file inspection.")
 		return a, nil
 	}
+	return a.beginReview(r)
+}
+
+func (a *App) beginReview(r *reviewRequest) (tea.Model, tea.Cmd) {
 	if a.review != nil || a.streaming {
 		a.conversation.AppendSystem("review: wait for the foreground operation to finish")
 		return a, nil
@@ -64,11 +125,40 @@ func (a *App) handleReviewCommand(args []string) (tea.Model, tea.Cmd) {
 	r.cancel, r.session, r.slug, r.model = cancel, cur.ID, p.Slug(), id
 	a.review = r
 	dir, filter := a.deps.WorkingDir, a.deps.Config.OutputFilter()
-	a.conversation.AppendSystem(fmt.Sprintf("Preparing review · 4 read-only agents + synthesis · %s/%s · Esc to cancel", r.slug, id))
+	detail := "4 read-only agents + synthesis"
+	if r.workflow == nil {
+		detail += " · " + r.slug + "/" + id
+	}
+	a.conversation.AppendSystem("Preparing review · " + detail + " · Esc to cancel")
 	return a, func() tea.Msg {
 		defer cancel()
 		return r.prepare(ctx, dir, filter)
 	}
+}
+
+type reviewCoverage struct {
+	included, protected, binary, unavailable, overBudget, overLimit int
+}
+
+// Describe gaps without disclosing paths excluded by the filter.
+func (c reviewCoverage) omissions() string {
+	var reasons []string
+	skipped := 0
+	add := func(n int, label string) {
+		if n > 0 {
+			skipped += n
+			reasons = append(reasons, fmt.Sprintf("%d %s", n, label))
+		}
+	}
+	add(c.protected, "protected")
+	add(c.binary, "binary")
+	add(c.unavailable, "unavailable")
+	add(c.overBudget, "over patch budget")
+	add(c.overLimit, "over entry limit")
+	if skipped == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d included, %d omitted (%s)", c.included, skipped, strings.Join(reasons, ", "))
 }
 
 // Read-only jobs cannot run Git. Give each reviewer the same bounded diff
@@ -77,10 +167,14 @@ func (r *reviewRequest) prepare(ctx context.Context, dir string, filter *redact.
 	result := reviewReady{request: r}
 	target := "staged and unstaged changes"
 	scope := git.Tracked
-	if r.staged {
+	switch r.scope {
+	case git.Staged:
 		scope = git.Staged
 		target = "staged changes"
-	} else if r.untracked {
+	case git.Unstaged:
+		scope = git.Unstaged
+		target = "unstaged changes"
+	case includeUntracked:
 		scope = ""
 		target = "staged, unstaged and untracked changes"
 	}
@@ -95,17 +189,22 @@ func (r *reviewRequest) prepare(ctx context.Context, dir string, filter *redact.
 		return result
 	}
 	var patch strings.Builder
-	count, skipped, attempted := 0, 0, 0
+	var coverage reviewCoverage
+	attempted := 0
 	for _, c := range changes {
-		if c.Group == git.Untracked && !r.untracked {
-			continue
-		}
 		rel := c.ProjectPath
 		if rel == "" {
 			continue
 		}
-		if tools.IsSecretFilePath(c.Path) || c.Stats == "binary" || attempted >= 64 {
-			skipped++
+		switch {
+		case tools.IsSecretFilePath(c.Path):
+			coverage.protected++
+			continue
+		case c.Stats == "binary":
+			coverage.binary++
+			continue
+		case attempted >= 64:
+			coverage.overLimit++
 			continue
 		}
 		attempted++
@@ -115,28 +214,41 @@ func (r *reviewRequest) prepare(ctx context.Context, dir string, filter *redact.
 				result.err = ctx.Err()
 				return result
 			}
-			skipped++
+			coverage.unavailable++
+			continue
+		}
+		if body == "Binary file" {
+			coverage.binary++
 			continue
 		}
 		part := filter.Text(terminaltext.Clean(fmt.Sprintf("\n[%s %q]\n%s\n", c.Group, filepath.ToSlash(rel), body)))
-		if patch.Len()+len(part) > 28<<10 || body == "Binary file" {
-			skipped++
+		if patch.Len()+len(part) > 28<<10 {
+			coverage.overBudget++
 			continue
 		}
 		patch.WriteString(part)
-		count++
+		coverage.included++
 	}
 	if err := ctx.Err(); err != nil {
 		result.err = err
 		return result
 	}
-	if count == 0 {
-		result.err = errors.New("no eligible " + target + " in the project. Check /diff for protected, binary or oversized files")
+	omissions := coverage.omissions()
+	if coverage.included == 0 {
+		result.err = errors.New("no eligible " + target + " in the project. Check /diff")
+		if omissions != "" {
+			result.err = fmt.Errorf("%w · %s", result.err, omissions)
+		}
 		return result
 	}
-	if skipped > 0 {
-		result.note = fmt.Sprintf("Partial review · %d changes included, %d omitted (protected, binary, oversized, unavailable or over budget)", count, skipped)
-		target += fmt.Sprintf(" (partial coverage, %d changes omitted)", skipped)
+	if omissions != "" {
+		result.note = "Partial review · " + omissions
+		target += " (partial coverage, " + omissions + ")"
+	}
+	if r.workflow != nil {
+		result.spec = *r.workflow
+		result.spec.SetReviewPatch(target, patch.String())
+		return result
 	}
 	wf := workflow.PatchReview(target, patch.String(), r.nits)
 	for _, phase := range wf.Phases {
@@ -159,7 +271,7 @@ func (a *App) startReview(msg reviewReady) (tea.Model, tea.Cmd) {
 	cur := a.deps.Sessions.Current()
 	p, model := a.deps.Registry.Active()
 	if cur == nil || cur.ID != r.session || p == nil || p.Slug() != r.slug || model != r.model || a.streaming {
-		a.conversation.AppendSystem("review: session, model or foreground changed. Run /review again.")
+		a.conversation.AppendSystem("review: session, model or foreground changed. Run the review again.")
 		return a, nil
 	}
 	if msg.err != nil {
@@ -172,6 +284,9 @@ func (a *App) startReview(msg reviewReady) (tea.Model, tea.Cmd) {
 	}
 	if msg.note != "" {
 		a.conversation.AppendSystem(msg.note)
+	}
+	if r.workflow != nil {
+		return a.startWorkflow(msg.spec, workflow.RunOptions{})
 	}
 	run, err := a.workflow.Start(context.Background(), msg.spec)
 	if err != nil {

@@ -1224,6 +1224,14 @@ Workflows arrange sequential phases and parallel fan-out over the background job
 
 `/workflow` is also accepted as an alias. Bare `/workflows` opens the run view. In that view, arrows or `j`/`k` move, `Enter`/`o` expands a row, `c` cancels the selected active run, and `Esc`/`q` returns to chat.
 
+The [built-in review](workflows.md#built-in-review) shares the local
+`/review` patch limits. It includes staged and unstaged changes by default.
+Use `target=staged` or `target=unstaged` to select one side of the index.
+All four reviewers receive the patch and any omission counts. A remote
+review inspects files and reports that no Git diff is available.
+Definitions named `review` in your project or home directory keep their
+own behavior.
+
 For a [pipeline](workflows.md) with `[[stages]]`, `run` previews the
 target, inputs, phases, permissions and verification settings before
 starting any jobs. Review the preview in the originating chat. Use the

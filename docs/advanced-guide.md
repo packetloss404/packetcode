@@ -463,6 +463,11 @@ Workflows give repeated orchestration a declarative shape. Phases execute in ord
 
 In a remote foreground session, work agents, retries, and verifiers inherit the active computer. From a local session, `--computer <name>` routes the entire run to one registered computer. Remote sessions load built-in and local user workflow definitions; remote project definition discovery is deferred to avoid blocking the TUI on SFTP. Each write-enabled workflow agent gets a separate worktree, so later steps see its summary rather than unmerged files; use one write step for a cohesive migration.
 
+For the [built-in review](workflows.md#built-in-review), select
+`target=staged` or `target=unstaged` to narrow the default local patch.
+The four reviewers share a patch of up to 28 KiB and see counts of omitted
+entries by reason. Remote reviews inspect files without a Git diff.
+
 Add [stages](workflows.md) to preview the pipeline and confirm each stage
 in the originating chat. A recovery code authorizes only the offered
 read-only retry or verifier check. It cannot replay a write or increase

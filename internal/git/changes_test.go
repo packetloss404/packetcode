@@ -57,6 +57,10 @@ func TestChangesFromSubdirectoryAndLiteralPaths(t *testing.T) {
 			t.Fatalf("bad group %q", change.Group)
 		}
 	}
+	// A stale entry must not count as an included patch in a review.
+	write("file[1].txt", "staged\n")
+	_, err = changes[2].Patch(t.Context())
+	require.Error(t, err)
 	run("add", "file1.txt")
 	_, err = changes[3].Patch(t.Context())
 	require.Error(t, err)

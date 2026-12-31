@@ -660,12 +660,17 @@ successors.
 
 ```text
 /workflows run review
+/workflows run review target=staged
 /workflows run --computer production review
 /workflows run review target="the test suite"
 /workflows validate review
 /workflows list
 /workflows stop all
 ```
+
+The [built-in review](docs/workflows.md#built-in-review) sends four reviewers
+a filtered local patch. It covers staged and unstaged changes by default
+and reports omissions. Remote reviews inspect files without a Git diff.
 
 User workflows live in `~/.packetcode/workflows/*.toml`; local project workflows live in `.packetcode/workflows/*.toml` and take precedence. Remote sessions load built-ins and local user definitions; loading project definitions over SFTP is deferred so the TUI never blocks on workflow discovery.
 Workflow TOML is schema-versioned. Optional step verifiers use a fail-closed

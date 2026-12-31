@@ -132,7 +132,8 @@ func (a *App) handleWorkflowRun(args []string) (tea.Model, tea.Cmd) {
 
 	// Overlay key=value overrides; quote multiword values, e.g.
 	// /workflows run review target="the staged diff".
-	if overrides := parseInputOverrides(inputArgs); len(overrides) > 0 {
+	overrides := parseInputOverrides(inputArgs)
+	if len(overrides) > 0 {
 		if wf.Inputs == nil {
 			wf.Inputs = map[string]string{}
 		}
@@ -141,6 +142,14 @@ func (a *App) handleWorkflowRun(args []string) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if wf.IsBuiltinReview() {
+		_, explicit := overrides["target"]
+		return a.runBuiltinReview(wf, opts, explicit)
+	}
+	return a.startWorkflow(wf, opts)
+}
+
+func (a *App) startWorkflow(wf workflow.Workflow, opts workflow.RunOptions) (tea.Model, tea.Cmd) {
 	if len(wf.Stages) > 0 {
 		session := a.deps.Sessions.Current()
 		if session == nil {

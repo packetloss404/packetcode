@@ -166,6 +166,10 @@ Full logs, diffs, and files remain in the job transcript/worktree rather than be
 /workflows stop all
 ```
 
+The [built-in review](workflows.md#built-in-review) prepares one filtered
+patch for four read-only reviewers. A fifth job receives findings and
+the coverage note. A remote review inspects the checkout without a diff.
+
 Local definitions load in precedence order: built-in, user (`~/.packetcode/workflows/*.toml`), then project (`.packetcode/workflows/*.toml`). A project file with the same name wins. Remote sessions expose built-ins plus local user definitions; remote project workflow discovery is deferred until it can be asynchronous rather than freezing the TUI on SFTP. Malformed higher-precedence files report an error instead of silently falling back.
 
 Write-enabled workflow agents keep the jobs manager's isolation contract: each
