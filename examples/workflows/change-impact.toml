@@ -1,0 +1,30 @@
+schema_version = 1
+name = "change-impact"
+
+[inputs]
+target = "the public entry points documented in README.md"
+
+[[phases]]
+name = "trace"
+
+[[phases.steps]]
+name = "evidence"
+mode = "parallel"
+fan_out = ["callers and interfaces", "persisted data and compatibility", "tests and missing cases"]
+prompt = """
+Trace {{.inputs.target}} from the perspective of {{.item}}.
+Read the implementation and report up to three relevant paths and symbols.
+Distinguish direct evidence from assumptions. Keep the summary concise.
+"""
+
+[[phases]]
+name = "prioritize"
+
+[[phases.steps]]
+name = "plan"
+prompt = """
+Produce an ordered change plan for {{.inputs.target}}. Include dependencies,
+unknowns and a test for each risk. Check critical claims against project files.
+Use the following reviewer summaries as leads.
+{{.steps.evidence}}
+"""

@@ -6,6 +6,40 @@ ordinary background jobs. Phases and steps run in declaration order; a
 independent, read-only verifier and a hard retry cap. Optional
 [pipeline stages](#pipeline-stages) let you review and confirm groups of phases.
 
+## Runnable examples
+
+The [example library](../examples/workflows/) contains complete version 1
+files. Copy only the template you intend to activate into your project's
+`.packetcode/workflows/` directory. For example, from this repository's root
+on macOS or Linux, run
+
+```sh
+mkdir -p .packetcode/workflows
+cp -i examples/workflows/change-impact.toml .packetcode/workflows/
+```
+
+On Windows, create the same directory and copy the file in Explorer. You
+can also put a file in `~/.packetcode/workflows/` for use across projects.
+Validate it in PacketCode before running it.
+
+```text
+/workflows validate change-impact
+/workflows run change-impact target="the configuration loader"
+```
+
+| Template | What runs | Before starting |
+| --- | --- | --- |
+| [change-impact](../examples/workflows/change-impact.toml) | Three readers trace callers, compatibility and tests. A fourth combines their findings into a plan. | Set `target`. The read-only run starts immediately. |
+| [release-evidence](../examples/workflows/release-evidence.toml) | Three readers gather local evidence. A report and independent verifier check the conclusions. | Set `version`. Confirm each stage separately. One read-only recovery is available. A passing report can still advise holding the release. |
+| [docs-candidate](../examples/workflows/docs-candidate.toml) | A reader finds a broken relative link. After approval one writer prepares a candidate. Two readers and their verifier inspect the same worktree. | Set `document` to a tracked file in a Git project. Review the first finding before confirming stage two. Inspect the resulting worktree before merging anything. |
+
+The last two examples send evidence to the explicitly configured verifier
+(`codex`, `gpt-6.3-astra`). Review that choice and substitute a provider
+and model available to you in the copied file before running it. Validation
+checks structure offline. It does not check account access or spend tokens.
+Use `/workflows receipt <run-id>` to inspect the jobs and
+`/workflows stop <run-id>` to stop before another stage.
+
 ## Commands
 
 ```text

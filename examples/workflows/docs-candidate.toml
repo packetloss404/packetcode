@@ -1,0 +1,64 @@
+schema_version = 1
+name = "docs-candidate"
+
+[inputs]
+document = "README.md"
+
+[[stages]]
+name = "Identify one broken reference"
+phases = ["investigate"]
+
+[[stages]]
+name = "Prepare and inspect the isolated change"
+phases = ["correct", "review"]
+
+[[phases]]
+name = "investigate"
+
+[[phases.steps]]
+name = "finding"
+prompt = """
+Check relative file links in {{.inputs.document}}. Identify at most one
+broken link with an unambiguous replacement in the project. Cite the
+location, old link and existing replacement. Say if none qualifies.
+"""
+
+[[phases]]
+name = "correct"
+
+[[phases.steps]]
+name = "edit"
+bind = "candidate"
+allow_write = true
+prompt = """
+In {{.inputs.document}} correct only the single local file link described
+below. Check the target exists first. If the finding is missing, ambiguous
+or stale, leave the file unchanged and explain why. Do not commit or push.
+{{.steps.finding}}
+"""
+
+[[phases]]
+name = "review"
+
+[[phases.steps]]
+name = "inspect"
+read_worktree_of = "candidate"
+mode = "parallel"
+fan_out = ["verify the relative path and target file", "check the anchor text and surrounding instructions"]
+prompt = """
+Read {{.inputs.document}} in the candidate worktree and {{.item}}.
+Cite the location and any remaining problem. Report an unchanged file
+accurately. Treat this writer summary as a claim to check.
+{{.steps.candidate}}
+"""
+
+[phases.steps.verify]
+provider = "codex"
+model = "gpt-6.3-astra"
+pass_contract = "packetcode-workflow-verdict-v1"
+prompt = """
+Inspect {{.inputs.document}} and the target directly. Pass only if the
+reviewers' conclusions match the files and the original finding was resolved
+or correctly declined. Reject any unsupported claim of a successful edit.
+Original finding: {{.steps.finding}}
+"""

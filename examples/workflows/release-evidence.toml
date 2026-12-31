@@ -1,0 +1,51 @@
+schema_version = 1
+name = "release-evidence"
+
+[inputs]
+version = "the next unreleased version"
+
+[[stages]]
+name = "Collect local evidence"
+phases = ["inspect"]
+
+[[stages]]
+name = "Review the readiness report"
+phases = ["report"]
+
+[[phases]]
+name = "inspect"
+
+[[phases.steps]]
+name = "checks"
+mode = "parallel"
+fan_out = ["version and changelog", "build and packaging rules", "test and release instructions"]
+prompt = """
+Inspect {{.item}} for {{.inputs.version}}. Cite files and concrete mismatches.
+Report absent evidence as missing. Never infer that a build or test passed
+from a script or instructions alone.
+"""
+
+[[phases]]
+name = "report"
+
+[[phases.steps]]
+name = "readiness"
+prompt = """
+Write a release checklist for {{.inputs.version}} with evidence, blockers
+and remaining manual checks. Do not claim a release was built or published.
+Verify the cited paths in these summaries before relying on them.
+{{.steps.checks}}
+"""
+
+[phases.steps.verify]
+provider = "codex"
+model = "gpt-6.3-astra"
+pass_contract = "packetcode-workflow-verdict-v1"
+prompt = """
+Check the report for {{.inputs.version}} against the project. Reject
+unsupported claims and omitted blockers. A correct report may recommend
+holding the release. Passing means the report is accurate.
+"""
+
+[phases.steps.retry]
+max = 1
