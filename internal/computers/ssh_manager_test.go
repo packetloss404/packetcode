@@ -17,11 +17,18 @@ type leaseFixture struct {
 	checkErr, opErr                  error
 	checks, closes, writes, commands int
 	started, release                 chan struct{}
+	probe                            func(context.Context) error
 }
 
-func (f *leaseFixture) Root() string                    { return f.root }
-func (f *leaseFixture) checkRoot(context.Context) error { f.checks++; return f.checkErr }
-func (f *leaseFixture) Close() error                    { f.closes++; return nil }
+func (f *leaseFixture) Root() string { return f.root }
+func (f *leaseFixture) checkRoot(ctx context.Context) error {
+	f.checks++
+	if f.probe != nil {
+		return f.probe(ctx)
+	}
+	return f.checkErr
+}
+func (f *leaseFixture) Close() error { f.closes++; return nil }
 func (f *leaseFixture) WriteFile(context.Context, string, []byte) error {
 	f.writes++
 	if f.started != nil {
@@ -140,4 +147,87 @@ func TestSSHManagerRetiresInterruptedLease(t *testing.T) {
 	_, err = m.Open(t.Context(), c, "/project")
 	require.NoError(t, err)
 	require.Len(t, *dials, 2)
+}
+
+func TestSSHManagerRetirementAbortsProbeWithoutRedial(t *testing.T) {
+	for _, trigger := range []string{"close", "invalidate", "replace"} {
+		t.Run(trigger, func(t *testing.T) {
+			m, c, dials := leaseManager(t)
+			b, err := m.Open(t.Context(), c, "/project")
+			require.NoError(t, err)
+			require.NoError(t, b.Close())
+			f := (*dials)[0]
+			started := make(chan context.Context, 1)
+			release := make(chan struct{})
+			f.probe = func(ctx context.Context) error {
+				started <- ctx
+				<-release
+				return io.EOF
+			}
+			done := make(chan error, 1)
+			go func() { _, err := m.Open(t.Context(), c, "/project"); done <- err }()
+			probe := <-started
+			want := 1
+			switch trigger {
+			case "close":
+				m.Close()
+			case "invalidate":
+				m.Invalidate(c.ID)
+			case "replace":
+				changed := c
+				changed.SSHHostFingerprint = "new"
+				replacement, err := m.Open(t.Context(), changed, "/project")
+				require.NoError(t, err)
+				require.NoError(t, replacement.Close())
+				want = 2
+			}
+			probeErr := probe.Err()
+			count := f.closes
+			close(release)
+			require.ErrorIs(t, <-done, net.ErrClosed)
+			require.ErrorIs(t, probeErr, context.Canceled)
+			require.Equal(t, 1, count, "retirement must interrupt the blocked transport")
+			require.Equal(t, 1, f.closes)
+			require.Len(t, *dials, want, "no redial after retirement")
+		})
+	}
+}
+
+func TestSSHManagerRetirementCancelsDialAndRejectsLateSuccess(t *testing.T) {
+	for _, reconnect := range []bool{false, true} {
+		name := "initial dial"
+		if reconnect {
+			name = "replacement dial"
+		}
+		t.Run(name, func(t *testing.T) {
+			m, c, dials := leaseManager(t)
+			if reconnect {
+				b, err := m.Open(t.Context(), c, "/project")
+				require.NoError(t, err)
+				require.NoError(t, b.Close())
+				(*dials)[0].checkErr = io.EOF
+			}
+			started := make(chan context.Context, 1)
+			release := make(chan struct{})
+			late := &leaseFixture{root: "/project"}
+			m.dial = func(ctx context.Context, _ Computer) (managedSSH, error) {
+				started <- ctx
+				<-release
+				return late, nil
+			}
+			done := make(chan error, 1)
+			go func() { _, err := m.Open(t.Context(), c, "/project"); done <- err }()
+			dial := <-started
+			m.Invalidate(c.ID)
+			err := dial.Err()
+			close(release)
+			require.ErrorIs(t, <-done, net.ErrClosed)
+			require.ErrorIs(t, err, context.Canceled)
+			require.Equal(t, 1, late.closes)
+			require.Empty(t, m.active)
+			if reconnect {
+				require.Equal(t, 1, (*dials)[0].closes)
+			}
+		})
+	}
 }
