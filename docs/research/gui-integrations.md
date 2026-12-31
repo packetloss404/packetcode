@@ -149,7 +149,8 @@ python3 scripts/zed-smoke.py /Applications/Zed.app/Contents/MacOS/zed
 2. Send `SMOKE_REJECT` and select **Reject**. The reply showed the rejection.
    The runner checked that only the approved file was created.
 3. Send `SMOKE_WAIT`. Click Stop after `SMOKE_WAITING` appears. The local
-   provider reported `SMOKE_CANCELLED`.
+   provider reported `SMOKE_CANCELLED`. The runner now checks the provider
+   log after Zed exits. A timeout or missing cancellation fails the check.
 4. Open the threads sidebar, start a new chat, then reopen `SMOKE_WRITE`.
    Both tool results were visible. The saved PacketCode session contained
    the approval result, denial and cancelled user prompt. Quit the editor

@@ -84,6 +84,7 @@ func main() {
 			case <-r.Context().Done():
 				fmt.Fprintln(os.Stderr, "SMOKE_CANCELLED")
 			case <-time.After(time.Minute):
+				fmt.Fprintln(os.Stderr, "SMOKE_WAIT_TIMEOUT")
 			}
 			return
 		}
