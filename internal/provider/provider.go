@@ -51,12 +51,18 @@ type ModelPreparer interface {
 	PrepareModel(context.Context, string)
 }
 
+// ModelMetadataReporter distinguishes cached catalog data from display
+// defaults without starting discovery or sending the current prompt.
+type ModelMetadataReporter interface {
+	ModelMetadataKnown(model string) bool
+}
+
 // WindowPreparer runs before an interactive compaction decision. No prompt
 // or session content is sent to fetch a model catalog.
 type WindowPreparer interface {
 	ModelPreparer
+	ModelMetadataReporter
 	NeedsModelPreparation() bool
-	ModelMetadataKnown(model string) bool
 }
 
 // OutputLimiter is implemented only when the adapter can send a per-request

@@ -9,6 +9,7 @@ import (
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/provider/minimax"
+	"github.com/packetcode/packetcode/internal/provider/sugar"
 	"github.com/packetcode/packetcode/internal/testwait"
 )
 
@@ -59,4 +60,13 @@ func TestProviderPreviewReasoningAndTools(t *testing.T) {
 	r.prov.supportsTools = false
 	require.Contains(t, r.app.providerPreview([]string{"fake"}), "unavailable on this model")
 	require.Contains(t, r.app.providerPreview([]string{"minimax"}), "no local default")
+}
+
+func TestColdSugarPreviewDoesNotClaimToolSupport(t *testing.T) {
+	r, _ := preflightRig(t)
+	p := sugar.New("fixture")
+	r.reg.Register(p)
+	report := r.app.providerPreview([]string{p.Slug(), "sugar/conduit"})
+	require.Contains(t, report, "Tool support and window unconfirmed")
+	require.NotContains(t, report, "available under current policy")
 }

@@ -41,7 +41,7 @@ func (a *App) providerPreview(args []string) string {
 		fmt.Fprintf(&out, " / %d", w)
 	}
 	fmt.Fprintf(&out, "\nEligible history · %d messages including %d tool results · reasoning blocks %d eligible, %d omitted", v.Messages, v.ToolResults, v.ReasoningKept, v.ReasoningOmitted)
-	if prep, ok := p.(provider.WindowPreparer); ok && !prep.ModelMetadataKnown(id) {
+	if prep, ok := p.(provider.ModelMetadataReporter); ok && !prep.ModelMetadataKnown(id) {
 		out.WriteString("\nTool support and window unconfirmed. The estimate uses local defaults.")
 	} else if p.SupportsTools(id) {
 		fmt.Fprintf(&out, "\nTools · %d available under current policy", v.Tools)

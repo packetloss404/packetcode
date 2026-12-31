@@ -205,6 +205,13 @@ func (p *Provider) SetRuntimeHooks(hooks RuntimeHooks) {
 func (p *Provider) Pricing(string) (float64, float64) { return 0, 0 }
 func (p *Provider) PricingSource() string             { return "service" }
 
+func (p *Provider) ModelMetadataKnown(modelID string) bool {
+	p.catalogMu.RLock()
+	defer p.catalogMu.RUnlock()
+	_, ok := p.catalog[modelID]
+	return ok
+}
+
 func (p *Provider) ContextWindow(modelID string) int {
 	p.catalogMu.RLock()
 	defer p.catalogMu.RUnlock()

@@ -148,7 +148,7 @@ func searchPreview(result tools.ToolResult) tools.ToolResult {
 // Check even a short chat where compaction cannot run. Metadata is now
 // prepared and the request includes hooks, tools and transient evidence.
 func (a *Agent) checkSourceWindow(p provider.Provider, req provider.ChatRequest) error {
-	if prep, ok := p.(provider.WindowPreparer); ok && !prep.ModelMetadataKnown(req.Model) {
+	if prep, ok := p.(provider.ModelMetadataReporter); ok && !prep.ModelMetadataKnown(req.Model) {
 		return errors.New("unconfirmed model limits. Refresh the provider catalog and preview again")
 	}
 	window := p.ContextWindow(req.Model)
