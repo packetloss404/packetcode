@@ -115,7 +115,7 @@ type Config struct {
 	// iterations on a call that keeps returning the same thing.
 	LoopDetection agent.LoopDetectionConfig
 
-	// OpenBackend returns a fresh independently-owned backend for one remote
+	// OpenBackend returns a fresh independently-owned backend lease for one remote
 	// worker. Local jobs do not call it.
 	OpenBackend BackendOpener
 

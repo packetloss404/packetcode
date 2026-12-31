@@ -364,8 +364,8 @@ func (m *Manager) consumeEvents(j *Job, ctx context.Context, events <-chan agent
 	transcript := snapshotTranscript(sess)
 	artifacts = appendWorktreeArtifactsForBackend(ctx, artifacts, j, runtimeBackend, filter)
 	// A terminal snapshot is an ownership boundary: publish it only after the
-	// job-owned remote transport has been closed. This prevents callers from
-	// observing "completed" while its SSH/SFTP connection is still live.
+	// job has released its exclusive remote backend lease. The connection
+	// may safely serve a later worker after preflight.
 	if runtimeBackend != nil {
 		_ = runtimeBackend.Close()
 	}

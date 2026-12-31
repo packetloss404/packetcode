@@ -43,3 +43,16 @@ unsupported file types, budget skips, ambiguous renames and failed stores.
 Only totals survive the turn. A failed scan or a truncated count means
 additional paths may be missing. Native edits retain their existing backup
 rules. File restore still checks every recorded image for later changes.
+
+## Remote jobs
+
+Remote workers lease an exclusive SSH connection. Concurrent workers and the
+foreground shell remain separate. PacketCode keeps one healthy idle connection
+per computer for up to a minute. A new lease requires the same registration
+and root, plus a fresh SFTP check. A changed registration invalidates the old
+generation, including any old lease returned after the change.
+
+Only the preflight can replace a stale connection. Tool calls, writes and
+commands are never replayed after a lost reply. Check the remote state before
+deciding whether another operation is appropriate. An interrupted or failed
+lease is discarded. Nothing reconnects after PacketCode exits.
