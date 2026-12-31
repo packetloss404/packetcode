@@ -8,8 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–3 and 11 are implemented. Fix the skipped parser test (8)
-next, then take workflow items 4–6, followed by 7, 9 and 10.
+P1 items 1–3, 8 and 11 are implemented. Start with workflow workspace
+identity (4), then take 5a–6c, followed by 7, 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -33,7 +33,7 @@ the issue locally before changing behavior.
 | 6b | [Review input](#built-in-review-evidence) | Give all four reviewers the requested diff and identify omissions. |
 | 6c | [Review synthesis](#built-in-review-evidence) | Preserve a finding and citation beyond the 280-byte display summary. Report any truncation. |
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
-| 8 | [Stream cancellation](#3-provider-reliability) | Make the skipped parser test deterministic and prove the parser exits when the consumer stops reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
+| 8 | [Stream cancellation](#3-provider-reliability) | **Verified.** The parser exits on cancellation while its event buffer is full and the consumer has stopped reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
 | 9 | Reasoning history on provider switches | Replay reasoning only when its origin is known and the destination supports it. |
 | 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | Accept stdio definitions with an omitted transport type. Follow stdio tool pages, bound repeated cursors and verify process cleanup. |
 | 11 | [Signed self-updater](releases.md#self-updates) | **Implemented on main.** Native installation, rollback and restart checks remain part of [release verification](#release-v0100). |
@@ -254,10 +254,9 @@ before evaluating the separate [Repository Review proposal](#5-product-proposals
 ### 3. Provider reliability
 
 - [The parser cancellation test](../internal/provider/openaicompat/cancel_leak_test.go)
-  looks for `openaicompat.parseSSE` in the stack. The method is now
-  `openaicompat.(*Client).parseSSE`. Correcting the name in a temporary test
-  overlay passed ten times on macOS. Make the fixture observe a blocked send
-  deterministically, fail if setup fails and verify exit without draining.
+  uses `testing/synctest` to verify the parser is blocked on a full event
+  channel before cancelling. It requires the parser to return without
+  further reads. See [verification results](handoff.md#december-30-backlog-review).
 - Keep the [SubQ no-replay checks](#subq-delivery-and-multiline-input) in
   the offline suite. The parser cancellation check above remains independent.
 - Test provider switches using synthetic history. Only replay stored

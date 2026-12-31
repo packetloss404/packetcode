@@ -15,10 +15,17 @@ are on main. The [signed updater](releases.md#self-updates) is implemented.
 Keep native updater checks and the offline manual correction in
 [release preparation](backlog.md#release-v0100).
 
-**Next up is [P1 item 8, the skipped parser test](backlog.md#3-provider-reliability).**
-Then follow the [implementation order](backlog.md#agreed-implementation-order)
-and [maintainer handoff](maintainer-handoff.md#recommended-next-work)
-for the [workflow checks](backlog.md#2-workflow-cancellation-and-child-results).
+**[P1 item 8, parser cancellation](backlog.md#3-provider-reliability) is verified.**
+The old test skipped because it searched for an obsolete stack frame.
+The [new test](../internal/provider/openaicompat/cancel_leak_test.go) passed
+300 runs on macOS with `-race -count=100 -cpu=1,2,4` and no skips. Two
+temporary test overlays confirmed that it fails if the parser returns too
+early or if a send ignores cancellation. The provider race suite and the
+SubQ no-replay checks passed. The production parser is unchanged.
+
+**Next up is [P1 item 4, workflow workspace identity](backlog.md#2-workflow-cancellation-and-child-results).**
+Follow the [implementation order](backlog.md#agreed-implementation-order)
+and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
 Local fixtures reproduced a changed target between stages, a cancelled sibling
 hiding the first failure and lost citations during review synthesis.
 
@@ -38,8 +45,8 @@ The interrupted Ollama pull had already been fixed in `7d73d39`.
 **Handoff check.** A clean Windows export of `b51e824` passed those
 seven named tests and `TestPullModelFailsClosed`. The separate
 `TestParseSSE_CancelledConsumerDoesNotStrandTheParser` skipped before
-its assertion. [Parser cancellation](backlog.md#3-provider-reliability)
-still needs a deterministic test. This check used local fixtures only.
+its assertion. The [December 30 follow-up](#december-30-backlog-review)
+records the replacement check. These tests used local fixtures only.
 
 **Review scope.** The [pilot](research/subq-tooling.md#packetcode-repository-review-pilot)
 sampled `7c47775`. Its 793-file request timed out without a review or a
