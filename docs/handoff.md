@@ -89,11 +89,18 @@ allowance. A longer reply keeps its beginning and end, and the chat lists
 the affected job IDs. [Evidence tests](../internal/jobs/review_evidence_test.go)
 cover filtering, UTF-8 boundaries and isolation between runs.
 
-**Next up is [P1 item 7, attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp).**
+**[P1 item 7, attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp) is implemented.**
+At `d312d68`, the [mention test](../internal/app/mentions_test.go) attached
+two aliases to protected dotenv fixtures. Only the alias to `.env.sample`
+now attaches. In the [approval test](../internal/agent/approval_hooks_test.go),
+the hook saw only the proposal and the recording tool ran the blocked edit
+once. The hook now sees the edit after permission checks. A refusal leaves
+one tool result in the chat and skips execution and post-tool hooks.
+
+**Next up is [P1 item 9, reasoning history on provider switches](backlog.md#3-provider-reliability).**
+Use synthetic history to check compatible, incompatible and unknown origins.
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
-Check the resolved attachment target and the final approved tool arguments
-in separate offline tests.
 
 ## December 17 Savant review follow-up
 

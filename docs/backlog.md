@@ -8,9 +8,9 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–4, 5a–5c, 6a–6c, 8 and 11 are implemented. Start with
-[attachment and approval enforcement](#4-tool-boundaries-and-mcp) (7),
-then take 9 and 10.
+P1 items 1–4, 5a–5c, 6a–6c, 7, 8 and 11 are implemented. Start with
+[reasoning history on provider switches](#3-provider-reliability) (9),
+then [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) (10).
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -33,9 +33,9 @@ the issue locally before changing behavior.
 | 6a | [Background agent result delivery](#2-workflow-cancellation-and-child-results) | **Implemented.** After cancellation or a failed session save, the next authorized collection can deliver each report once. |
 | 6b | [Review input](#built-in-review-evidence) | **Implemented.** All four reviewers receive the same selected local diff and a count of omissions by reason. |
 | 6c | [Review synthesis](#built-in-review-evidence) | **Implemented.** The fifth job receives findings and citations beyond the 280-byte display summary. Both commands report shortened replies. |
-| 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
+| 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | **Implemented.** File mentions skip protected symlink targets. Permission rules and pre-tool hooks can each block an edited call before execution. |
 | 8 | [Stream cancellation](#3-provider-reliability) | **Verified.** The parser exits on cancellation while its event buffer is full and the consumer has stopped reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
-| 9 | Reasoning history on provider switches | Replay reasoning only when its origin is known and the destination supports it. |
+| 9 | [Reasoning history on provider switches](#3-provider-reliability) | Replay reasoning only when its origin is known and the destination supports it. |
 | 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | Accept stdio definitions with an omitted transport type. Follow stdio tool pages, bound repeated cursors and verify process cleanup. |
 | 11 | [Signed self-updater](releases.md#self-updates) | **Implemented on main.** Native installation, rollback and restart checks remain part of [release verification](#release-v0100). |
 
@@ -277,10 +277,13 @@ These fixes cover the existing four-agent review. The
 
 ### 4. Tool boundaries and MCP
 
-- Recheck attachment policy on the resolved `@file` target. Verify an
-  allowed-looking alias cannot attach a protected file. Run configured
-  pre-tool checks on the final approved arguments and verify an edited
-  denied command never executes.
+- **7. Implemented.** [File mentions](../internal/app/mentions.go) check
+  both the typed path and the resolved target against the dotenv rules.
+  [Attachment tests](../internal/app/mentions_test.go) keep safe aliases working.
+  [Approval tests](../internal/agent/approval_hooks_test.go) verify that
+  changed arguments pass permission rules before the hooks run again.
+  A denial stops execution and post-tool hooks. Unchanged approvals
+  run each matching pre-tool hook once.
 - The [ACP parser](../internal/acp/server.go) accepts explicit `stdio` but
   rejects an omitted transport type. Cover both before the Zed test. Preserve command
   and environment validation, reject unsupported transports and distinguish

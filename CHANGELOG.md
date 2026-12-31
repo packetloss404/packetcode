@@ -7,6 +7,11 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- `@file` mentions now skip symlinks to protected dotenv files, even
+  when the target is inside the project.
+- When an approver changes tool arguments, Packetcode checks the edit
+  against permission rules and runs matching `pre_tool_use` hooks again.
+  Either check can stop the call. Unchanged approvals run hooks once.
 - `/review` and the built-in `/workflows run review` now send the synthesis
   job up to 7 KiB of each reviewer's final reply. Findings and citations
   beyond the short job summary can reach the final review. The chat

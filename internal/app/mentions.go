@@ -119,7 +119,8 @@ func readMention(raw, root string) (rel, content string, ok bool) {
 		return "", "", false
 	}
 	real, err := filepath.EvalSymlinks(p)
-	if err != nil {
+	// An allowed name can still point at a protected dotenv file inside root.
+	if err != nil || tools.IsSecretFilePath(real) {
 		return "", "", false
 	}
 	relReal, err := filepath.Rel(realRoot, real)

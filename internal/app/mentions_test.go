@@ -103,6 +103,30 @@ func TestExpandFileMentions_RefusesSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestExpandFileMentions_ChecksResolvedDotEnvName(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		alias, target, text string
+	}{
+		{"notes.txt", ".env", "private fixture"},
+		{".env.example", ".env.local", "local fixture"},
+		{"sample.txt", ".env.sample", "public fixture"},
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, tc.target), []byte(tc.text), 0o600))
+		if err := os.Symlink(tc.target, filepath.Join(root, tc.alias)); err != nil {
+			t.Skipf("symlinks unavailable here: %v", err)
+		}
+	}
+
+	prompt := "inspect @notes.txt @.env.example @sample.txt"
+	expanded, attached := expandFileMentions(prompt, root)
+	require.Equal(t, []string{"sample.txt"}, attached)
+	require.NotContains(t, expanded, "private fixture")
+	require.NotContains(t, expanded, "local fixture")
+	require.Contains(t, expanded, "public fixture")
+	require.True(t, strings.HasSuffix(expanded, prompt))
+}
+
 func TestExpandFileMentions_AllowsSymlinkInsideRoot(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "real.go"), []byte("package real"), 0o644))

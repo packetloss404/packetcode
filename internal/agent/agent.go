@@ -8,6 +8,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -567,7 +568,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			// A timeout or skip must release this worker immediately. Fill
 			// the remaining result slots without executing dependent actions.
 			for _, pending := range calls[i+1:] {
-				if _, err := a.rejected(pending, json.RawMessage(pending.Arguments), "not run because a question went unanswered"); err != nil {
+				if _, err := a.rejected(pending, "not run because a question went unanswered"); err != nil {
 					return false, err
 				}
 			}
@@ -684,95 +685,77 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 			})
 	}
 
-	// The agent consults the permission policy itself rather than delegating
-	// it to the Approver. An Approver-side hook for this existed from the same
-	// commit that added policies and was never called from here; the two would
-	// have applied the same policy to the same request, so this is the one
-	// that runs and the other has been removed. Approve is consulted only for
-	// the Ask outcome below.
-	params := json.RawMessage(call.Arguments)
-	// MCP selection is independent of approval mode. A hallucinated call
-	// must never run a hook, ask for approval or reach a hidden server tool.
-	_, mcp := tool.(tools.MCPTool)
-	rejectUnavailable := func() (toolObservation, error) {
-		const reason = "MCP tool unavailable for this request. Check /mcp select and /mcp budget."
+	reject := func(reason string) (toolObservation, error) {
 		events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: reason}
 		shadow.blocked(ctx, call, reason)
-		return a.rejected(call, params, reason)
+		return a.rejected(call, reason)
 	}
+	// A hidden MCP tool must never reach hooks or approval.
+	_, mcp := tool.(tools.MCPTool)
+	const unavailable = "MCP tool unavailable for this request. Check /mcp select and /mcp budget."
 	if mcp && !a.toolRegistry.MCPAvailable(call.Name, a.session.MCPPolicy(), exposure) {
-		return rejectUnavailable()
+		return reject(unavailable)
 	}
+	// Policy and hooks check the same arguments that the tool will receive.
 	request := permissions.Request{
 		Remote:           permissions.RemoteTargetFor(tool),
 		ToolName:         call.Name,
 		RequiresApproval: tool.RequiresApproval(),
-		Params:           params,
+		Params:           json.RawMessage(call.Arguments),
 	}
 	policyResult := a.currentPolicy().Decide(request)
 	diaglog.L().Info("policy.decision",
 		"session", a.currentSessionID(), "tool", diaglog.PermissionTool(call.Name),
 		"decision", string(policyResult.Decision), "profile", string(policyResult.Profile), "matched_rule", policyResult.Rule != nil)
 	if policyResult.Decision == permissions.DecisionDeny {
-		rejection := "permission denied: " + policyResult.Reason
-		events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: rejection}
-		shadow.blocked(ctx, call, rejection)
-		return a.rejected(call, params, rejection)
+		return reject("permission denied: " + policyResult.Reason)
 	}
-	if a.hooks != nil {
-		preOut, preErr := a.hooks.RunPreToolUse(ctx, hooks.ToolPayload{
-			SessionID:  a.currentSessionID(),
-			ToolName:   call.Name,
-			ToolCallID: call.ID,
-			Arguments:  params,
-		})
-		if preErr != nil {
-			rejection := "pre-tool hook blocked " + call.Name + ": " + preErr.Error()
-			if preOut != "" {
-				rejection += "\n" + preOut
-			}
-			events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: rejection}
-			shadow.blocked(ctx, call, rejection)
-			return a.rejected(call, params, rejection)
-		}
+	if reason := a.preToolRejection(ctx, call.ID, request); reason != "" {
+		return reject(reason)
 	}
 	// A clarification always requires an explicit answer. Even an ask rule
 	// cannot convert it into a tool grant. Explicit denies applied above.
 	_, question := tool.(*tools.AskUserTool)
 	if policyResult.Decision == permissions.DecisionAsk && !question {
 		events <- AgentEvent{Type: EventToolApprovalRequested, ToolCall: call}
+		// Keep the checked proposal intact even if the approver edits in place.
 		decision := a.currentApprover().Approve(ctx, ApprovalRequest{
 			Tool:     tool,
 			ToolCall: call,
-			Params:   params,
+			Params:   bytes.Clone(request.Params),
 		})
+		edited := len(decision.EditedParams) > 0 && !bytes.Equal(decision.EditedParams, request.Params)
 		diaglog.L().Info("approval",
 			"session", a.currentSessionID(), "tool", diaglog.PermissionTool(call.Name),
-			"approved", decision.Approved, "edited", len(decision.EditedParams) > 0 && string(decision.EditedParams) != string(params))
+			"approved", decision.Approved, "edited", edited)
 		if !decision.Approved {
 			rejection := decision.Reason
 			if rejection == "" {
 				rejection = "user rejected the proposed action"
 			}
-			events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: rejection}
-			shadow.blocked(ctx, call, rejection)
-			return a.rejected(call, params, rejection)
+			return reject(rejection)
 		}
 		if err := ctx.Err(); err != nil {
 			return toolObservation{}, err
 		}
-		events <- AgentEvent{Type: EventToolCallApproved, ToolCall: call}
+		if edited {
+			call.Arguments = string(decision.EditedParams)
+			request.Params = json.RawMessage(call.Arguments)
+		}
 		if len(decision.EditedParams) > 0 {
-			params = decision.EditedParams
-			request.Params = params
 			editedPolicyResult := a.currentPolicy().Decide(request)
 			if editedPolicyResult.Decision == permissions.DecisionDeny {
-				rejection := "permission denied after approval edit: " + editedPolicyResult.Reason
-				events <- AgentEvent{Type: EventToolCallRejected, ToolCall: call, Text: rejection}
-				shadow.blocked(ctx, call, rejection)
-				return a.rejected(call, params, rejection)
+				return reject("permission denied after approval edit: " + editedPolicyResult.Reason)
 			}
 		}
+		// Approvers often echo the proposal. Only changed arguments need
+		// a second pass through hooks, which may have side effects.
+		if edited {
+			if reason := a.preToolRejection(ctx, call.ID, request); reason != "" {
+				return reject(reason)
+			}
+		}
+		events <- AgentEvent{Type: EventToolCallApproved, ToolCall: call}
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -781,18 +764,17 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	// A reconnect or selection change during hooks/approval invalidates
 	// this request's offer. Wait for a new request with the updated schema.
 	if mcp && !a.toolRegistry.MCPAvailable(call.Name, a.session.MCPPolicy(), exposure) {
-		return rejectUnavailable()
+		return reject(unavailable)
 	}
 	remote := request.Remote.Origin != ""
 	if remote {
 		current := a.currentPolicy().Decide(request)
 		if current.Decision == permissions.DecisionDeny ||
 			(policyResult.Decision == permissions.DecisionAllow && current.Decision != permissions.DecisionAllow) {
-			return rejectUnavailable()
+			return reject(unavailable)
 		}
 	}
-	executedCall := call
-	executedCall.Arguments = string(params)
+	params := request.Params
 	var res tools.ToolResult
 	var finish func(bool) error
 	var delivered bool
@@ -846,13 +828,13 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 			return toolObservation{}, errors.New("web search requires an active turn")
 		}
 		id := data.rememberSearch(res.Content)
-		events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: executedCall, ToolResult: searchPreview(res)}
-		return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content},
+		events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: call, ToolResult: searchPreview(res)}
+		return toolObservation{name: call.Name, arguments: call.Arguments, content: res.Content},
 			a.session.AddMessage(provider.Message{Role: provider.RoleTool, ToolCallID: call.ID, Name: call.Name,
 				Content: "[Web search results were available only during the original turn. Search again for current evidence.]", TransientID: id})
 	}
-	events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: executedCall, ToolResult: res}
-	shadow.toolResult(ctx, executedCall, res)
+	events <- AgentEvent{Type: EventToolCallExecuted, ToolCall: call, ToolResult: res}
+	shadow.toolResult(ctx, call, res)
 	// HTTP MCP has its own bounded, labelled projection. Avoid issuing a
 	// spill handle that could expose a fragment without the trust boundary.
 	// The session's head/tail projection preserves both markers.
@@ -873,7 +855,27 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 		ModelContent: modelContent,
 	})
 	delivered = err == nil
-	return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content, failed: res.IsError}, err
+	return toolObservation{name: call.Name, arguments: call.Arguments, content: res.Content, failed: res.IsError}, err
+}
+
+func (a *Agent) preToolRejection(ctx context.Context, callID string, request permissions.Request) string {
+	if a.hooks == nil {
+		return ""
+	}
+	out, err := a.hooks.RunPreToolUse(ctx, hooks.ToolPayload{
+		SessionID:  a.currentSessionID(),
+		ToolName:   request.ToolName,
+		ToolCallID: callID,
+		Arguments:  request.Params,
+	})
+	if err == nil {
+		return ""
+	}
+	reason := "pre-tool hook blocked " + request.ToolName + ": " + err.Error()
+	if out != "" {
+		reason += "\n" + out
+	}
+	return reason
 }
 
 // captureToolOutput spills oversized output and returns the bounded excerpt the
@@ -889,8 +891,8 @@ func (a *Agent) captureToolOutput(toolName, content string) (string, bool) {
 // rejected records a refusal as the tool-role message the LLM sees and reports
 // that same text as the turn's observation, so a re-proposed and re-refused
 // call still registers as the non-progress it is.
-func (a *Agent) rejected(call provider.ToolCall, params json.RawMessage, reason string) (toolObservation, error) {
-	return toolObservation{name: call.Name, arguments: string(params), content: reason, failed: true},
+func (a *Agent) rejected(call provider.ToolCall, reason string) (toolObservation, error) {
+	return toolObservation{name: call.Name, arguments: call.Arguments, content: reason, failed: true},
 		a.session.AddMessage(provider.Message{
 			Role:       provider.RoleTool,
 			ToolCallID: call.ID,

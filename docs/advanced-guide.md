@@ -732,7 +732,9 @@ timeout_sec = 10
 ```
 
 - `user_prompt_submit`: successful stdout becomes extra prompt context.
-- `pre_tool_use`: a non-zero exit blocks the tool.
+- A non-zero exit from `pre_tool_use` blocks the tool. If an approver edits
+  the arguments, Packetcode rechecks permissions and runs the matching
+  [hooks](hooks-and-statusline.md) again before execution.
 - `post_tool_use`: successful stdout is appended to the result; failures are reported in appended hook output.
 
 Hook and statusline stdout/stderr are capped at 64 KiB.
@@ -776,7 +778,7 @@ Prompt submission during a foreground turn or compaction queues the text. Use
 to manage drafts. Failure or cancellation pauses unsent drafts. Review with
 `/queue`, then `/queue resume` while idle or `/queue clear` to start fresh.
 
-Type `/` for command completion. Use `//` when the intended prompt literally begins with `/`. Type `@` at a token boundary for project-file completion. On submit, selected `@path` mentions expand into bounded, root-scoped file context; the model receives the file contents as part of that turn.
+Type `/` for command completion. Use `//` when the intended prompt literally begins with `/`. Type `@` at a token boundary for project-file completion. When you send the prompt, Packetcode attaches a bounded excerpt of each selected project file. It skips [protected dotenv files](manual.md#file-mentions-with-) even through symlinks.
 
 Provider and tool text is sanitized before rendering: terminal control sequences, mouse-mode toggles, clipboard operations, unsafe control bytes, destructive carriage-return progress rewrites, and malformed split UTF-8 are removed or normalized. This protects terminal state, but it does not make the underlying command safe—the permission policy still matters.
 

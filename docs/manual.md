@@ -297,7 +297,16 @@ Type `@` at a token boundary to search project files. Continue typing to narrow 
 Compare @internal/app/app.go with @internal/jobs/manager.go and explain the handoff.
 ```
 
-The selected file is expanded into bounded context when the prompt is sent. Paths are resolved inside the project root. Completion skips secret files and paths the `@` syntax cannot represent, such as names with spaces. Ask the agent to use `read_file` for a path with spaces. Avoid attaching the same large file repeatedly; it consumes context each time.
+When you send the prompt, Packetcode attaches a bounded excerpt of each
+selected project file. It checks both the name you typed and the resolved
+symlink target. A mention of `.env` or `.env.*` stays in the prompt as
+text without the file contents. The exceptions are `.env.example`,
+`.env.sample`, `.env.template` and `.env.dist`.
+
+Completion skips protected names and paths the `@` syntax cannot represent,
+such as names with spaces. Ask the agent to use `read_file` for a path
+with spaces. Attaching the same large file repeatedly consumes context
+each time.
 
 ### Share a screenshot
 

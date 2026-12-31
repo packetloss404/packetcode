@@ -534,7 +534,7 @@ packetcode sugar login</code></pre>
         <h3 id="mentions-and-commands">File mentions and slash commands</h3>
         <p>Type <code>@</code> at a token boundary to search project files:</p>
         <pre><code>Compare @internal/app/app.go with @internal/jobs/manager.go and explain the handoff.</code></pre>
-        <p>The selected file is expanded into bounded, root-scoped context when the prompt is sent. Avoid repeatedly attaching the same large file because each expansion consumes context.</p>
+        <p>When you send the prompt, Packetcode attaches a bounded excerpt of each selected project file. It checks both the typed name and the resolved symlink target. Mentions of protected files such as <code>.env</code> and <code>.env.local</code> stay in the prompt as text without the file contents.</p>
         <p>Type <code>/</code> for slash-command completion. Use arrows or <kbd>Ctrl</kbd>+<kbd>N</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> to move, <kbd>Tab</kbd> to accept, and <kbd>Esc</kbd> to dismiss. Prefix a literal slash prompt with two slashes:</p>
         <pre><code>//explain why this is not a command</code></pre>
         <p>The model receives <code>/explain why this is not a command</code> as ordinary text.</p>
@@ -1084,7 +1084,7 @@ command = "gofmt -w $(git diff --name-only -- '*.go') 2&gt;/dev/null || true"
 timeout_sec = 10</code></pre>
         <ul>
           <li><code>user_prompt_submit</code>: successful stdout becomes extra prompt context.</li>
-          <li><code>pre_tool_use</code>: non-zero exit blocks the tool call.</li>
+          <li>A non-zero exit from <code>pre_tool_use</code> blocks the tool. If an approver edits the arguments, Packetcode rechecks permissions and runs matching hooks again before execution.</li>
           <li><code>post_tool_use</code>: successful stdout is appended to the result; failures are reported in appended hook output.</li>
         </ul>
 

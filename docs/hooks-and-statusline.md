@@ -103,7 +103,12 @@ Hook fields:
 Hook behavior:
 
 - `user_prompt_submit` runs before the prompt is sent. Successful stdout is injected as extra context.
-- `pre_tool_use` runs before approval/tool execution. A non-zero exit blocks the tool call.
+- `pre_tool_use` runs after permission checks and before approval or execution.
+  If an approver changes the arguments, Packetcode checks permissions again
+  and runs the matching hooks on the edited arguments. Both hook invocations
+  use the same `tool_call_id`. Unchanged arguments run through the hooks
+  once. A permission denial or a non-zero hook exit stops the tool and
+  skips `post_tool_use`.
 - `post_tool_use` runs after a tool returns. Successful stdout is appended to the tool result. Failures are reported in the appended hook output.
 
 Prompt hook stdin:

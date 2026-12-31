@@ -322,6 +322,12 @@ go test -race -count=1 ./internal/app ./internal/agent ./internal/provider/...
 - Run native path tests on Windows and Unix. Cover parent aliases, links
   that leave and re-enter a project, dangling links, replaced directories
   and non-regular files. Unix fixtures include a FIFO.
+- [File mention tests](../internal/app/mentions_test.go) check that an alias
+  can attach a sample file but cannot attach a protected dotenv target.
+- [Approval tests](../internal/agent/approval_hooks_test.go) record the JSON
+  received by a local hook. Check the original and edited arguments,
+  one hook invocation for unchanged approvals and zero executions or
+  post-tool hooks for a denied edit.
 - Compare the model-facing `doctor` report with the CLI. Only the CLI
   probes the host. Try synthetic credentials, malformed URLs and private
   paths. Check for both redaction and absence of unintended writes.
