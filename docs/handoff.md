@@ -1,5 +1,12 @@
 # Audit handoff
 
+## December 31 P2 integration
+
+The 20 [P2 items](backlog.md#p2-product-improvements) are implemented on
+`codex/p2`, based on `10a6d94`. The [integration record](p2-progress.md)
+summarizes peer findings, tests and unverified live behavior. Keep the
+P2 build separate from the v0.10.0 candidate and its release records.
+
 ## December 30 backlog review
 
 **[P1 item 1, ACP usage](backlog.md#1-session-ownership-and-accounting) is implemented.**
@@ -116,7 +123,7 @@ With a disposable two-page server, the built CLI reported two tools via
 `_packetcode/mcp/list` after `session/new` with an omitted type and after
 `session/load` with explicit `stdio`. A repeated cursor failed startup
 without revealing the cursor value. The child exited on both session
-closes and after the failed startup. The Zed check remains in P2.
+closes and after the failed startup. See the subsequent [Zed check](research/gui-integrations.md#disposable-zed-check).
 
 ### v0.10.0 release preparation
 
@@ -141,9 +148,12 @@ with a temporary test key. The installed CLI matched the check binary
 and passed `--version` and `run --help`. Changing the archive caused the
 installer to reject it and preserve the installed copy.
 
-The [release checklist](backlog.md#release-v0100) still requires all three
-native runs at one clean commit. Keep the published screenshots and their
-version labels together until the [post-release refresh](website.md#app-screenshots).
+**December 31 update.** Native release records under `dist/checks` on the
+build machine report success for Windows, Linux and macOS at `10a6d94`
+with Go 1.26.12. Main and its remote tracking branch point to this commit.
+Developer archives are available locally. The stable signing key is
+unavailable. Keep public release and installer verification pending.
+Windows developer installation was deferred. See the [release checklist](backlog.md#release-v0100).
 
 ## December 17 Savant review follow-up
 

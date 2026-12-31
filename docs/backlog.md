@@ -8,10 +8,11 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-All P1 items are implemented. [v0.10.0 preparation](#release-v0100) is
-underway. Continue with [P2](#p2-product-improvements)
-and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
-alongside these batches.
+P1 landed on main. The [v0.10.0 candidate](#release-v0100) passed native
+checks and is held for signing. The separate `codex/p2` branch implements
+the 20 [P2 items](#p2-product-improvements). See the [verification record](p2-progress.md)
+for outstanding live checks. Keep [P3](#p3-evaluations-and-design-decisions)
+and [v1 readiness](#parallel-v1-work) separate from the release candidate.
 
 ## P1 reliability and correctness
 
@@ -44,12 +45,12 @@ the issue locally before changing behavior.
   [pipeline stages](workflows.md#pipeline-stages) as supported. A
   [browser test](../tests/browser/manual.spec.js) checks the instructions
   and feature table together.
-- **Candidate prepared.** The [release notes](../CHANGELOG.md#0100---2026-12-31)
-  include upgrade instructions for v0.9.1 and earlier. The [preflight results](handoff.md#v0100-release-preparation)
-  cover local changes only.
-- Apply the [P0 publication gate](testing.md#publication-gate) to this and every
-  release. Run native checks on Windows, macOS and Linux at the same clean
-  commit, then verify the signed downloads and installers.
+- **Native checks passed.** The macOS, Linux and Windows records agree on
+  `10a6d94`. The [release notes](../CHANGELOG.md#0100---2026-12-31) include
+  upgrade instructions for v0.9.1 and earlier.
+- **Publication pending.** Complete the [publication gate](testing.md#publication-gate)
+  with the release signer, then verify the signed downloads and installers.
+  Developer builds and P2 branch checks do not satisfy the signing gate.
 - Exercise the [updater](testing.md#signed-updates-and-restart) on each platform. Verify
   rollback on failure and saved-chat restart without replaying a prompt.
   Check that session restrictions survive or automatic restart is withheld.
@@ -57,37 +58,37 @@ the issue locally before changing behavior.
 
 ## P2 product improvements
 
-Start with Zed. Review [who can write to ACP input](audit/acp-stdio-2026-12-17.md)
-before connecting an editor or browser. The three [Savant tool designs](#5-product-proposals)
-follow the session, workflow and provider visibility improvements.
+Implementation and peer review are complete on `codex/p2`. Each row links to
+the user flow or its evidence. Live checks still open are marked below.
+The [verification record](p2-progress.md) gives the test scope and limits.
 
-| Order | Work | First useful result |
+| Order | Result | Verification |
 | --- | --- | --- |
-| 1 | [Test Zed compatibility](research/gui-integrations.md#zed-and-delta) | Register `packetcode acp` in Zed with a disposable checkout and local provider. Start and reopen a chat, stream a tool call, approve one edit, deny another and cancel a turn. Check files and saved history. Record versions, setup and gaps. |
-| 2 | Unsaved job indicator | Show failed saves in Agent View and clear the warning after a successful retry. |
-| 3 | Redacted configuration diff | Preview changed fields before saving without exposing credentials. |
-| 4 | Provider-switch preview | Show the destination, estimated context, eligible history and tool availability. Compare the preview with the outgoing request. |
-| 5 | Workflow receipts | Show the bound workspace, first failure, jobs still stopping and results delivered to the parent. |
-| 6 | Session health and cost reconciliation | Show competing writers, unconfirmed usage and discrepancies between saved receipts and the cost ledger. |
-| 7 | [Evidence Preview](research/subq-tooling.md#evidence-preview) | Inspect selected excerpts, omissions and estimated input before sending. |
-| 8 | [Patch Trial](research/subq-tooling.md#patch-trial) | Compare the same regression and guard tests before and after a proposed patch. |
-| 9 | [Repository Review](research/subq-tooling.md#repository-review) | Coordinate reviews against one revision and show coverage, exclusions and supporting evidence. |
-| 10 | Checkpoint coverage | Report captured and excluded file counts with reasons and budget limits. |
-| 11 | [MCP resources and diagnostics](#mcp-and-extensions) | Bound untrusted resource content and surface timeouts, crashes and reconnects consistently. |
-| 12 | [Skill arguments and ACP discovery](#skill-ecosystem-gaps--found-2026-08-30) | Support indexed arguments and expose invocable skills through the ACP command catalog. |
-| 13 | Declarative extension packs | Install, list and enable packs of commands, MCP servers, hooks, themes and workflows. |
-| 14 | [Workflow templates](#agents-loops-and-workflows) | Expand the library of versioned workflow examples. |
-| 15 | [SSH reuse and shared worktrees](#packet-computers) | Reuse connections without replaying writes or commands. Define how workflow steps share changes. |
-| 16 | [Provider verification](#providers-and-local-models) and [native token counts](#context-and-cost-efficiency) | Check OpenRouter metadata on the first request. Verify SubQ usage, caching and billing with authorization. Extend preflight only where the count matches the request. |
-| 17 | Model controls and provider diagnostics | Add MiniMax reasoning controls, verify LM Studio tool use and explain Sugar runtime fallback. |
-| 18 | [Permission rules and hooks](#security-and-trust) | Extend command matching and hook patterns while retaining explicit denies. |
-| 19 | [Terminal compatibility](#tui-and-interaction-parity) | Keep tool errors visible after `Ctrl+L` and preserve multiline `/spawn` instructions. Check keys, clipboard, fonts and scrollback in real terminals. |
-| 20 | [Nested 404 skip link](../site/404.html) | Add a browser regression test. Activating the link must focus the current page's main content without navigating to the site root. |
+| 1 | [Zed 1.33.0 with local ACP](research/gui-integrations.md#disposable-zed-check) | Approved and denied edits, stopped a stream, reopened the chat and checked history. |
+| 2 | [Unsaved jobs and retry](p2-workflows.md#job-records) | Failed writes set the badge and durable saves clear it. |
+| 3 | [Configuration draft diff](p2-providers.md#review-a-configuration-draft) | Only schema labels and change types appear. |
+| 4 | [Provider-switch preview](p2-providers.md#preview-a-provider-switch) | Compared history, reasoning eligibility and offered tools with a recorded request. |
+| 5 | [Workflow receipts](p2-workflows.md#workflow-receipt) | Checked original workspace, first failure, pending stops and delivered results. |
+| 6 | [Session health](p2-workflows.md#session-health) | Checked concurrent edits, unknown usage and ledger differences. |
+| 7 | [Evidence Preview](manual.md#preview-evidence-or-review-a-revision) | Verified excerpts on the request, drift rejection, citations and one-turn lifetime. |
+| 8 | [Patch Trial](patch-trial.md) | Compared a pinned regression and guard in Go. Skipped, missing or changed cases are inconclusive. |
+| 9 | [Repository Review](manual.md#preview-evidence-or-review-a-revision) | Checked HEAD, coverage and exclusions, tool-free component jobs and bounded synthesis. |
+| 10 | [Checkpoint coverage](p2-workflows.md#rewind-coverage) | Checked capture counts, exclusions and budget limits. |
+| 11 | [Local MCP resources](mcp.md#local-resources) | Checked size bounds, approval, URI selection, timeouts and reconnect status. |
+| 12 | [Skill arguments and opt-in ACP discovery](advanced-guide.md#acp-server-surface) | Checked trusted interpolation, menu precedence and compatibility. |
+| 13 | [Declarative packs](plugins.md#local-extension-packs) | Checked local install, listing, activation, changed files and executable consent. |
+| 14 | [Workflow templates](workflows.md#runnable-examples) | Ran three versioned examples with scripted providers. |
+| 15 | [SSH leases](p2-workflows.md#remote-jobs) and [shared worktrees](workflows.md#reading-a-candidate-worktree) | [OpenSSH](testing.md#openssh-and-git-worktrees) verified exclusive use, idle reuse and reader scope. Fixtures covered no replay and registration changes. **Open** — site-specific networks. |
+| 16 | [First request metadata and native counts](p2-providers.md#first-generation-and-native-counts) | Local checks passed. **Open** — authorized SubQ delivery, caching and billing. |
+| 17 | [Model controls and runtime fallback](p2-providers.md#minimax-and-sugar) | Fixture checks passed. **Open** — real LM Studio instances and MiniMax account checks. |
+| 18 | [Permission selectors](configuration.md) and [hook globs](hooks-and-statusline.md) | Checked explicit denies, empty selectors and matching. |
+| 19 | [Terminal compatibility](supported-terminals.md#p2-verification-on-macos) | Checked clear, multiline jobs, paste, resize and tmux scrollback. **Open** — native emulator matrix. |
+| 20 | [Nested 404 skip link](../tests/site/site.spec.js) | Chromium desktop and mobile kept the current page and focused main. |
 
 ## P3 evaluations and design decisions
 
 1. **[Evaluate `packetcode web`](research/gui-integrations.md#standalone-browser-concept).**
-   Evaluate alongside the Zed test. Identify a browser workflow that PacketBench
+   Use the [Zed findings](research/gui-integrations.md#disposable-zed-check) to identify a browser workflow that PacketBench
    does not cover. Assess a localhost ACP interface for saved chats, streaming,
    approvals, cancellation and Git diffs. Document tab authentication, pending
    approvals on disconnect, reconnect without replay and [single-writer protection](#1-session-ownership-and-accounting).
@@ -378,18 +379,10 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## TUI and Interaction Parity
 
-- Press `Ctrl+L` during a running tool call, then make the tool fail.
-  [Clearing the display](../internal/app/slashcmd_clear.go) can hide the
-  final error. Verify the outcome appears once after the clear.
-- [`/spawn` parsing](../internal/app/slashcmd.go) flattens multiline
-  instructions. Test flags followed by an indented task with blank lines
-  and compare the dispatched prompt with the original text. The [composer
-  fix](#subq-delivery-and-multiline-input) covers entering the text.
-- For P2 item 19, fill the composer to its display height. With completion
-  closed, verify `Ctrl+J` and `Alt+Enter` still insert a newline and keep
-  the draft unsent on terminals that report those keys.
-- Check terminal-specific clipboard, font and scrollback behavior on
-  real emulators alongside the [automated checks](supported-terminals.md).
+- On `codex/p2`, clearing a running call keeps its final error visible once.
+  Multiline `/spawn` treats flags after the first newline as task text.
+  Composer tests cover newlines at the display limit. Finish the native
+  [clipboard, font and shortcut checks](supported-terminals.md#evidence-matrix).
 - Continue comparing lifecycle states against Claude Code while preserving packetcode provider colors and multi-provider controls.
 - Reassess Bubble Tea v2 for enhanced keyboard reporting (including true
   Shift+Enter where supported) and synchronized-output rendering, preserving
@@ -402,7 +395,7 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## Agents, Loops, and Workflows
 
-- Expand the versioned workflow example library.
+- [Three versioned examples](workflows.md#runnable-examples) run through the workflow engine on `codex/p2`.
 - **Ruled 2026-08-14: packetcode does not resume jobs across a restart.** Durable
   execution after the originating app closes belongs to PacketAgent, so PCMP9 is
   cut rather than deferred. An interrupted job can be explicitly re-run via
@@ -488,13 +481,10 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   before the model sees it (upstream ships `disableSkillShellExecution` for the
   same concern), but Claude Code's own `/commit` is built on it, so it will
   come up again. Measured 0 of the 37 loaded skills on 2026-08-30.
-- Support an `arguments:` frontmatter list and indexed `$0`/`$1` substitution.
-  An unfilled `$1` in a skill body is already reported rather than left to read
-  as a supplied value; the check skips fenced and inline code and resources,
-  because shell positional parameters, SQL bind parameters and dollar amounts
-  made a broader check wrong every time. Plain `$ARGUMENTS` already works. One
-  accepted over-match is asserted in the tests: a bare `$5` in prose is
-  indistinguishable from a placeholder, and upstream substitutes anyway.
+- On `codex/p2`, `arguments:` accepts a list of up to ten simple names.
+  Trusted skills can interpolate `$0` through `$9` in prose. Code spans
+  and fenced examples remain literal. Project skill arguments stay outside
+  the untrusted body. See the [argument tests](../internal/skills/arguments_test.go).
 - Accept skills packetcode currently refuses. **Measured: 0 of the 37 loaded
   skills are refused today** — none lack a `description`, none exceed
   `MaxDescriptionBytes`, none exceed `MaxBodyBytes`. One of the 28 plugin skills
@@ -514,15 +504,9 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
   project-skill trust boundary when it is not — a hostile repo can still use
   the native layout. Tightening it breaks existing projects, so it needs to be
   a decision rather than a drift.
-- Offer user-invocable skills through the ACP command catalogue. The ACP server
-  already exposes Markdown prompt commands through `_packetcode/commands/list`
-  and expands them in `session/prompt`; this remaining item is specifically
-  about skills. It is blocked on the
-  wire vocabulary: `CommandInfo.Source` is a closed `builtin`/`user`/`project`
-  set that clients group menus by, and a builtin skill would arrive as a
-  `builtin` entry — the one thing that catalogue promises never to emit.
-  Extending the protocol comes first; `ListCommands` passes nil skills until
-  then, so an ACP client's menu is missing verbs the TUI has.
+- [ACP command discovery](advanced-guide.md#acp-server-surface) on `codex/p2`
+  includes invocable skills when the client requests `includeSkills`.
+  Legacy clients keep the Markdown command menu.
 - Reconsider commands-vs-skills precedence. packetcode gives a name collision
   to `commands/<name>.md`; Claude Code gives it to the skill. Deliberate, and
   marked as a divergence in the README rather than presented as the ecosystem
@@ -534,22 +518,17 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 - [Streamable HTTP tools](mcp.md#streamable-http) now use
   [`packetcode-mcp-http-trust-v1`](mcp-http-trust-contract.md). Preserve the
   existing validator and test each new capability against its trust boundary.
-- Add MCP resources/prompts only after their context and trust model is defined.
-  **Split ruled 2026-08-14: resources yes, prompts no.** A resource can be
-  delivered by a tool returning bounded tool-role content with the trust
-  contract's labelled-untrusted-boundary treatment. An MCP *prompt* is
-  server-supplied text intended to become a conversation message, and
-  auto-injecting it is exactly what that contract forbids; the only safe shape
-  is a slash command that inserts the text into the user's input buffer for a
-  human to read and send. Both halves are stdio-only and neither weakens the
-  contract.
+- [Stdio resources](mcp.md#local-resources) on `codex/p2` return bounded,
+  labelled tool results. Server-supplied prompts remain out of scope.
+  Keep any future prompt proposal in a draft for explicit user review.
 - Do not scope MCP OAuth inside the Streamable HTTP work. It needs HTTP
   transport, adds a third credential mode beyond `none`/`bearer-env`, and a
   callback server is an **inbound listener** in an executable whose trust
   contract states it adds no network listener. It needs its own contract
   amendment covering token storage, refresh, and loopback redirect-URI binding.
-- Add a declarative pack manifest and install/list/enable workflow for prompt commands, MCP, hooks, themes, and workflows.
-- Surface MCP timeout, crash, and reconnect details consistently in transcripts and Agent View.
+- [Local packs](plugins.md#local-extension-packs) support commands, MCP,
+  hooks, themes and workflows. Agent View surfaces timeout, exit and
+  reconnect details on `codex/p2`.
 - Pass the manager's context to MCP children instead of `context.Background()`
   (`internal/mcp/process.go:27`). Audit finding F-14. `cmd.Cancel` can never
   fire today, so shutdown leans entirely on closing stdin and then
@@ -559,11 +538,9 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 
 ## Providers and Local Models
 
-- **OpenRouter first request.** Before discovery, the [adapter](../internal/provider/openrouter/openrouter.go)
-  can assume tool support and a 128,000-token window. Start with an empty
-  cache and a local catalog fixture for a smaller model without tools.
-  Verify the first request respects its context and tool limits without
-  opening the picker first. Cover unavailable metadata separately.
+- [OpenRouter cold-start checks](p2-providers.md#first-generation-and-native-counts)
+  on `codex/p2` use a small catalog fixture without tool support and cover
+  unavailable metadata. Reviewed sources require confirmed limits.
 - **SubQ Savant live verification.** The [December 17 pilot](research/subq-tooling.md#live-subq-dispatch)
   received usage over a diagnostic HTTP/2 path. The [component review](research/subq-tooling.md#completed-coverage)
   reported zero cached input. The [transport fix](#subq-delivery-and-multiline-input)
@@ -595,8 +572,8 @@ published [Claude Code skills docs](https://code.claude.com/docs/en/skills) and
 - Compare MiniMax estimates with an authorized, redacted billing statement.
   Offline fixtures now exercise cached input and whole-request pricing at
   and above the M3 boundary. Account-specific discounts remain unverified.
-- Map `/effort` onto MiniMax `thinking.type=disabled` so thinking can be turned
-  off for cheap turns; MiniMax does not implement `ReasoningEffortController`.
+- [MiniMax effort settings](p2-providers.md#minimax-and-sugar) on `codex/p2`
+  follow the selected model's capabilities. Check the live wire format separately.
 - Evaluate `api.minimax.io/anthropic` as an alternate MiniMax transport, where
   thinking blocks are first-class and the existing Anthropic parser already
   handles them. Trade-off: MiniMax stops sharing `openaicompat`.
@@ -643,11 +620,10 @@ is reported as abandoned.
   process groups. Keep [the verification contract](feature-packet-computers.md)
   conservative for unsupported hosts, lost replies and detached descendants.
   Extend coverage for site-specific policies and interruptions across machines.
-- Add a generation-aware SSH connection manager only with a no-replay rule for
-  writes/commands; current jobs intentionally own independent connections.
-- Add asynchronous remote project workflow discovery and an explicit
-  workflow-scoped shared-worktree contract. Today write steps are isolated and
-  exchange summaries, not unmerged filesystem state.
+- `codex/p2` adds [exclusive connection leases](p2-workflows.md#remote-jobs),
+  [remote workflow discovery](workflows.md#discover-a-remote-projects-workflows)
+  and [explicit read-only access to a writer’s worktree](workflows.md#reading-a-candidate-worktree).
+  Check the lease lifecycle on a dedicated SSH target.
 - Defer managed cloud machines, snapshots, and process supervision until the
   local/SSH contracts are stable.
 
@@ -672,12 +648,9 @@ review-gate, and Flight surfaces to show them in. See
   service introduces them. Arbitrary transformations can escape detection.
 - Keep Bypass Permissions explicit, visible, outside the normal Shift+Tab cycle, and subordinate to deny rules.
 - Treat remote/browser/desktop content as untrusted evidence rather than instructions.
-- Add substring or regex command matching to permission rules. Today there is
-  only exact `command` and `command_prefix`, which is a narrow vocabulary for
-  expressing "never run this".
-- Widen the hook matcher from exact-tool-name-or-`*` to globs, reusing
-  `permissions.toolPatternMatches` so hooks and permission rules share one
-  pattern language.
+- On `codex/p2`, substring and regex command rules can request review or
+  deny a command. Hooks and permissions use the same tool globs.
+  See [configuration](configuration.md) and [hooks](hooks-and-statusline.md).
 - Consider hook verdicts beyond block and context injection — rewrite tool
   input and auto-approve. **Sequencing is the security design:** `PreToolUse`
   currently fires *after* the policy decision, so a rewrite bolted onto that

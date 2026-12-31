@@ -13,11 +13,16 @@ Linux. The website and release screenshots also have local commands.
 
 ### v0.10.0 in preparation
 
-The [P1 fixes](handoff.md#december-30-backlog-review) through `e1d082a`
-are on the local branch series. The [preflight](handoff.md#v0100-release-preparation)
-includes the corrected pipeline guides and a saved-chat restart check.
-The [upgrade notes](../CHANGELOG.md#upgrading-to-v0100) explain the final
-installer run for v0.9.1 and earlier. The published gallery still shows v0.9.1.
+Main contains the [P1 fixes](handoff.md#december-30-backlog-review) and the
+v0.10.0 candidate at `10a6d94`. [Native results](handoff.md#v0100-release-preparation)
+cover that commit. Signing and publication are pending. The installed Mac
+developer binary remains on the candidate. The Windows installation was deferred.
+
+### P2 integration branch
+
+The separate `codex/p2` branch implements the [20 P2 items](backlog.md#p2-product-improvements).
+Read the [peer review and validation record](p2-progress.md) before integration.
+Release checks from `10a6d94` apply only to that commit.
 
 ### Unreleased work on main
 
@@ -644,17 +649,14 @@ commands with an omitted or explicit `stdio` type. Keep one deadline for
 all [tool pages](../internal/mcp/catalog.go). The [process tests](../internal/mcp/manager_test.go)
 check that shutdown waits for the child even after stdout closes.
 
-Run the [publication checks](testing.md#publication-gate) for the
-[v0.10.0 candidate](../CHANGELOG.md#0100---2026-12-31) on Windows, macOS
-and Linux at the same clean commit. Check [replacement,
-rollback and saved-chat restart](testing.md#signed-updates-and-restart)
-on each host. Follow the [local release process](releases.md#local-release-process)
-for signing and explicit publication. Verify the published downloads
-and installers before refreshing screenshots and the website.
+Complete [publication checks](testing.md#publication-gate) once the release
+signer is available, then verify downloads and installers before refreshing
+the website. A changed candidate needs fresh native checks.
 
-[P2](backlog.md#p2-product-improvements) starts with Zed.
+For P2, prioritize the [live checks](p2-progress.md#remaining-verification).
 Evaluate [the browser proposal](backlog.md#p3-evaluations-and-design-decisions)
-alongside that test. Continue [v1 readiness](backlog.md#parallel-v1-work) in parallel.
+against the [Zed findings](research/gui-integrations.md#disposable-zed-check).
+Continue [v1 readiness](backlog.md#parallel-v1-work) in parallel.
 
 Run the [workflow, transcript and stop checks](testing.md#workflow-transcript-and-stop-checks)
 and [local tool and provider checks](testing.md#local-tool-and-provider-checks)

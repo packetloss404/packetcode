@@ -5,6 +5,22 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+- Inspect [configuration changes and provider switches](docs/p2-providers.md)
+  before saving or sending, and check session usage against the cost ledger.
+- [Preview evidence and review a pinned revision](docs/manual.md#preview-evidence-or-review-a-revision).
+  [Patch Trial](docs/patch-trial.md) compares named Go tests on two local commits.
+- [Recover failed job saves, inspect workflow receipts and see rewind coverage](docs/p2-workflows.md).
+  SSH workers can reuse an idle connection. New [workflow examples](docs/workflows.md#runnable-examples)
+  demonstrate explicit read-only access to a candidate worktree.
+- Install [local extension packs](docs/plugins.md#local-extension-packs), inspect
+  [stdio MCP resources](docs/mcp.md#local-resources), and discover skills through
+  the opt-in ACP catalog. Trusted skills support indexed arguments.
+- Use partial command matches for review and denial, and tool globs for hooks.
+  OpenRouter prepares metadata on first use. MiniMax effort controls, Sugar
+  diagnostics and opt-in native follow-up counts are model dependent.
+- Preserve multiline `/spawn` instructions and pending tool errors through
+  `Ctrl+L`. Nested site error pages keep skip navigation on the current page.
+
 ## [0.10.0] - 2026-12-31
 
 ### Upgrading to v0.10.0

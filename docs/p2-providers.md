@@ -38,7 +38,11 @@ OpenRouter loads its catalog before choosing a context window or offering
 tools for the first chat request. This happens even without opening the
 picker or enabling native counts. On unavailable metadata the adapter
 uses its 128,000-token fallback, withholds unconfirmed tools and backs
-off before retrying. A preview stays offline and labels uncertainty.
+off before retrying. Previews stay offline. For both OpenRouter and Sugar,
+the preview marks a missing context window or tool capability as unconfirmed
+even if the catalog includes the model. An explicit refusal of tool support
+appears as unavailable. Evidence and repository reviews require a reported
+context window for these providers.
 
 With `[behavior] native_token_count = true`, interactive tool follow-ups
 eligible for compaction also use the existing native count routes (hosted

@@ -539,6 +539,16 @@ tools. The built-in shortcut always uses the bundled review. Use
   `/workflows <id>` for progress or `/workflows stop <id>` to cancel.
   The final summary points to the synthesis transcript.
 
+### Check changes before sending
+
+- [Compare a full configuration draft](p2-providers.md#review-a-configuration-draft)
+  with `packetcode config diff <draft.toml>` or inspect a chat destination
+  using `/provider preview <slug> [model]`.
+- [Patch Trial](patch-trial.md) compares the same named Go tests in two
+  local commits. Inspect the preview before running code from either revision.
+- [Session health and workflow receipts](p2-workflows.md) show competing
+  writes, cost differences, failure history and pending work.
+
 ### Preview evidence or review a revision
 
 Use a local project path without spaces. Search terms rank matching lines,
@@ -563,7 +573,8 @@ count. `/repo-review run <id>` starts up to four jobs grouped by directory,
 then a synthesis job with a range manifest and up to 7 KiB per component
 reply. They have no workspace tools or submit hooks. They cannot reproduce
 failures. Check hypotheses against a test before acting. The prompts, including
-source excerpts, are saved in job history. Use `/workflows <id>`, `/jobs <id>`
+source excerpts, are saved in job history. After interruption, make a new
+plan to recheck sources and permissions. Use `/workflows <id>`, `/jobs <id>`
 and `/workflows stop <id>` for inspection and cancellation.
 
 The latest preview replaces the previous one. Sending rechecks the workspace,
@@ -572,7 +583,10 @@ Both commands select at most 16 excerpts and 16 KiB total from up to 1,024
 files and 8 MiB scanned. The 256 KiB file limit, ignore rules, protected paths,
 generated-file marker and binary checks can leave gaps. Provider requests
 can incur charges. The preview estimate excludes the question, prior chat,
-system and tool instructions, and synthesis.
+system and tool instructions, and synthesis. PacketCode checks the projected
+request locally before generation. A missing model limit on OpenRouter or
+Sugar requires a catalog refresh. Native token-count endpoints and shadow
+requests are disabled for reviewed evidence.
 
 ## 3. Permission Modes and Approvals
 
