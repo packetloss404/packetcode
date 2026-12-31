@@ -544,6 +544,8 @@ func TestSpawnerAdapter_CollectResultsScopesToChildrenAndDescendants(t *testing.
 		require.NoError(t, saveSnapshot(mgr.cfg.JobsDir, j))
 	}
 
+	group := mgr.NewWorkflowGroup(t.Context(), 3, 0)
+	group.members = []*Job{mgr.jobs["child1"], mgr.jobs["grand1"]}
 	spawner := mgr.AsToolsSpawner()
 	children, err := spawner.CollectResults(t.Context(), tools.JobCollectRequest{
 		ParentJobID: "parent1",
@@ -558,6 +560,7 @@ func TestSpawnerAdapter_CollectResultsScopesToChildrenAndDescendants(t *testing.
 	assert.Equal(t, "test", children.Results[0].Artifacts[0].Kind)
 	// Preparing a reply preserves the result for retry if delivery fails.
 	require.NoError(t, children.Finish(false))
+	assert.Empty(t, group.Receipts()[0].DeliveredTo)
 	_, available := mgr.Result("child1")
 	require.True(t, available)
 
@@ -582,6 +585,9 @@ func TestSpawnerAdapter_CollectResultsScopesToChildrenAndDescendants(t *testing.
 	assert.True(t, got["grand1"])
 	assert.False(t, got["other1"])
 	require.NoError(t, descendants.Finish(true))
+	for _, receipt := range group.Receipts() {
+		assert.Equal(t, "parent1", receipt.DeliveredTo)
+	}
 	for _, id := range []string{"child1", "grand1"} {
 		snap, ok := mgr.Get(id)
 		require.True(t, ok)

@@ -902,6 +902,9 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 
 		TruncatedReviewJobIDs: slices.Clone(run.truncatedReviewJobIDs),
 	}
+	if run.group != nil {
+		rs.JobReceipts = run.group.Receipts()
+	}
 	if run.confirmation != nil && !run.cancelled {
 		c := *run.confirmation
 		rs.Confirmation = &c
@@ -933,6 +936,15 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 			}
 			if st.Err != nil {
 				ss.Err = st.Err.Error()
+				if rs.FirstFailure == "" {
+					cause := st.Err
+					if timeout, ok := errors.AsType[*unconfirmedExitError](cause); ok {
+						cause = timeout.cause
+					}
+					if cause != nil && !errors.Is(cause, context.Canceled) {
+						rs.FirstFailure = ph.Name + " / " + st.Step + " · " + cause.Error()
+					}
+				}
 			}
 			if len(st.Attempts) == 0 {
 				for _, jid := range st.JobIDs {

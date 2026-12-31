@@ -186,6 +186,7 @@ type Job struct {
 	summarized    bool
 	boundProvider provider.Provider // runtime only, never persisted
 	ownerLease    string            // identity of the per-job lock file
+	deliveredTo   string            // live receipt from a saved collection, distinct from WaitForJob
 	delivering    bool              // a result consumer is running outside the manager lock
 	live          liveTranscript    // bounded display text only, never persisted or included in a result
 

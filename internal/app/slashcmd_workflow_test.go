@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/packetcode/packetcode/internal/jobs"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/testwait"
 	"github.com/packetcode/packetcode/internal/workflow"
@@ -97,6 +98,8 @@ func TestWorkflowPipelinePreviewConfirmationAndRecovery(t *testing.T) {
 	runs := a.workflow.List()
 	require.Len(t, runs, 1)
 	id := runs[0].ID
+	a.handleWorkflowCommand([]string{"receipt", id})
+	convContains(t, a, "Workflow "+id+" ·")
 	require.Empty(t, mgr.List())
 	require.False(t, a.workflowView.Visible())
 	for _, detail := range []string{
@@ -155,5 +158,20 @@ func TestWorkflowPipelineCommandsRequireDirectInput(t *testing.T) {
 			require.Empty(t, r.app.loops)
 		}
 		require.False(t, literalCommandInput(cmd, []string{"run", "review"}))
+	}
+}
+
+func TestWorkflowReceipt(t *testing.T) {
+	run := workflow.RunSnapshot{ID: "wf-1", Workflow: "review", ComputerID: "bound-id", ComputerName: "dev", WorkingDir: "/srv/test", State: workflow.RunFailed,
+		FirstFailure: "review / inspect · failed agent aa", UnconfirmedJobIDs: []string{"bb", "cc"},
+		JobReceipts: []jobs.WorkflowReceipt{
+			{JobID: "aa", State: jobs.StateFailed, Status: jobs.ResultStatusConsumed},
+			{JobID: "bb", State: jobs.StateRunning, Stopping: true},
+			{JobID: "cc", State: jobs.StateCancelled, Unsaved: true},
+			{JobID: "dd", State: jobs.StateCompleted, ParentID: "aa", DeliveredTo: "aa"},
+		}}
+	text := formatWorkflowReceipt(run)
+	for _, want := range []string{"bound-id", "/srv/test", "First failure · review / inspect · failed agent aa", "Unconfirmed at deadline · bb, cc", "Still stopping · bb\n", "dd · completed · parent aa · delivered to aa", "aa · failed · result consumed", "UNSAVED"} {
+		require.Contains(t, text, want)
 	}
 }

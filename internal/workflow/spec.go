@@ -274,6 +274,10 @@ type RunSnapshot struct {
 	ComputerName string // friendly name at run start
 	WorkingDir   string // canonical resolved workspace root
 
+	// JobReceipts includes descendants. A historical deadline miss remains
+	// distinct from the jobs that are still stopping now.
+	JobReceipts  []jobs.WorkflowReceipt
+	FirstFailure string
 	// UnconfirmedJobIDs lists children still outstanding at the cancellation deadline.
 	UnconfirmedJobIDs []string
 	// TruncatedReviewJobIDs identifies replies excerpted for built-in synthesis.

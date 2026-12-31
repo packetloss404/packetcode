@@ -711,9 +711,10 @@ func (m *Manager) InjectResult(id string, consume func(Result) error) (Result, b
 // A claim gives injection and collection the same exclusive right to
 // deliver a result. No manager mutex is held while the session saves it.
 type resultClaim struct {
-	m     *Manager
-	job   *Job
-	lease *jobLease
+	collector string
+	m         *Manager
+	job       *Job
+	lease     *jobLease
 }
 
 func (m *Manager) reserveResult(id string) (Result, *resultClaim, error) {
@@ -746,6 +747,7 @@ func (c *resultClaim) commit(status ResultStatus) error {
 	m, j := c.m, c.job
 	m.mu.Lock()
 	j.ResultStatus = status
+	j.deliveredTo = c.collector
 	m.stampSnapshotLocked(j, time.Now().UTC(), "result "+status.String(), "", false, false)
 	m.removeQueuedResultLocked(j.ID)
 	subs := snapshotCallbacks(m.subscribers)
