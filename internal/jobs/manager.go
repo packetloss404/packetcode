@@ -257,6 +257,7 @@ type Manager struct {
 	persistPending map[string]persistedJob
 	persistTimers  map[string]*time.Timer
 	persistDelay   time.Duration
+	failedWrites   sync.Map // id -> failed sequence, mutated under persistMu and read without blocking on disk
 	closed         bool
 	totalSpawned   int
 	seq            int64
@@ -442,7 +443,12 @@ func (m *Manager) Get(id string) (Snapshot, bool) {
 	if !ok {
 		return Snapshot{}, false
 	}
-	return snapshotOf(j), true
+	return m.withPersistence(snapshotOf(j)), true
+}
+
+func (m *Manager) withPersistence(s Snapshot) Snapshot {
+	_, s.Unsaved = m.failedWrites.Load(s.ID)
+	return s
 }
 
 // List returns snapshots of every known job sorted newest-first.
@@ -450,7 +456,7 @@ func (m *Manager) List() []Snapshot {
 	m.mu.RLock()
 	out := make([]Snapshot, 0, len(m.jobs))
 	for _, j := range m.jobs {
-		out = append(out, snapshotOf(j))
+		out = append(out, m.withPersistence(snapshotOf(j)))
 	}
 	m.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool {
@@ -1371,6 +1377,7 @@ func trimActivityMessage(s string) string {
 // per subscriber so a slow callback can't block other subscribers or
 // the worker. Callers must invoke fanOut with the manager lock NOT held.
 func (m *Manager) fanOut(snap Snapshot, subs []func(Snapshot)) {
+	snap = m.withPersistence(snap)
 	for _, fn := range subs {
 		fn := fn
 		go func() {
@@ -1644,7 +1651,17 @@ func (m *Manager) savePersistedSnapshotLocked(p persistedJob) error {
 		if pending, ok := m.persistPending[p.ID]; !ok || p.Seq >= pending.Seq {
 			m.persistPending[p.ID] = p
 		}
+		if prev, loaded := m.failedWrites.Load(p.ID); !loaded || prev.(int64) <= p.Seq {
+			m.failedWrites.Store(p.ID, p.Seq)
+			if !loaded {
+				go m.notifySaveStatus(p.ID)
+			}
+		}
 		return fmt.Errorf("persist job %s: %w", p.ID, err)
+	}
+	if seq, failed := m.failedWrites.Load(p.ID); failed && p.Seq >= seq.(int64) {
+		m.failedWrites.Delete(p.ID)
+		go m.notifySaveStatus(p.ID)
 	}
 	if p.Seq > m.persistSeq[p.ID] {
 		m.persistSeq[p.ID] = p.Seq
@@ -1702,4 +1719,38 @@ func newShortID() string {
 		out = append(out, c)
 	}
 	return string(out)
+}
+
+// A timer can fail or recover between ordinary job events. Refresh Agent View
+// without minting a new job sequence or repeating terminal announcements.
+// Never acquire mu while holding persistMu (result claims lock in that order).
+func (m *Manager) notifySaveStatus(id string) {
+	m.mu.RLock()
+	j := m.jobs[id]
+	if j == nil {
+		m.mu.RUnlock()
+		return
+	}
+	s := snapshotOf(j)
+	subs := snapshotCallbacks(m.subscribers)
+	m.mu.RUnlock()
+	m.fanOut(s, subs)
+}
+
+// RetryUnsaved only retries local record writes. It never starts a worker
+// or delivers a result. A newer queued snapshot supersedes a failed one.
+func (m *Manager) RetryUnsaved() (saved, failed int) {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
+	for id, p := range m.persistPending {
+		if _, ok := m.failedWrites.Load(id); !ok {
+			continue
+		}
+		if err := m.savePersistedSnapshotLocked(p); err != nil {
+			failed++
+		} else {
+			saved++
+		}
+	}
+	return saved, failed
 }

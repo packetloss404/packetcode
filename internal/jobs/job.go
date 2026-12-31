@@ -279,6 +279,7 @@ const (
 // shares no mutable state with the underlying Job — Manager produces a
 // fresh Snapshot on every state transition.
 type Snapshot struct {
+	Unsaved                                                  bool `json:"-"` // a job record write failed and has not yet recovered
 	Summarized                                               bool `json:"-"`
 	ID, ParentJobID, Prompt, Provider, Model, Summary, Error string
 	ComputerID, ComputerName, WorkingDir                     string

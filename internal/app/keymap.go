@@ -69,6 +69,7 @@ var (
 		{"/agents <id>", "View a background agent transcript"},
 		{"/jobs", "List background jobs"},
 		{"/jobs <id>", "View a job's transcript"},
+		{"/jobs retry", "Retry unsaved job records without rerunning work"},
 		{"/jobs resubmit [id]", "Re-run a job abandoned by a previous app exit (new run, not a resumption)"},
 		{"/cancel <id|all>", "Cancel a job"},
 		{"/computers", "List registered Packet Computers"},
