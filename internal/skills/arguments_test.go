@@ -1,9 +1,10 @@
 package skills
 
 import (
-	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestSkillArguments(t *testing.T) {
@@ -27,4 +28,12 @@ func TestSkillArguments(t *testing.T) {
 	require.Contains(t, s.InvocationBlock(strings.Repeat("a", MaxBodyBytes)), "Copy $0")
 	s.Source = SourceProject
 	require.Equal(t, s.Block(), s.InvocationBlock("outside only"))
+}
+
+func TestInvocationNeverReExpandsValues(t *testing.T) {
+	s := bodySkill(SkillDirVar + " and $0 and `" + SkillDirVar + "/$0`")
+	s.Dir = "/tmp/$0"
+	got := s.InvocationBlock(SkillDirVar)
+	require.Contains(t, got, "/tmp/$0 and "+SkillDirVar+" and `/tmp/$0/$0`")
+	require.NotContains(t, got, "positional placeholder")
 }

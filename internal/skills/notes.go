@@ -122,12 +122,9 @@ func placeholderNote(text string) (string, bool) {
 	}
 	one := len(args) == 1
 	return fmt.Sprintf(
-		"packetcode note: %s %s, which packetcode does not substitute; %s reached you as "+
-			"literal text rather than as a value anyone supplied. Anything the user typed "+
-			"appears after this block, whole and unsplit.",
+		"packetcode note: %s %s. PacketCode does not substitute the listed text in this block. Read it literally. Any typed arguments follow the block.",
 		listItems(args),
-		map[bool]string{true: "is a positional placeholder", false: "are positional placeholders"}[one],
-		map[bool]string{true: "it", false: "they"}[one]), true
+		map[bool]string{true: "is a positional placeholder", false: "are positional placeholders"}[one]), true
 }
 
 // stripCode blanks code spans, preserving newlines so nothing on either side of

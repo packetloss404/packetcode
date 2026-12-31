@@ -84,6 +84,10 @@ func words(s string) []string {
 	return out
 }
 
+// Match the directory and positional slots together. Neither a directory
+// containing "$0" nor typed text containing a variable becomes a template.
+var invocationVar = regexp.MustCompile(regexp.QuoteMeta(SkillDirVar) + "|" + positionalArgRe.String())
+
 // InvocationBlock interpolates indexed prose only in operator-owned skills.
 // The caller retains the complete typed arguments after the closing marker.
 // Project content cannot move a user's arguments inside its own trust label.
@@ -95,14 +99,16 @@ func (s Skill) InvocationBlock(args string) string {
 	if len(fields) == 0 {
 		return s.Block()
 	}
-	// Resolve only directory variables in the template.
-	s.Body = s.expandVars(s.Body)
 	var b strings.Builder
-	remaining := MaxBodyBytes - len(s.Body)
+	dir := s.expandVars(SkillDirVar)
+	remaining := MaxBodyBytes - len(s.Body) - strings.Count(s.Body, SkillDirVar)*(len(dir)-len(SkillDirVar))
 	// Walk the template once. Inserted values are never scanned again.
 	var missing []string
 	render := func(text string) {
-		b.WriteString(positionalArgRe.ReplaceAllStringFunc(text, func(m string) string {
+		b.WriteString(invocationVar.ReplaceAllStringFunc(text, func(m string) string {
+			if m == SkillDirVar {
+				return dir
+			}
 			if len(m) != 2 {
 				return m
 			}
@@ -118,7 +124,7 @@ func (s Skill) InvocationBlock(args string) string {
 	start := 0
 	for _, span := range codeRe.FindAllStringIndex(s.Body, -1) {
 		render(s.Body[start:span[0]])
-		b.WriteString(s.Body[span[0]:span[1]])
+		b.WriteString(s.expandVars(s.Body[span[0]:span[1]]))
 		start = span[1]
 	}
 	render(s.Body[start:])
