@@ -12,6 +12,7 @@
 //   - PACKETCODE_STUB_NAME=<name> — serverInfo.name (default "stub").
 //   - PACKETCODE_STUB_PROTOCOL_VERSION=<version> — initialize protocol version.
 //   - PACKETCODE_STUB_EXIT_AFTER_TOOLS=<code> — exit after replying tools/list.
+//   - PACKETCODE_STUB_DROP_STDOUT=1 — close stdout during tools/call and linger.
 //   - PACKETCODE_STUB_READY_FILE / PACKETCODE_STUB_RELEASE_FILE — publish a
 //     ready marker during initialize, then wait for the release marker.
 package main
@@ -145,6 +146,11 @@ func main() {
 				os.Exit(exitAfterTools)
 			}
 		case "tools/call":
+			if os.Getenv("PACKETCODE_STUB_DROP_STDOUT") == "1" {
+				_ = os.Stdout.Close()
+				time.Sleep(30 * time.Second)
+				return
+			}
 			writeResp(w, resp{
 				JSONRPC: "2.0",
 				ID:      id,

@@ -1013,6 +1013,69 @@ func TestServerLoadSessionMCPServersAbsentEmptyExplicit(t *testing.T) {
 	assert.True(t, configs[1].MCPServersSet)
 }
 
+func TestServerMCPStdioTransport(t *testing.T) {
+	workspace := t.TempDir()
+	command := filepath.Join(workspace, "local-server")
+	for _, method := range []string{"session/new", "session/load"} {
+		t.Run(method, func(t *testing.T) {
+			factory := &recordingFactory{}
+			client := newTestClient(t, factory)
+			defer client.close()
+			client.send(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]any{"protocolVersion": 1}})
+			client.receiveID("init")
+			for i, explicit := range []bool{false, true} {
+				server := map[string]any{
+					"name": "local", "command": command, "args": []string{"--stdio"},
+					"env": []any{map[string]string{"name": "MODE", "value": "test"}},
+				}
+				if explicit {
+					server["type"] = "stdio"
+				}
+				params := map[string]any{"cwd": workspace, "mcpServers": []any{server}}
+				if method == "session/load" {
+					params["sessionId"] = fmt.Sprintf("resume-%d", i)
+				}
+				client.send(map[string]any{"jsonrpc": "2.0", "id": i + 1, "method": method, "params": params})
+				require.Nil(t, client.receiveID(i + 1)["error"])
+			}
+			configs := factory.recorded()
+			require.Len(t, configs, 2)
+			for _, cfg := range configs {
+				require.True(t, cfg.MCPServersSet)
+				require.Equal(t, []MCPServer{{Name: "local", Command: command, Args: []string{"--stdio"}, Env: map[string]string{"MODE": "test"}}}, cfg.MCPServers)
+			}
+		})
+	}
+}
+
+func TestMCPStdioTransportValidation(t *testing.T) {
+	command := filepath.Join(t.TempDir(), "local-server")
+	for _, tc := range []struct {
+		fields map[string]any
+		want   string
+	}{
+		{map[string]any{"type": "http"}, "unsupported transport"},
+		{map[string]any{"type": "sse"}, "unsupported transport"},
+		{map[string]any{"type": ""}, "unsupported transport"},
+		{map[string]any{"type": nil}, "unsupported transport"},
+		{map[string]any{"command": "relative"}, "absolute path"},
+		{map[string]any{"name": " "}, "name is required"},
+		{map[string]any{"env": []any{map[string]string{"name": ""}}}, "empty environment"},
+		{map[string]any{"env": []any{map[string]string{"name": "X"}, map[string]string{"name": "X"}}}, "repeats environment"},
+	} {
+		server := map[string]any{"name": "local", "command": command}
+		for k, v := range tc.fields {
+			server[k] = v
+		}
+		raw, err := json.Marshal([]any{server})
+		require.NoError(t, err)
+		var wire []wireMCPServer
+		require.NoError(t, json.Unmarshal(raw, &wire))
+		_, err = parseMCPServers(wire)
+		require.ErrorContains(t, err, tc.want)
+	}
+}
+
 // recordingFactory captures the SessionConfig session/new hands to the
 // factory and rejects providers and permission modes outside its allow-lists
 // the way the production factory does.

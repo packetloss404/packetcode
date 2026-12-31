@@ -1050,7 +1050,8 @@ env_from = ["FILESYSTEM_SERVICE_TOKEN"]
 
 [mcp.filesystem.env]
 LOG_LEVEL = "warn"</code></pre>
-        <p>Only a small environment allowlist plus <code>env_from</code> names and explicit <code>env</code> values reach the child; explicit values win. The timeout applies to initialization, discovery, and calls.</p>
+        <p>Only a small environment allowlist plus <code>env_from</code> names and explicit <code>env</code> values reach the child. Explicit values win. Initialization, discovery and individual calls each get their own timeout.</p>
+        <p>All stdio tool pages share one discovery timeout. PacketCode registers tools only after the full list arrives. If a page fails or the server repeats a cursor, check <code>/mcp status filesystem</code> for the error.</p>
         <pre><code>/mcp
 /mcp status filesystem
 /mcp tools filesystem

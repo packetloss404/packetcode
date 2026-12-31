@@ -26,7 +26,7 @@ args        = ["--flag", "value"]          # optional
 env         = { KEY = "value" }            # optional
 env_from    = ["SOME_SERVICE_TOKEN"]       # optional
 enabled     = true                         # optional; defaults to true
-timeout_sec = 10                           # optional, per request
+timeout_sec = 10                           # optional, per operation
 ```
 
 Fields:
@@ -45,9 +45,21 @@ Fields:
   explicitly name them here.
 - **enabled** — set to `false` to keep the block on disk but skip
   spawning at startup. Omit the field to keep it enabled.
-- **timeout_sec** — how long PacketCode waits for each `initialize`,
-  `tools/list` or `tools/call` request. Raise this for slow-starting
-  servers or long calls. Defaults to 10 seconds.
+- **timeout_sec** — how long PacketCode waits for initialization,
+  tool discovery or an individual tool call. All pages of `tools/list`
+  share one timeout. Defaults to 10 seconds.
+
+PacketCode follows `nextCursor` until the server omits it. Stdio discovery
+allows up to 32 pages, 8 MiB of results in total and 4 KiB per cursor.
+Identical tool definitions appear once. PacketCode stops discovery if a
+cursor repeats or is invalid, a tool has no name, definitions conflict
+or a page fails. Check `/mcp status <name>` for the error. PacketCode
+registers tools only after the complete list arrives.
+
+Cancelling startup stops the child. On shutdown PacketCode closes stdin
+and waits for the child to exit, even if stdout has already closed.
+If the child stays running past the shutdown timeout, PacketCode
+forces it to stop and reports any cleanup failure.
 
 A failure to spawn a server — binary missing, handshake timeout,
 `tools/list` error — is logged to stderr and the `/mcp` table, but
@@ -334,8 +346,11 @@ what is already in your `config.toml`:
 | `[]` | nothing; the client explicitly asked for no MCP servers |
 | `[{...}]` | exactly the client's stdio list, with no config merge |
 
-To use configured Streamable HTTP servers through ACP, omit `mcpServers`.
-Client-supplied entries support local command definitions only.
+For a client-supplied local command, omit `type` or set it to `"stdio"`.
+Supply an absolute `command` path and a unique server name. Each `env`
+entry needs a nonempty name that appears only once per server. Other
+transport types are rejected. To use configured Streamable HTTP servers
+through ACP, omit `mcpServers`.
 
 Startup failures follow the same split. A server the *client* named fails the
 session — it asked for that server by name. A server from *your config* is

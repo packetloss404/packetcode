@@ -130,9 +130,8 @@ func TestDeathReasonWithin_AliveReturnsNilImmediately(t *testing.T) {
 	assert.Less(t, time.Since(start), 200*time.Millisecond)
 }
 
-// An attached client has no child to reap, so whatever the reader recorded is
-// already the whole story — and `reaped` must be pre-closed or every ask burns
-// the full timeout waiting for a goroutine that was never started.
+// An attached client has no child to reap. Diagnostics can return the
+// reader's reason immediately.
 func TestDeathReasonWithin_AttachedClientDoesNotWait(t *testing.T) {
 	stub := makeBasicStub(t, "stub", []ServerTool{{Name: "t"}}, nil)
 	cli, err := NewClientWithStub("stub", stub, stubInfo, 5)

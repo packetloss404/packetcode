@@ -8,9 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–4, 5a–5c, 6a–6c, 7–9 and 11 are implemented. The remaining
-P1 item is [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) (10).
-Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
+All P1 items are implemented. Next, [prepare v0.10.0](#release-v0100)
+and run the publication checks. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
 
@@ -35,7 +34,7 @@ the issue locally before changing behavior.
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | **Implemented.** File mentions skip protected symlink targets. Permission rules and pre-tool hooks can each block an edited call before execution. |
 | 8 | [Stream cancellation](#3-provider-reliability) | **Verified.** The parser exits on cancellation while its event buffer is full and the consumer has stopped reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
 | 9 | [Reasoning history on provider switches](#3-provider-reliability) | **Implemented.** Only the originating MiniMax model and endpoint can replay eligible reasoning. Summaries and unknown origins stay local. |
-| 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | Accept stdio definitions with an omitted transport type. Follow stdio tool pages, bound repeated cursors and verify process cleanup. |
+| 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | **Implemented.** ACP accepts omitted and explicit stdio types. Discovery follows all pages and rejects repeated cursors. Cancelled startup and shutdown wait for child cleanup. |
 | 11 | [Signed self-updater](releases.md#self-updates) | **Implemented on main.** Native installation, rollback and restart checks remain part of [release verification](#release-v0100). |
 
 ### Release v0.10.0
@@ -286,14 +285,15 @@ These fixes cover the existing four-agent review. The
   changed arguments pass permission rules before the hooks run again.
   A denial stops execution and post-tool hooks. Unchanged approvals
   run each matching pre-tool hook once.
-- The [ACP parser](../internal/acp/server.go) accepts explicit `stdio` but
-  rejects an omitted transport type. Cover both before the Zed test. Preserve command
-  and environment validation, reject unsupported transports and distinguish
-  an absent server list from an explicitly empty one.
-- A two-page fixture exposed only page one in [stdio MCP discovery](../internal/mcp/client.go).
-  Follow `nextCursor` through the final page. Verify tools on both pages
-  appear once and a repeated cursor terminates with a diagnostic.
-  Separately verify child processes are reaped after cancellation and shutdown.
+- **10. Implemented.** [ACP tests](../internal/acp/server_test.go) cover
+  omitted and explicit `stdio` types on session creation and load, validation
+  of commands and environment entries, and absent versus empty server lists.
+  [Stdio discovery](../internal/mcp/catalog.go) follows `nextCursor` under
+  one deadline. [Page tests](../internal/mcp/stdio_catalog_test.go) verify
+  that tools appear once and a bad page or repeated cursor fails the whole
+  listing. [Process tests](../internal/mcp/manager_test.go) check that a
+  cancelled handshake and shutdown both reap the child, even when it
+  closes stdout before exiting.
 
 ### 5. Product proposals
 

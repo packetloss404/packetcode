@@ -7,6 +7,12 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Editors can omit `type` on local stdio MCP servers when opening or
+  resuming an ACP session. Explicit `"type": "stdio"` still works.
+- Stdio MCP discovery now follows all tool pages. A repeated cursor or
+  failed page reports an error and leaves the server's tools unregistered.
+  Cancelling startup or shutting down waits for the child process to exit,
+  even if it closes stdout early.
 - Switching providers no longer sends another provider's stored reasoning
   to MiniMax. Supported MiniMax models replay their own reasoning only
   on the same endpoint and model. Summaries and reasoning without a

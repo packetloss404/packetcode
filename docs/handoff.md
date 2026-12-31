@@ -105,11 +105,23 @@ model's own reasoning from the same endpoint. A tool follow-up keeps
 its `<think>` block and call ID. The [wire checks](../internal/provider/openaicompat/think_test.go)
 also verify that the replay byte count matches what the adapter sends.
 
-**Next up is [P1 item 10, MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp).**
-Start with omitted and explicit `stdio` transport types in ACP. Then
-check paginated tool discovery, repeated cursors and child process cleanup.
-Follow the [implementation order](backlog.md#agreed-implementation-order)
-and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
+**[P1 item 10, MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp) is implemented.**
+At `cd5b86f`, ACP rejected a missing `type` on both session creation and
+load, stdio discovery stopped at page one and shutdown could return while
+the child was still running after closing stdout. The [offline checks](testing.md#mcp-selection-and-lm-studio)
+now cover both forms of stdio configuration, complete discovery, repeated
+cursors and child cleanup during startup cancellation and shutdown. Ten
+consecutive runs passed with the race detector on macOS.
+
+With a disposable two-page server, the built CLI reported two tools via
+`_packetcode/mcp/list` after `session/new` with an omitted type and after
+`session/load` with explicit `stdio`. A repeated cursor failed startup
+without revealing the cursor value. The child exited on both session
+closes and after the failed startup. The Zed check remains in P2.
+
+**Next up is [v0.10.0 preparation](backlog.md#release-v0100).** Correct
+the pipeline guidance in the offline manual, then follow the
+[maintainer handoff](maintainer-handoff.md#recommended-next-work).
 
 ## December 17 Savant review follow-up
 

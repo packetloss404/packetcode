@@ -383,7 +383,8 @@ func looksSecretKey(k string) bool {
 	return false
 }
 
-// Shutdown closes every alive client in parallel. Returns a composite
+// Shutdown closes all clients in parallel, including children that have
+// already closed stdout but may still be running. Returns a composite
 // error listing per-client failures, or nil if every client closed
 // cleanly.
 func (m *Manager) Shutdown(timeout time.Duration) error {

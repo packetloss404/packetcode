@@ -1460,6 +1460,10 @@ enabled = true
 timeout_sec = 10
 ```
 
+PacketCode waits for the [full stdio tool list](mcp.md#local-stdio) before
+registering any tools from that server. All pages share one `timeout_sec`
+limit. If discovery fails, check `/mcp status filesystem`.
+
 Discovered tools are named `<server>__<tool>`, such as `filesystem__read_file`. MCP calls are approval-gated according to the active policy. The server process itself starts as your user and is not sandboxed, so configure only programs and arguments you trust.
 
 Use `env_from` to pass selected secrets from packetcode's environment without writing them into TOML:

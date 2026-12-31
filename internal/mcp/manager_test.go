@@ -341,6 +341,83 @@ func TestManager_Shutdown_AllClients(t *testing.T) {
 		c, ok := mgr.Client(name)
 		require.True(t, ok, "client %s missing after Shutdown", name)
 		assert.False(t, c.IsAlive(), "client %s should be marked dead", name)
+		requireReaped(t, c)
 	}
 	assert.Empty(t, mgr.Clients())
+}
+
+func requireReaped(t *testing.T, c *Client) {
+	t.Helper()
+	select {
+	case <-c.reaped:
+		require.NotNil(t, c.cmd.ProcessState)
+	default:
+		t.Fatal("shutdown returned before cmd.Wait and process tree cleanup completed")
+	}
+}
+
+func TestStdioCanceledHandshakeReapsChild(t *testing.T) {
+	requireStub(t)
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	cfg := ServerConfig{Name: "blocked", Command: stubBinaryPath, Env: map[string]string{
+		"PACKETCODE_STUB_READY_FILE":   ready,
+		"PACKETCODE_STUB_RELEASE_FILE": filepath.Join(dir, "never-release"),
+	}}
+	// Keep the process handle so a failed handshake cannot hide a child
+	// still waiting for the release file.
+	cmd, stdin, stdout, logFile, err := spawnServerProcess(cfg, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		timeout := testwait.Timeout(2 * time.Second)
+		_, err := newClientFromIO(ctx, cfg.Name, stdin, stdout, logFile, cmd, timeout, timeout, stubInfo)
+		done <- err
+	}()
+	testwait.For(t, time.Second, "MCP child reached initialize", func() bool {
+		_, err := os.Stat(ready)
+		return err == nil
+	})
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+		require.NotNil(t, cmd.ProcessState, "handshake returned before cmd.Wait")
+		require.ErrorIs(t, logFile.Close(), os.ErrClosed)
+	case <-time.After(testwait.Timeout(time.Second)):
+		t.Fatal("canceled handshake did not finish")
+	}
+}
+
+func TestStdioShutdownReapsAfterStdoutCloses(t *testing.T) {
+	requireStub(t)
+	mgr := NewManager(Config{
+		Servers: []ServerConfig{{Name: "linger", Command: stubBinaryPath, Enabled: true,
+			Env: map[string]string{"PACKETCODE_STUB_DROP_STDOUT": "1"}}},
+		LogDir: t.TempDir(), ClientInfo: stubInfo,
+	})
+	reports := mgr.Start(t.Context())
+	require.Len(t, reports, 1)
+	require.Equal(t, "running", reports[0].Status, reports[0].Err)
+	c, ok := mgr.Client("linger")
+	require.True(t, ok)
+	t.Cleanup(func() {
+		select {
+		case <-c.reaped:
+		default:
+			_ = c.cmd.Process.Kill()
+			waitMCPSignal(t, c.reaped, "clean up lingering fixture")
+		}
+		c.closeLogFile()
+	})
+	_, err := c.CallTool(t.Context(), "hello0", nil)
+	require.ErrorIs(t, err, ErrServerExited)
+	require.False(t, c.IsAlive())
+	err = mgr.Shutdown(50 * time.Millisecond)
+	requireReaped(t, c)
+	require.Error(t, err, "forced termination should be reported")
+	require.NoError(t, mgr.Shutdown(time.Second), "repeated shutdown")
 }

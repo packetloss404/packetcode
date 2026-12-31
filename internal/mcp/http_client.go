@@ -160,12 +160,11 @@ func (c *Client) remoteHandshake(ctx context.Context, info ClientInfo) error {
 // Bound pagination as a single operation. A repeated cursor or a bad page
 // invalidates the whole listing rather than publishing a partial catalog.
 func (c *Client) remoteCatalog(ctx context.Context) error {
-	const maxPages = 32
 	remaining := c.remote.bound.validated.ResourceLimits().MaxResponseBytes
 	args := map[string]string{}
 	seen := map[string]bool{}
 	aliases := map[string]bool{}
-	for range maxPages {
+	for range maxCatalogPages {
 		raw, err := c.remote.call(ctx, "tools/list", args)
 		if err != nil {
 			return fmt.Errorf("tools/list: %w", err)
@@ -199,7 +198,7 @@ func (c *Client) remoteCatalog(ctx context.Context) error {
 			return nil
 		}
 		cursor, ok := next.(string)
-		if !ok || cursor == "" || len(cursor) > 4096 || seen[cursor] {
+		if !ok || cursor == "" || len(cursor) > maxCursorBytes || seen[cursor] {
 			return errRemoteCatalog
 		}
 		seen[cursor] = true

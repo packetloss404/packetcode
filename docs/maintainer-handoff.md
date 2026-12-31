@@ -592,7 +592,7 @@ of missing rates.
 
 ## Recommended Next Work
 
-Follow the [P1 order](backlog.md#agreed-implementation-order).
+The [P1 work](backlog.md#agreed-implementation-order) is implemented.
 [ACP usage reporting](backlog.md#1-session-ownership-and-accounting),
 [workflow workspace identity](../internal/workflow/workspace_test.go),
 [first workflow failure reporting](../internal/workflow/engine_test.go),
@@ -602,8 +602,9 @@ Follow the [P1 order](backlog.md#agreed-implementation-order).
 [review input](../internal/app/workflow_review_test.go),
 [review synthesis](../internal/app/review_synthesis_test.go),
 [attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp),
-[parser cancellation checks](backlog.md#3-provider-reliability) and
+[parser cancellation checks](backlog.md#3-provider-reliability),
 [reasoning history on provider switches](../internal/agent/reasoning_replay_test.go)
+and [MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp)
 are complete.
 For 6a, the [jobs adapter](../internal/jobs/spawner_adapter.go) shares
 result reservations with Agent View injection. The [parent session save](../internal/agent/collection_test.go)
@@ -630,12 +631,15 @@ assistant messages and filters a copy for preflight and dispatch.
 Keep unknown origins local, including in older [session files](compatibility.md).
 The active session's provider can change between turns.
 
-Start with [MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp)
-(10). Test omitted and explicit `stdio` types while retaining command and
-environment validation. Cover multi-page discovery and repeated cursors
-separately from cancellation and shutdown. Then run the
-[v0.10.0 checks](backlog.md#release-v0100).
-Correct the offline manual's pipeline guidance during release preparation.
+For 10, [ACP](mcp.md#mcp-in-acp-sessions-packetcode-acp) accepts local
+commands with an omitted or explicit `stdio` type. Keep one deadline for
+all [tool pages](../internal/mcp/catalog.go). The [process tests](../internal/mcp/manager_test.go)
+check that shutdown waits for the child even after stdout closes.
+
+Next, [prepare v0.10.0](backlog.md#release-v0100). Correct both the workflow
+text and feature table in the offline manual. Run the [publication checks](testing.md#publication-gate)
+on Windows, macOS and Linux at the same clean commit. Verify signed
+downloads, installation, rollback and saved-chat restart on each platform.
 
 [P2](backlog.md#p2-product-improvements) starts with Zed.
 Evaluate [the browser proposal](backlog.md#p3-evaluations-and-design-decisions)

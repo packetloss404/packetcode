@@ -43,7 +43,8 @@ type ServerTool struct {
 
 // toolsListResult mirrors the MCP `tools/list` response.
 type toolsListResult struct {
-	Tools []ServerTool `json:"tools"`
+	Tools      []ServerTool    `json:"tools"`
+	NextCursor json.RawMessage `json:"nextCursor"`
 }
 
 // ContentItem is one entry from a tools/call result content array. Only
@@ -82,7 +83,7 @@ type Client struct {
 	// report a pending exit, but never a dead client with a nil reason.
 	death atomic.Pointer[clientDeath]
 	// reaped is closed once the child has been waited on and the authoritative
-	// exit reason stored, or immediately when there is no child to reap.
+	// exit reason stored, or when the reader finishes for a pipe-only client.
 	reaped      chan struct{}
 	serverInfo  ServerInfo
 	tools       []ServerTool
@@ -110,23 +111,9 @@ func NewClient(ctx context.Context, cfg ServerConfig, logDir string, info Client
 		timeout = defaultInitTimeoutSec * time.Second
 	}
 
-	c := &Client{
-		name:        cfg.Name,
-		cmd:         cmd,
-		stdin:       stdin,
-		stdout:      stdout,
-		logFile:     logFile,
-		callTimeout: timeout,
-		reaped:      make(chan struct{}),
-	}
-
-	go c.readerLoop()
-	go c.reaperLoop()
-
-	if err := c.handshake(ctx, timeout, info); err != nil {
-		diaglog.L().Warn("mcp.spawn", "server", cfg.Name, "command", cfg.Command, "pid", c.PID(), "error", err.Error())
-		// Kill + drain so we don't leak the child.
-		_ = c.killAndWait(2 * time.Second)
+	c, err := newClientFromIO(ctx, cfg.Name, stdin, stdout, logFile, cmd, timeout, timeout, info)
+	if err != nil {
+		diaglog.L().Warn("mcp.spawn", "server", cfg.Name, "command", cfg.Command, "pid", cmd.Process.Pid, "error", err.Error())
 		return nil, err
 	}
 	diaglog.L().Info("mcp.spawn", "server", cfg.Name, "command", cfg.Command, "pid", c.PID(),
@@ -134,10 +121,8 @@ func NewClient(ctx context.Context, cfg ServerConfig, logDir string, info Client
 	return c, nil
 }
 
-// newClientFromIO is a test seam: it wires an existing pair of pipes
-// (and an optional logFile/cmd) into a Client and runs the handshake.
-// Production callers go through NewClient. Bind the separate setup and
-// call deadlines before the reader starts. logFile may be nil.
+// newClientFromIO owns the pipes, log and child through handshake and
+// shutdown. Tests can supply in-memory pipes without a child process.
 func newClientFromIO(ctx context.Context, name string, stdin io.WriteCloser, stdout io.ReadCloser, logFile *os.File, cmd *exec.Cmd, initTimeout, callTimeout time.Duration, info ClientInfo) (*Client, error) {
 	c := &Client{
 		name:        name,
@@ -148,19 +133,23 @@ func newClientFromIO(ctx context.Context, name string, stdin io.WriteCloser, std
 		callTimeout: callTimeout,
 		reaped:      make(chan struct{}),
 	}
-	go c.readerLoop()
 	if cmd != nil {
+		go c.readerLoop()
 		go c.reaperLoop()
 	} else {
-		// Nothing to reap, so whatever the reader records is already the whole
-		// story. Closed here rather than left open, or every DeathReasonWithin
-		// on an attached client would burn its full timeout waiting for a
-		// goroutine that was never started.
-		close(c.reaped)
+		go func() {
+			defer close(c.reaped)
+			c.readerLoop()
+		}()
 	}
 	if err := c.handshake(ctx, initTimeout, info); err != nil {
-		c.markDead(err)
-		_ = c.stdin.Close()
+		defer c.closeLogFile()
+		if cmd == nil {
+			c.markDead(err)
+			_ = c.stdout.Close()
+		} else if stopErr := c.killAndWait(2 * time.Second); stopErr != nil {
+			return nil, errors.Join(err, stopErr)
+		}
 		return nil, err
 	}
 	return c, nil
@@ -202,18 +191,9 @@ func (c *Client) handshake(ctx context.Context, timeout time.Duration, info Clie
 		return fmt.Errorf("notifications/initialized: %w", err)
 	}
 
-	listCtx, cancel2 := context.WithTimeout(ctx, timeout)
-	defer cancel2()
-	rawList, err := c.callTimed(listCtx, "tools/list", map[string]any{})
-	if err != nil {
-		return fmt.Errorf("tools/list: %w", err)
-	}
-	var tl toolsListResult
-	if err := json.Unmarshal(rawList, &tl); err != nil {
-		return fmt.Errorf("decode tools/list result: %w", err)
-	}
-	c.tools = tl.Tools
-	return nil
+	listCtx, cancelList := context.WithTimeout(ctx, timeout)
+	defer cancelList()
+	return c.stdioCatalog(listCtx)
 }
 
 // Name returns the configured server name.
@@ -277,7 +257,7 @@ func (c *Client) DeathReasonWithin(d time.Duration) error {
 	if c.IsAlive() {
 		return nil
 	}
-	if c.reaped != nil {
+	if c.cmd != nil && c.reaped != nil {
 		select {
 		case <-c.reaped:
 		default:
@@ -640,46 +620,29 @@ func (c *Client) Close(timeout time.Duration) error {
 	if c.remote != nil {
 		return c.closeRemote(timeout)
 	}
-	if !c.IsAlive() {
-		c.closeLogFile()
-		return nil
+	defer c.closeLogFile()
+	// EOF makes the transport unusable immediately. It does not mean the
+	// child has exited, or that Wait and process tree cleanup have finished.
+	alive := c.IsAlive()
+	if alive {
+		_ = c.stdin.Close()
 	}
-	_ = c.stdin.Close()
-
-	done := make(chan struct{}, 1)
-	go func() {
-		// We poll the dead flag rather than calling cmd.Wait directly
-		// because reaperLoop has exclusive ownership of cmd.Wait. The
-		// 20 ms tick is short enough to feel responsive and long
-		// enough not to burn CPU.
-		for c.IsAlive() {
-			time.Sleep(20 * time.Millisecond)
-		}
-		done <- struct{}{}
-	}()
 	select {
-	case <-done:
-		c.closeLogFile()
-		// A clean exit (EOF or zero exit code) shows up as either
-		// ErrServerExited or no wrapped exit-code. Surface only real
-		// exit-code errors here; EOF after a stdin-close is the normal
-		// case and should not be reported as failure.
-		return closeExitErr(c.DeathReason())
-	case <-time.After(timeout):
-		// Hard kill.
-		if c.cmd != nil && c.cmd.Process != nil {
-			_ = procrun.KillTree(c.cmd)
+	case <-c.reaped:
+		if !alive {
+			return nil
 		}
-		select {
-		case <-done:
-			c.closeLogFile()
-			return closeExitErr(c.DeathReason())
-		case <-time.After(500 * time.Millisecond):
-			c.markDead(fmt.Errorf("%w: close timeout", ErrServerExited))
-			c.closeLogFile()
-			return fmt.Errorf("mcp: server %q did not exit within %s", c.name, timeout+500*time.Millisecond)
+	case <-time.After(timeout):
+		if c.cmd == nil {
+			_ = c.stdout.Close()
+			c.markDead(eofExit(context.DeadlineExceeded))
+			return fmt.Errorf("mcp: server %q did not close stdout within %s", c.name, timeout)
+		}
+		if err := c.killAndWait(500 * time.Millisecond); err != nil {
+			return err
 		}
 	}
+	return closeExitErr(c.DeathReason())
 }
 
 // closeExitErr filters the death reason recorded by reaperLoop. A bare
@@ -707,26 +670,24 @@ func closeExitErr(reason error) error {
 	return reason
 }
 
-// killAndWait is the failure-path companion to Close used during
-// handshake errors. Best-effort kill + Wait + close log file.
+// killAndWait is used for failed handshakes and forced shutdown. Only
+// reaperLoop calls Wait, even when cancellation already closed the pipes.
 func (c *Client) killAndWait(timeout time.Duration) error {
-	if c.cmd != nil && c.cmd.Process != nil {
-		_ = procrun.KillTree(c.cmd)
+	select {
+	case <-c.reaped:
+		return nil
+	default:
 	}
-	if c.stdin != nil {
-		_ = c.stdin.Close()
+	_ = procrun.KillTree(c.cmd)
+	_ = c.stdin.Close()
+	select {
+	case <-c.reaped:
+		return nil
+	case <-time.After(timeout):
+		c.markDead(eofExit(context.DeadlineExceeded))
+		_ = c.stdout.Close()
+		return fmt.Errorf("mcp: server %q did not exit within %s after forced shutdown", c.name, timeout)
 	}
-	deadline := time.After(timeout)
-	for c.IsAlive() {
-		select {
-		case <-deadline:
-			c.closeLogFile()
-			return fmt.Errorf("mcp: server %q did not exit within %s", c.name, timeout)
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
-	c.closeLogFile()
-	return nil
 }
 
 func (c *Client) closeLogFile() {

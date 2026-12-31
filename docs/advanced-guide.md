@@ -651,7 +651,7 @@ env_from = ["FILESYSTEM_SERVICE_TOKEN"]
 LOG_LEVEL = "warn"
 ```
 
-Only a small environment allowlist plus values named by `env_from` and explicit `env` entries reach the child. Explicit `env` wins over `env_from`. The timeout applies to initialization, discovery, and calls.
+Only a small environment allowlist plus values named by `env_from` and explicit `env` entries reach the child. Explicit `env` wins over `env_from`. Initialization, [discovery](mcp.md#local-stdio) and individual calls each get their own timeout. All tool pages share the discovery timeout.
 
 Operational commands:
 
@@ -694,6 +694,11 @@ discovery/expansion, and explicit session close. ACP agents receive the same
 skill index/tool path as the TUI runtime. User-invocable skills are not yet
 listed in `_packetcode/commands/list`; that catalogue currently contains
 Markdown prompt commands only.
+
+For `session/new` and `session/load`, omit `mcpServers` to use configured
+servers or send `[]` to disable them. A [client-supplied list](mcp.md#mcp-in-acp-sessions-packetcode-acp)
+replaces the configured servers. Each entry needs an absolute command
+path and can omit `type` or set it to `"stdio"`.
 
 Editors can query `_packetcode/sessions/usage` or read `result._packetcode.usage`
 on a successful `session/prompt`. Both return the same saved session counters.

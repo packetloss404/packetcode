@@ -924,10 +924,12 @@ func splitSlashInvocation(prompt string) (name, args string, ok bool) {
 }
 
 type wireMCPServer struct {
-	Type    string   `json:"type"`
-	Name    string   `json:"name"`
-	Command string   `json:"command"`
-	Args    []string `json:"args"`
+	// ACP stdio entries can omit type. Keep an explicit null or empty
+	// string distinguishable from an absent field.
+	Type    json.RawMessage `json:"type"`
+	Name    string          `json:"name"`
+	Command string          `json:"command"`
+	Args    []string        `json:"args"`
 	Env     []struct {
 		Name  string `json:"name"`
 		Value string `json:"value"`
@@ -1162,8 +1164,11 @@ func parseMCPServers(in []wireMCPServer) ([]MCPServer, error) {
 	out := make([]MCPServer, 0, len(in))
 	seen := make(map[string]struct{}, len(in))
 	for _, server := range in {
-		if server.Type != "stdio" {
-			return nil, fmt.Errorf("MCP server %q uses unsupported transport %q", server.Name, server.Type)
+		if server.Type != nil {
+			var transport string
+			if err := json.Unmarshal(server.Type, &transport); err != nil || transport != "stdio" {
+				return nil, fmt.Errorf("MCP server %q uses unsupported transport %q", server.Name, transport)
+			}
 		}
 		if strings.TrimSpace(server.Name) == "" {
 			return nil, errors.New("MCP server name is required")

@@ -434,9 +434,18 @@ go test -race -count=1 -run 'RunJSONL|ServerUsageReader' ./cmd/packetcode
 ## MCP selection and LM Studio
 
 ```text
+go test -race -count=10 -run 'MCPStdioTransport|MCPServersAbsentEmptyExplicit|TestStdio|TestManager_Shutdown|TestClient_BlockedWriteHonorsCancellation' ./internal/acp ./internal/mcp
 go test -race -count=1 -run 'MCP|LMStudio' ./internal/session ./internal/tools ./internal/agent ./internal/app ./cmd/packetcode
 go test -race -count=1 ./internal/discover ./internal/provider/openaicompat
 ```
+
+The first command checks `session/new` and `session/load` with omitted and
+explicit stdio types. The [discovery fixtures](../internal/mcp/stdio_catalog_test.go)
+check an empty middle page, duplicate tools, invalid or repeated cursors,
+the combined size limit and failure or cancellation on a later page.
+The [process tests](../internal/mcp/manager_test.go)
+start a local child and verify that cancellation during initialization and
+shutdown after an early stdout close both collect its exit status.
 
 `TestLMStudioResumedMCPSelection` launches a disposable stdio server and
 uses a loopback HTTP fixture. It resumes a saved chat with three MCP tools.
