@@ -37,6 +37,12 @@ type subcommand struct {
 func subcommands() []subcommand {
 	return []subcommand{
 		{
+			name:    "trial",
+			args:    "preview|run [flags]",
+			summary: "compare named Go tests on two confirmed local commits",
+			run:     runTrialCommand,
+		},
+		{
 			name:    "config",
 			args:    "diff <draft.toml>",
 			summary: "preview stored field changes without showing values or saving",

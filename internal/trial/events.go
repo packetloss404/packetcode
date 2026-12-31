@@ -1,0 +1,141 @@
+package trial
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/packetcode/packetcode/internal/jobs"
+)
+
+type result struct {
+	Commit   string            `json:"commit"`
+	Exit     int               `json:"exit"`
+	Elapsed  time.Duration     `json:"elapsed_ns"`
+	Tests    map[string]string `json:"tests"`
+	Artifact jobs.Artifact     `json:"artifact"`
+	Issue    string            `json:"issue,omitempty"`
+}
+
+type testEvent struct {
+	Action, Package, Test, Output string
+}
+
+var incomplete = errors.New("incomplete or inconsistent named test events")
+
+// parse receives the unedited, bounded JSON stream. Excerpts, successful
+// process exit and package-level events are never evidence of a named pass.
+func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
+	var output, target strings.Builder
+	packageState := ""
+	r.Tests = map[string]string{}
+	for _, name := range p.tests {
+		r.Tests[name] = "missing"
+	}
+	for len(raw) > 0 {
+		var line []byte
+		line, raw, _ = bytes.Cut(raw, []byte{'\n'})
+		var e testEvent
+		if json.Unmarshal(line, &e) != nil || e.Package != p.pkg || packageState == "pass" || packageState == "fail" {
+			return output.String(), incomplete
+		}
+		if packageState == "" {
+			if e.Action != "start" || e.Test != "" {
+				return output.String(), incomplete
+			}
+			packageState = "run"
+			continue
+		}
+		name, _, sub := strings.Cut(e.Test, "/")
+		if name != "" && !slices.Contains(p.tests, name) {
+			return output.String(), incomplete
+		}
+		if e.Action == "output" {
+			output.WriteString(e.Output)
+			if name == p.tests[0] && r.Tests[name] == "run" {
+				target.WriteString(e.Output)
+			}
+			continue
+		}
+		if e.Test == "" {
+			if e.Action != "pass" && e.Action != "fail" {
+				return output.String(), incomplete
+			}
+			packageState = e.Action
+			continue
+		}
+		if sub {
+			if r.Tests[name] != "run" {
+				return output.String(), incomplete
+			}
+			continue
+		}
+		switch e.Action {
+		case "run":
+			if r.Tests[name] != "missing" {
+				return output.String(), incomplete
+			}
+			r.Tests[name] = "run"
+		case "fail", "pass", "skip":
+			if r.Tests[name] != "run" {
+				return output.String(), incomplete
+			}
+			r.Tests[name] = e.Action
+		case "pause", "cont":
+			if r.Tests[name] != "run" {
+				return output.String(), incomplete
+			}
+		default:
+			return output.String(), incomplete
+		}
+	}
+	failed := false
+	for _, name := range p.tests {
+		switch r.Tests[name] {
+		case "pass":
+		case "fail":
+			failed = true
+		case "missing":
+			return output.String(), fmt.Errorf("selected test %s did not run", name)
+		case "skip":
+			return output.String(), fmt.Errorf("selected test %s was skipped", name)
+		default:
+			return output.String(), incomplete
+		}
+	}
+	if failed && (packageState != "fail" || r.Exit != 1) || !failed && (packageState != "pass" || r.Exit != 0) {
+		return output.String(), incomplete
+	}
+	if baseline && p.opts.Expect != "" && !strings.Contains(target.String(), p.opts.Expect) {
+		return output.String(), errors.New("baseline failure phrase absent from selected test")
+	}
+	return output.String(), nil
+}
+
+const (
+	observedWithGuards = "Observed fail → pass with all selected guards passing"
+	observedAlone      = "Observed fail → pass (no guards selected)"
+)
+
+func (p *plan) verdict(base, candidate result) string {
+	if base.Issue != "" || candidate.Issue != "" {
+		return "Inconclusive"
+	}
+	for i, name := range p.tests {
+		want := "pass"
+		if i == 0 {
+			want = "fail"
+		}
+		if base.Tests[name] != want || candidate.Tests[name] != "pass" {
+			return "No qualifying transition"
+		}
+	}
+	if len(p.tests) == 1 {
+		return observedAlone
+	}
+	return observedWithGuards
+}
