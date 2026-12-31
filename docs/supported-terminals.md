@@ -58,9 +58,9 @@ newline only where the terminal maps it to `Ctrl+J`; the other newline bindings
 are the portable contract. True modifier-aware `Ctrl+M` and `Shift+Enter` are
 gated on the Bubble Tea v2 migration and its PTY/manual evidence matrix.
 
-Use a newline after `/spawn` and its flags to preserve indentation on the
-first line of the task. Blank lines, indentation and flag-like words in the
-body stay in the task. Pressing `Ctrl+L` during a tool call clears older
+Put `/spawn` flags and their values on the first line. A newline starts
+the task body. Blank lines, indentation and flag-like words such as
+`--write` in the body stay in the task. Pressing `Ctrl+L` during a tool call clears older
 output and partial previews. The pending call stays visible so its final
 result or error can still appear.
 

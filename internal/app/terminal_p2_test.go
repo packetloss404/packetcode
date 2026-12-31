@@ -40,3 +40,29 @@ func TestSpawnNewlineWhileAutocompleteIsVisible(t *testing.T) {
 	require.Contains(t, a.input.View(), "/spawn")
 	require.Contains(t, a.input.View(), "last")
 }
+
+func TestSpawnCommandLineEndsAtNewline(t *testing.T) {
+	for _, body := range []string{
+		"--write\nexplain this option", "    --computer elsewhere\nreview this", "\n\t--provider other --model x", "--\n--write", "--unknown\nexplain",
+	} {
+		raw := "/spawn --model chosen\r\n" + body
+		_, args, ok := ParseSlashCommand(raw)
+		require.True(t, ok)
+		got, err := parseSpawnOptions(args, raw)
+		require.NoError(t, err)
+		require.Equal(t, SpawnOptions{Model: "chosen", Prompt: body}, got)
+	}
+	for _, flag := range []string{"--provider", "--computer", "--model"} {
+		raw := "/spawn " + flag + "\nnot-a-value\nreview"
+		_, args, ok := ParseSlashCommand(raw)
+		require.True(t, ok)
+		_, err := parseSpawnOptions(args, raw)
+		require.ErrorContains(t, err, flag+" requires a value")
+	}
+	raw := "/spawn --write --computer chosen review this\n\n --write stays literal"
+	_, args, ok := ParseSlashCommand(raw)
+	require.True(t, ok)
+	got, err := parseSpawnOptions(args, raw)
+	require.NoError(t, err)
+	require.Equal(t, SpawnOptions{AllowWrite: true, Computer: "chosen", Prompt: "review this\n\n --write stays literal"}, got)
+}

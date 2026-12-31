@@ -11,6 +11,16 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def verify_cancellation(stderr):
+    # The saved user prompt proves only that the turn started. Do not accept
+    # a second attempt as evidence for a first one that reached its deadline.
+    events = stderr.splitlines()
+    if "SMOKE_WAIT_TIMEOUT" in events:
+        raise RuntimeError("SMOKE_WAIT timed out before cancellation")
+    if events.count("SMOKE_CANCELLED") != 1:
+        raise RuntimeError("Expected exactly one SMOKE_CANCELLED from the local provider")
+
+
 def exercise(root, zed):
     project, home, data = root / "demo", root / "pc", root / "zed"
     project.mkdir()
@@ -22,7 +32,10 @@ def exercise(root, zed):
         subprocess.run(["go", "build", "-o", root / name, package], cwd=ROOT, check=True)
     addr = root / "address"
     token = secrets.token_hex(16)
-    stub = subprocess.Popen([root / "smokestub", "-token", token, "-addr-file", addr])
+    # A file keeps the stub draining while Zed owns the foreground.
+    diagnostic = root / "smokestub.stderr"
+    with diagnostic.open("wb") as log:
+        stub = subprocess.Popen([root / "smokestub", "-token", token, "-addr-file", addr], stderr=log)
     try:
         for _ in range(200):
             if addr.exists() and addr.stat().st_size:
@@ -61,7 +74,8 @@ supports_tools = true
         if not any(all(marker in text for marker in checks)
                    for text in (p.read_text() for p in (home / "sessions").glob("*.json"))):
             raise RuntimeError("The saved chat did not contain all expected turns")
-        print("Approved and rejected file states and saved turns match")
+        verify_cancellation(diagnostic.read_text(errors="replace"))
+        print("SMOKE_CANCELLED confirmed. Approved and rejected file states and saved turns match")
     finally:
         stub.terminate()
         stub.wait()
