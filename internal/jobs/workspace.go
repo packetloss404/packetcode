@@ -90,6 +90,20 @@ func sameWorkspace(a, b Workspace) bool {
 	return a.ComputerID == b.ComputerID && a.WorkingDir == b.WorkingDir && a.Identity == b.Identity
 }
 
+// A fresh registration may further restrict a confirmed workflow, but
+// cannot confer new permissions. Compare the normalized policy separately
+// from placement. The resolver remains authoritative for the actual job.
+func expandsAuthority(before, after computers.Policy) bool {
+	old, current := normalizeComputerPolicy(before), normalizeComputerPolicy(after)
+	wider := func(a, b computers.PolicyMode) bool {
+		return a != b && (a == computers.PolicyDeny || b == computers.PolicyAllow)
+	}
+	return wider(old.Write, current.Write) || wider(old.Shell, current.Shell) ||
+		wider(old.Network, current.Network) || wider(old.Secrets, current.Secrets) ||
+		(old.Approval == computers.ApprovalExplicit && current.Approval != old.Approval) ||
+		(old.Approval == computers.ApprovalTrustWorkspace && current.Approval == computers.ApprovalTrustComputer)
+}
+
 // BindWorkspace resolves a workflow target before preview without opening a backend.
 func (m *Manager) BindWorkspace(computer string) (Workspace, *SpawnError) {
 	return m.selectWorkspace(computer, "", true)
@@ -100,7 +114,7 @@ func (m *Manager) resolveSpawnWorkspace(req SpawnRequest) (Workspace, *SpawnErro
 	if err != nil {
 		return Workspace{}, err
 	}
-	if req.ExpectedWorkspace != nil && !sameWorkspace(ws, *req.ExpectedWorkspace) {
+	if req.ExpectedWorkspace != nil && (!sameWorkspace(ws, *req.ExpectedWorkspace) || (ws.ComputerID != "" && expandsAuthority(req.ExpectedWorkspace.Policy, ws.Policy))) {
 		return Workspace{}, workspaceChanged(*req.ExpectedWorkspace)
 	}
 	return ws, nil
@@ -191,7 +205,7 @@ func (m *Manager) selectWorkspace(computer, parentID string, checkDefault bool) 
 		if perr != nil {
 			return Workspace{}, perr
 		}
-		if !sameWorkspace(ws, current) {
+		if !sameWorkspace(ws, current) || expandsAuthority(ws.Policy, current.Policy) {
 			return Workspace{}, workspaceChanged(ws)
 		}
 	}

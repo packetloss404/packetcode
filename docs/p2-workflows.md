@@ -52,6 +52,9 @@ per computer for up to a minute. A new lease requires the same registration
 and root, plus a fresh SFTP check. A changed registration invalidates the old
 generation, including any old lease returned after the change.
 
+A confirmed workflow stops if a registration grants it more authority
+between stages. A tighter explicit target policy still applies.
+
 Only the preflight can replace a stale connection. Tool calls, writes and
 commands are never replayed after a lost reply. Check the remote state before
 deciding whether another operation is appropriate. An interrupted or failed

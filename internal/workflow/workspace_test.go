@@ -47,6 +47,15 @@ func TestPipelineRejectsChangedWorkspace(t *testing.T) {
 		inherit bool
 		change  func(*jobs.Workspace)
 	}{
+		{"shell trust before confirmation", 1, false, func(w *jobs.Workspace) {
+			w.Policy.Shell = computers.PolicyAllow
+			w.Policy.Approval = computers.ApprovalTrustWorkspace
+		}},
+		{"write trust between stages", 2, false, func(w *jobs.Workspace) {
+			w.Policy.Write = computers.PolicyAllow
+			w.Policy.Approval = computers.ApprovalTrustComputer
+		}},
+		{"inherited trust between stages", 2, true, func(w *jobs.Workspace) { w.Policy.Secrets = computers.PolicyAllow }},
 		{"endpoint before first confirmation", 1, false, func(w *jobs.Workspace) { w.Identity = "new-endpoint" }},
 		{"computer between stages", 2, false, func(w *jobs.Workspace) { w.ComputerID = "pc_other" }},
 		{"root between stages", 2, false, func(w *jobs.Workspace) { w.WorkingDir = "/srv/other" }},
