@@ -88,6 +88,7 @@ var (
 		{"/resume --legacy", "Browse older local chats without a workspace"},
 		{"/resume <id>", "Resume a session by full ID or 8-char prefix"},
 		{"/sessions", "List sessions"},
+		{"/sessions health", "Check the active writer, unconfirmed requests and saved cost totals"},
 		{"/sessions resume <id>", "Resume a session by full ID or 8-char prefix"},
 		{"/sessions rename <name>", "Rename the current session"},
 		{"/sessions delete <id> --yes", "Delete a saved session"},

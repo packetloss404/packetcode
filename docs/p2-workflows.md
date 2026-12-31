@@ -19,3 +19,17 @@ updates when a late worker exits. A result marked **consumed** can mean the
 workflow waited for the job. **Delivered to** identifies a saved collection
 and names the collector, which can be a grandparent. Reading the receipt
 does not consume a result or reopen a session.
+
+## Session health
+
+Run `/sessions health` in the current chat. It checks for a writer holding
+the save lock and for a change since this window loaded its copy. Another
+idle window does not hold a save lock. Copy your draft before reloading a
+changed chat.
+
+The report compares saved cumulative usage with the same session's current
+on-disk cost ledger, including the cache subsets. It never sums a truncated
+list of recent receipts, uses context estimates as charges, or reconstructs
+historical rates. A missing entry is different from a zero receipt.
+A reset, an in-flight turn or a pending save can explain discrepancies.
+Check again when idle. This command leaves both records untouched.
