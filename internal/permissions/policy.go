@@ -95,16 +95,21 @@ func New(cfg config.PermissionConfig) (*Policy, error) {
 		}
 		// Partial text can match one benign fragment of a compound program.
 		// Never let that authorize the rest of the command.
-		if rule.CommandContains != "" || rule.CommandRegex != "" {
+		if rule.CommandContains != nil || rule.CommandRegex != nil {
+			if (rule.CommandContains != nil && *rule.CommandContains == "") ||
+				(rule.CommandRegex != nil && *rule.CommandRegex == "") {
+				return nil, fmt.Errorf("command_contains and command_regex must not be empty")
+			}
 			if converted.Tool != "execute_command" || converted.Decision == DecisionAllow {
 				return nil, fmt.Errorf("command_contains and command_regex require an execute_command ask or deny rule")
 			}
-			if rule.Command != "" || len(rule.CommandPrefix) > 0 || (rule.CommandContains != "" && rule.CommandRegex != "") {
+			if rule.Command != "" || rule.CommandPrefix != nil || (rule.CommandContains != nil && rule.CommandRegex != nil) {
 				return nil, fmt.Errorf("use only one command selector per permission rule")
 			}
-			converted.CommandContains = rule.CommandContains
-			if rule.CommandRegex != "" {
-				re, err := regexp.Compile(rule.CommandRegex)
+			if rule.CommandContains != nil {
+				converted.CommandContains = *rule.CommandContains
+			} else {
+				re, err := regexp.Compile(*rule.CommandRegex)
 				if err != nil {
 					return nil, fmt.Errorf("invalid command_regex for execute_command")
 				}
