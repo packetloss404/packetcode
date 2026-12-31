@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"sync"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -29,6 +30,8 @@ var brandColor = lipgloss.Color("#FF8C00")
 type Provider struct {
 	provider.CatalogMetadata
 	client *openaicompat.Client
+	mu     sync.RWMutex
+	effort string
 }
 
 func New(apiKey string) *Provider {
@@ -46,6 +49,7 @@ func NewWithBaseURL(baseURL, apiKey string) *Provider {
 	client.InterleavedThinking = true
 	p := &Provider{client: client}
 	client.ReasoningOrigin = p.ReasoningOrigin
+	client.ExtraChatFields = p.chatFields
 	return p
 }
 

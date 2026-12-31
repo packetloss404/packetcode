@@ -77,6 +77,7 @@ var (
 		{"/computers ssh <name> <user@host> <root> --fingerprint <SHA256:...>", "Register a pinned SSH computer"},
 		{"/computers remove <name> --yes", "Remove a computer record"},
 		{"/provider [add [slug]|slug]", "Open picker, add key, or switch active"},
+		{"/provider preview <slug> [model]", "Estimate history and available tools before switching"},
 		{"/providers", "Alias for /provider — open the provider picker"},
 		{"/model [--session] [id]", "Pick a model for this session or save a default"},
 		{"/models", "Alias for /model — open the model picker"},

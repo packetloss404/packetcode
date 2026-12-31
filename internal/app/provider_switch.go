@@ -26,7 +26,20 @@ func (a *App) applyProviderSwitch(slug string) error {
 	if !ok {
 		return fmt.Errorf("unknown provider %q", slug)
 	}
-	var id string
+	id, fallback, err := a.providerSelection(prov)
+	if err != nil {
+		return err
+	}
+	if fallback {
+		a.conversation.AppendSystem("The saved LM Studio instance is unavailable. Selecting the first loaded model. Use /model to change it.")
+	}
+	return a.activateSelection(prov, id, true, false)
+}
+
+// Resolve the local destination identically for preview and activation.
+func (a *App) providerSelection(prov provider.Provider) (id string, fallback bool, err error) {
+	slug := prov.Slug()
+
 	if cfg := a.deps.Config; cfg != nil {
 		if cfg.Default.Provider == slug {
 			id = cfg.Default.Model
@@ -38,7 +51,7 @@ func (a *App) applyProviderSwitch(slug string) error {
 	if id == "" {
 		cached, _ := a.deps.Registry.CachedModels(slug)
 		if len(cached) == 0 {
-			return errCatalogNeeded
+			return "", false, errCatalogNeeded
 		}
 		id = cached[0].ID
 	}
@@ -47,10 +60,10 @@ func (a *App) applyProviderSwitch(slug string) error {
 	if slug == "lmstudio" && a.deps.Config.DiscoversLMStudio() {
 		if local, ok := prov.(provider.LocalModelCatalog); ok && local.ValidateModel(id) != nil {
 			id = local.DefaultModelID()
-			a.conversation.AppendSystem("The saved LM Studio instance is unavailable. Selecting the first loaded model. Use /model to change it.")
+			return id, true, nil
 		}
 	}
-	return a.activateSelection(prov, id, true, false)
+	return id, false, nil
 }
 
 func (a *App) applyModelSwitch(modelID string) error {

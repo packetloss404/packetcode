@@ -22,11 +22,15 @@ func (a *App) handleEffortCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	options := controller.ReasoningEfforts(modelID)
+	if len(options) == 0 {
+		a.conversation.AppendSystem("effort: the active model does not expose reasoning controls")
+		return a, nil
+	}
+	ids := make([]string, 0, len(options))
+	for _, option := range options {
+		ids = append(ids, option.ID)
+	}
 	if len(args) == 0 {
-		ids := make([]string, 0, len(options))
-		for _, option := range options {
-			ids = append(ids, option.ID)
-		}
 		value := controller.ReasoningEffort(modelID)
 		if s := a.deps.Sessions.Current(); s != nil && a.agent != nil {
 			if effort := a.agent.Generation(s.ID, prov, modelID).Effort; effort != "" {
@@ -38,7 +42,7 @@ func (a *App) handleEffortCommand(args []string) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if len(args) != 1 {
-		a.conversation.AppendSystem("effort: usage: /effort [default|low|medium|high|xhigh|max|ultra|persistent]")
+		a.conversation.AppendSystem("effort: usage: /effort [default|" + strings.Join(ids, "|") + "]")
 		return a, nil
 	}
 	if a.streaming {

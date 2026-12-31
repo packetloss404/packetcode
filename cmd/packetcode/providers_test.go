@@ -203,3 +203,11 @@ func TestAnthropicOutputLimitConfig(t *testing.T) {
 	require.Empty(t, providerConfigProblems(cfg))
 	require.Equal(t, "anthropic", providerFactoriesFromConfig(cfg)["anthropic"]("").Slug())
 }
+
+func TestMiniMaxEffortAppliesToCompatibleModels(t *testing.T) {
+	cfg := config.Default()
+	cfg.Providers["minimax"] = config.ProviderConfig{ReasoningEffort: "off"}
+	p := providerFactoriesFromConfig(cfg)["minimax"]("fixture").(provider.ReasoningEffortController)
+	require.Equal(t, "off", p.ReasoningEffort("MiniMax-M3"))
+	require.Empty(t, p.ReasoningEffort("MiniMax-M2.7"))
+}

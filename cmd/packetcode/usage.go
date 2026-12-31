@@ -37,6 +37,12 @@ type subcommand struct {
 func subcommands() []subcommand {
 	return []subcommand{
 		{
+			name:    "config",
+			args:    "diff <draft.toml>",
+			summary: "preview stored field changes without showing values or saving",
+			run:     runConfigCommand,
+		},
+		{
 			name:    "update",
 			args:    "[check|notes]",
 			summary: "install the latest signed release, check availability or read release notes",

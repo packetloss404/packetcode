@@ -192,6 +192,9 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	// key handler and EventError / agentDoneMsg paths can reach it.
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = context.WithValue(ctx, skillTurnKey{}, a.skillTurnID)
+	if a.deps.Config != nil && a.deps.Config.Behavior.NativeTokenCount && opt.loopID == "" && opt.sourceLoopID == "" && !a.deps.Hooks.HasPromptSubmit() {
+		ctx = agent.WithContinuationCount(ctx)
+	}
 	if opt.goal != nil && opt.goal.tokens > 0 {
 		ctx = agent.WithGoalBudget(ctx, opt.goal.initial, opt.goal.tokens, opt.goal.unconfirmed)
 	}
