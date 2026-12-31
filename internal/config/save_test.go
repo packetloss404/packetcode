@@ -1,9 +1,11 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -396,4 +398,50 @@ func TestVerifyTOMLPatchRefusesAnythingButTheIntendedChange(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+// Several windows keep their own copy of the settings from when they opened.
+func TestSimultaneousWindowsKeepEachOthersSettings(t *testing.T) {
+	path := writeConfigFixture(t, "# mine\n[default]\nprovider = \"demo\"\n")
+	const windows, saves = 4, 8
+	errs := make(chan error, windows*saves)
+	var wg sync.WaitGroup
+	for w := range windows {
+		cfg, err := LoadFrom(path)
+		require.NoError(t, err)
+		wg.Go(func() {
+			for i := range saves {
+				errs <- cfg.setProviderKeyIn(path, fmt.Sprintf("p%d-%d", w, i), "key")
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	saved, err := LoadFrom(path)
+	require.NoError(t, err)
+	for w := range windows {
+		for i := range saves {
+			assert.Equal(t, "key", saved.Providers[fmt.Sprintf("p%d-%d", w, i)].APIKey)
+		}
+	}
+	assert.Contains(t, readConfigFixture(t, path), "# mine\n")
+}
+
+func TestUpdateStartsFromTheSavedFile(t *testing.T) {
+	path := writeConfigFixture(t, "[providers.demo]\ndefault_model = \"old\"\napi_key = \"a\"\n")
+	stale, err := LoadFrom(path)
+	require.NoError(t, err)
+	other, err := LoadFrom(path)
+	require.NoError(t, err)
+	require.NoError(t, other.setProviderKeyIn(path, "demo", "b"))
+
+	// The key matches the stale copy but no longer matches the file.
+	require.NoError(t, stale.UpdateIn(path, providerKeyEdit("demo", "a")))
+	saved, err := LoadFrom(path)
+	require.NoError(t, err)
+	assert.Equal(t, "a", saved.Providers["demo"].APIKey)
+	assert.Equal(t, "old", saved.Providers["demo"].DefaultModel)
 }

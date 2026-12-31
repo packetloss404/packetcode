@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +99,64 @@ func TestSugarLoginDiscoversLiveModelsAndPersistsProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "sugar/conduit", switched.Default.Model)
 	require.Equal(t, "sugar/conduit", switched.Providers["sugar"].DefaultModel)
+}
+
+// Approving a sign-in in the browser takes minutes. Settings saved from
+// another window in the meantime must survive it.
+func TestSugarLoginKeepsSettingsSavedDuringSignIn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PACKETCODE_HOME", home)
+	originalSleep := sugarLoginSleep
+	t.Cleanup(func() { sugarLoginSleep = originalSleep })
+	sugarLoginSleep = func(context.Context, time.Duration) error { return nil }
+
+	var other *config.Config
+	var serverURL string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/device/code":
+			fmt.Fprintf(w, `{"device_code":"d","user_code":"ABCD-EFGH","verification_uri":"%s/portal/connect","expires_in":600,"interval":5}`, serverURL)
+		case "/api/v1/auth/device/token":
+			assert.NoError(t, other.SetProviderReasoningEffort("subq", "high"))
+			assert.NoError(t, other.SetBudget(25, 80))
+			fmt.Fprint(w, `{"token":"sgr_new","name":"Ian"}`)
+		case "/api/v1/models":
+			assert.NoError(t, other.SetProviderKey("openai", "sk-later"))
+			assert.NoError(t, other.SetActiveModel("sugar", "sugar/glm"))
+			fmt.Fprint(w, `{"object":"list","data":[{"id":"sugar/conduit","object":"model"},{"id":"sugar/glm","object":"model"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	serverURL = server.URL
+	path := filepath.Join(home, "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte(fmt.Sprintf(`# mine
+[providers.subq]
+reasoning_effort = "low"
+
+[providers.sugar]
+api_key = "sgr_old"
+base_url = "%s/api/v1"
+default_model = "sugar/conduit"
+`, serverURL)), 0o600))
+	var err error
+	other, err = config.Load()
+	require.NoError(t, err)
+
+	var stdout, stderr bytes.Buffer
+	require.Zero(t, runSugarLogin([]string{"--name", "Ian", "--no-browser"}, strings.NewReader(""), &stdout, &stderr, server.Client()), stderr.String())
+	saved, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "sgr_new", saved.Providers["sugar"].APIKey)
+	assert.Equal(t, "high", saved.Providers["subq"].ReasoningEffort)
+	assert.Equal(t, "sk-later", saved.Providers["openai"].APIKey)
+	assert.Equal(t, 25.0, saved.Behavior.MonthlyBudgetUSD)
+	assert.Equal(t, "sugar/glm", saved.Default.Model)
+	assert.Equal(t, "sugar/glm", saved.Providers["sugar"].DefaultModel)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "# mine\n")
 }
 
 func TestSugarPinDeploymentScope(t *testing.T) {

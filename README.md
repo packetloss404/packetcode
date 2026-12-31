@@ -863,7 +863,8 @@ packetcode skills list
 
 shows anything pending, and in a session `/skills <name>` shows you where it
 came from before you decide. Enable one with `/skills allow <name>`, undo it
-with `/skills revoke <name>`.
+with `/skills revoke <name>`. Other open windows keep the skills they started
+with until you restart them.
 
 Approval is per skill, per repository, and bound to the body you approved — if
 the repository rewrites that skill afterwards, packetcode asks again rather than

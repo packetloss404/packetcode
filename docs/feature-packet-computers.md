@@ -172,7 +172,8 @@ Product definition and the full six-phase arc:
 ## Storage
 
 `~/.packetcode/computers/registry.json`, honouring `PACKETCODE_HOME` like every
-other state directory. Writes are atomic (temp file then rename).
+other state directory. Writes are atomic (temp file then rename). Each change
+locks and re-reads the file, so two windows keep each other's computers.
 
 A malformed file, or one written by a newer packetcode, is a **loud error**
 rather than a silent reset — quietly losing your machine list would be worse

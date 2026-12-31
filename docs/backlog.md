@@ -1,14 +1,14 @@
 # Backlog
 
-Updated 2026-12-18 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
+Updated 2026-12-30 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
 The [previous 19 items and SSH fix](#shipped-in-v090) shipped in v0.9.0.
-The [ten earlier P2s](#implemented-since-v091), [Savant fixes](#savant-fixes-on-main),
+The [ten earlier P2s and shared saves](#implemented-since-v091), [Savant fixes](#savant-fixes-on-main),
 [terminal changes](supported-terminals.md#geometry) and [SubQ and composer fixes](#subq-delivery-and-multiline-input)
 are on main awaiting release.
 
 ## Agreed implementation order
 
-Start with **P1 items 1–3 in parallel**, then take 4–6, then 7–11.
+P1 items 2 and 3 are on main. Finish item 1, then take 4–6, then 7–11.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -21,9 +21,9 @@ the issue locally before changing behavior.
 
 | Order | Work | Acceptance check |
 | --- | --- | --- |
-| 1 | [ACP session rename and usage](#1-session-ownership-and-accounting) | Keep a rename through the next prompt and reload. Distinguish estimated usage, missing receipts and measured zero. |
-| 2 | Concurrent session protection | Two writers must preserve both messages or report a conflict while retaining the unsaved draft. |
-| 3 | Shared cost and configuration writes | Serialize ledger updates and resets so concurrent writes cannot silently lose receipts. Sugar sign-in must leave a concurrent SubQ effort change intact. |
+| 1 | [ACP session usage](#1-session-ownership-and-accounting) | The rename fix is on main. Distinguish estimated usage, missing receipts and measured zero. |
+| 2 | Concurrent session protection | **Done on main.** Two writers must preserve both messages or report a conflict while retaining the unsaved draft. |
+| 3 | Shared cost and configuration writes | **Done on main.** Serialize ledger updates and resets so concurrent writes cannot silently lose receipts. Sugar sign-in must leave a concurrent SubQ effort change intact. |
 | 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | Changing a computer registration must never redirect a later step, retry or verifier. |
 | 5 | [Workflow cancellation and budgets](#2-workflow-cancellation-and-child-results) | Keep the first failure visible. Enforce the run's budget and cancellation across nested agents. Bound the wait for jobs to stop. |
 | 6 | Background agent result delivery and [review evidence](#built-in-review-evidence) | Keep results available until the parent receives them. Give reviewers the actual diff and preserve findings and citations through synthesis. |
@@ -148,6 +148,11 @@ follow the session, workflow and provider visibility improvements.
     `Ctrl+O` opens per-chat model controls. Ollama supports layer progress,
     cancellation and confirmed removal. Offline tests cover the embedded
     catalog, pricing boundaries and model-specific requests.
+11. **Shared chats, costs, settings, skill approvals and computers.**
+    Windows, headless runs and ACP lock each file while they save it. A stale
+    chat reports a conflict. The others change what is on disk, not the copy
+    each process loaded. Tests cover independent writers, resets, revoked
+    skills, failed saves and settings changed during Sugar sign-in.
 
 ### Savant fixes on main
 
@@ -186,18 +191,10 @@ record the evidence.
 
 ### 1. Session ownership and accounting
 
-- **Start with ACP rename.** Route a rename through the open session's
-  manager. Keep the disk path for closed sessions. Rename, send a prompt,
-  then reload and list the chat. Both views must retain the name.
 - Carry estimated context and unconfirmed request counts through ACP usage
   and prompt results. Compare a measured zero with a missing receipt.
-- Protect concurrent resumes with a writer lease or a revision check under
-  lock. Two independent writers must either preserve both appends or report
-  a conflict and retain the unsaved draft. The save-failure fix in `b51e824`
-  only covers changes within one writer.
-- Serialize cost-ledger reload, mutation and save across processes, including
-  reset. Test two independent trackers. Limit Sugar device sign-in writes to
-  the fields it owns and verify a concurrent SubQ effort change survives.
+- ACP rename, concurrent chats and shared cost and settings writes are
+  [on main](#implemented-since-v091).
 
 ### 2. Workflow cancellation and child results
 

@@ -10,6 +10,16 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 - Approvals no longer open while you are typing, when the next `y`, `a` or
   `n` of a message could answer them. They wait behind an unsent draft with a
   notice above the composer. Press `Tab` to review them and keep the draft.
+- Two packetcode windows no longer erase each other's cost records or undo a
+  `/cost reset`. A record that could not be saved is written with the next one.
+  Settings saved while another window or a Sugar sign-in is saving are kept.
+- Approving a skill in one window no longer brings back a skill revoked in
+  another or drops its approvals. A failed approval no longer takes effect
+  with the next one. Computers registered from two windows at once are kept.
+- packetcode no longer replaces a skill approval file it cannot read. The
+  error names the file.
+- Restart windows opened with an older build. They still overwrite costs,
+  settings and skill approvals.
 - Native SubQ negotiates HTTP/2 and HTTP/1.1 and keeps generation requests
   from replaying on ambiguous delivery. The queue identifies the next unsent
   draft as the starting point when resuming.

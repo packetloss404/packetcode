@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/packetcode/packetcode/internal/atomicfile"
+	"github.com/packetcode/packetcode/internal/filelock"
 	"github.com/packetcode/packetcode/internal/provider"
 )
 
@@ -131,12 +132,57 @@ type CacheRateFunc func(providerSlug, modelID string) (readMultiplier, writeMult
 // Tracker is a thread-safe wrapper around a Tally tied to a single
 // session. It implements the high-water-mark logic and is the type the
 // agent loop and status line both consume.
+//
+// Every window shares one ledger file. tally is what this one last read or
+// saved, plus pending: the changes a failed save could not write.
 type Tracker struct {
 	path       string
 	pricing    PricingFunc
 	cacheRates CacheRateFunc
 	mu         sync.Mutex
 	tally      *Tally
+	pending    []func(*Tally)
+}
+
+func (t *Tracker) lockLedger() (*filelock.Lock, error) {
+	if err := os.MkdirAll(filepath.Dir(t.path), 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := filelock.Acquire(t.path, filelock.SaveWait)
+	if err != nil {
+		return nil, fmt.Errorf("lock tally: %w", err)
+	}
+	return lock, nil
+}
+
+// commitLocked applies change to the ledger on disk, not to the copy this
+// window read earlier. A change that cannot be saved still counts here and is
+// written once by the next save that works.
+func (t *Tracker) commitLocked(change func(*Tally)) error {
+	t.pending = append(t.pending, change)
+	next, err := t.savePendingLocked()
+	if err != nil {
+		change(t.tally)
+		return err
+	}
+	t.tally, t.pending = next, nil
+	return nil
+}
+
+func (t *Tracker) savePendingLocked() (*Tally, error) {
+	lock, err := t.lockLedger()
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	next, err := Load(t.path)
+	if err != nil {
+		return nil, err
+	}
+	for _, change := range t.pending {
+		change(next)
+	}
+	return next, next.Save(t.path)
 }
 
 // SetCacheRates installs the cache-multiplier lookup used when pricing
@@ -163,8 +209,7 @@ func NewTracker(path string, pricing PricingFunc) (*Tracker, error) {
 func (t *Tracker) RecordUsage(sessionID, providerSlug, modelID string, input, output int) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	cur := t.tally.Sessions[sessionID]
-	return t.recordUsageLocked(sessionID, providerSlug, modelID, input, output, cur.CacheCreation, cur.CacheRead, nil)
+	return t.recordTotalsLocked(sessionID, ModelUsage{Provider: providerSlug, Model: modelID, Input: input, Output: output})
 }
 
 // RecordUsageWithCache applies the high-water-mark rule for the given
@@ -178,7 +223,8 @@ func (t *Tracker) RecordUsage(sessionID, providerSlug, modelID string, input, ou
 func (t *Tracker) RecordUsageWithCache(sessionID, providerSlug, modelID string, input, output, cacheCreation, cacheRead int) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.recordUsageLocked(sessionID, providerSlug, modelID, input, output, cacheCreation, cacheRead, nil)
+	return t.recordTotalsLocked(sessionID, ModelUsage{Provider: providerSlug, Model: modelID, Input: input, Output: output,
+		CacheCreation: cacheCreation, CacheRead: cacheRead})
 }
 
 // RecordReceipt adds only this request. A resumed session can have older
@@ -190,8 +236,20 @@ func (t *Tracker) RecordReceipt(sessionID, slug, model string, input, output, cr
 	return t.recordQuoteLocked(sessionID, delta, 0, t.legacyQuote(delta))
 }
 
-func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, input, output, cacheCreation, cacheRead int, receipt *Receipt) error {
-	cur := t.tally.Sessions[sessionID]
+func (t *Tracker) recordTotalsLocked(sessionID string, total ModelUsage) error {
+	now := time.Now()
+	return t.commitLocked(func(y *Tally) {
+		y.recordUsage(sessionID, total, func(delta ModelUsage) {
+			y.addDay(now, delta, t.legacyQuote(delta))
+		}, nil)
+	})
+}
+
+// recordUsage raises a session to the given totals. Counts below what the
+// session already has are ignored, so zero cache counts keep recorded ones.
+// record receives the increase when there is one, and always for a receipt.
+func (y *Tally) recordUsage(sessionID string, total ModelUsage, record func(ModelUsage), receipt *Receipt) {
+	cur := y.Sessions[sessionID]
 	if len(cur.UsageByModel) == 0 && (cur.Input > 0 || cur.Output > 0 || cur.CacheCreation > 0 || cur.CacheRead > 0) {
 		cur.UsageByModel = []ModelUsage{{
 			Input: cur.Input, Output: cur.Output, CacheCreation: cur.CacheCreation, CacheRead: cur.CacheRead,
@@ -199,20 +257,15 @@ func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, inp
 		}}
 	}
 	delta := ModelUsage{
-		Input: max(0, input-cur.Input), Output: max(0, output-cur.Output),
-		CacheCreation: max(0, cacheCreation-cur.CacheCreation), CacheRead: max(0, cacheRead-cur.CacheRead),
-		Provider: providerSlug, Model: modelID,
+		Input: max(0, total.Input-cur.Input), Output: max(0, total.Output-cur.Output),
+		CacheCreation: max(0, total.CacheCreation-cur.CacheCreation), CacheRead: max(0, total.CacheRead-cur.CacheRead),
+		Provider: total.Provider, Model: total.Model,
 	}
 	if receipt != nil || delta.Input > 0 || delta.Output > 0 || delta.CacheCreation > 0 || delta.CacheRead > 0 {
-		if receipt != nil {
-			t.appendReceipt(*receipt)
-			t.addDay(receipt.At, delta, receipt.Quote)
-		} else {
-			t.recordDay(time.Now(), delta)
-		}
+		record(delta)
 		index := -1
 		for i, usage := range cur.UsageByModel {
-			if usage.Provider == providerSlug && usage.Model == modelID {
+			if usage.Provider == total.Provider && usage.Model == total.Model {
 				index = i
 				break
 			}
@@ -235,22 +288,13 @@ func (t *Tracker) recordUsageLocked(sessionID, providerSlug, modelID string, inp
 			share.Quoted.add(*receipt)
 		}
 	}
-	if input > cur.Input {
-		cur.Input = input
-	}
-	if output > cur.Output {
-		cur.Output = output
-	}
-	if cacheCreation > cur.CacheCreation {
-		cur.CacheCreation = cacheCreation
-	}
-	if cacheRead > cur.CacheRead {
-		cur.CacheRead = cacheRead
-	}
-	cur.Provider = providerSlug
-	cur.Model = modelID
-	t.tally.Sessions[sessionID] = cur
-	return t.tally.Save(t.path)
+	cur.Input = max(cur.Input, total.Input)
+	cur.Output = max(cur.Output, total.Output)
+	cur.CacheCreation = max(cur.CacheCreation, total.CacheCreation)
+	cur.CacheRead = max(cur.CacheRead, total.CacheRead)
+	cur.Provider = total.Provider
+	cur.Model = total.Model
+	y.Sessions[sessionID] = cur
 }
 
 // SessionCost returns the cumulative USD cost for the named session.
@@ -300,15 +344,20 @@ func (t *Tracker) SessionTokens(sessionID string) (int, int) {
 	return sc.Input, sc.Output
 }
 
-// Reset clears the tally and resets start_time.
+// Reset clears the tally for every window and resets start_time.
 func (t *Tracker) Reset() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	lock, err := t.lockLedger()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	next := Empty()
 	if err := next.Save(t.path); err != nil {
 		return err
 	}
-	t.tally = next
+	t.tally, t.pending = next, nil
 	return nil
 }
 

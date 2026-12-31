@@ -24,6 +24,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/packetcode/packetcode/internal/atomicfile"
+	"github.com/packetcode/packetcode/internal/filelock"
 )
 
 // Save writes the config to ~/.packetcode/config.toml with 0600 perms,
@@ -39,43 +40,45 @@ func (c *Config) Save() error {
 // SaveTo writes the config to an explicit path. Same semantics as Save.
 //
 // The settings written are those where this Config disagrees with the file on
-// disk, which means it persists any in-memory change since the load -- the
-// behaviour every existing caller relies on. Prefer Update for new code: it
-// persists only what its own mutation touched, so an unrelated field someone
-// adjusted elsewhere is not swept along with it.
+// disk. That includes any setting another window saved since this Config was
+// loaded, which goes back to the old value. Use Update for a config that has
+// been open for a while.
 func (c *Config) SaveTo(path string) error {
-	existing, err := readConfigFile(path)
-	if err != nil {
-		return err
-	}
-	var edits []tomlEdit
-	if strings.TrimSpace(existing) != "" {
-		stored := Default()
-		// Decoded into Default() so absent keys carry the same values they
-		// would after a load; otherwise every unset key would look like a
-		// change and get written out.
-		if _, err := toml.Decode(existing, stored); err != nil {
-			return fmt.Errorf("parse config %s before saving: %w", path, err)
+	return withConfigFile(path, func(existing string) error {
+		var edits []tomlEdit
+		if strings.TrimSpace(existing) != "" {
+			// Decoded into Default() so absent keys carry the same values they
+			// would after a load; otherwise every unset key would look like a
+			// change and get written out.
+			stored, err := decodeStored(path, existing)
+			if err != nil {
+				return err
+			}
+			before, err := configSettings(stored)
+			if err != nil {
+				return err
+			}
+			after, err := configSettings(c)
+			if err != nil {
+				return err
+			}
+			edits = diffSettings(before, after)
 		}
-		before, err := configSettings(stored)
-		if err != nil {
-			return err
-		}
-		after, err := configSettings(c)
-		if err != nil {
-			return err
-		}
-		edits = diffSettings(before, after)
-	}
-	return c.writeSettings(path, existing, edits)
+		return c.writeSettings(path, existing, edits)
+	})
 }
 
 // Update applies a mutation and persists exactly the settings it changed.
 //
 // This is the shape callers want: they set a key or a model, and nothing else
 // in the file moves -- not their comments, not a setting a newer build wrote,
-// and not an unrelated field some other part of the process happened to touch
-// on the same Config.
+// and not one another window saved a moment ago.
+//
+// mutate runs twice, first on the settings read from disk and then on c, so it
+// should only assign what it owns. A failed write must leave a working key
+// intact. A retry must also work if a model switch already took effect in
+// this session. Starting from disk keeps command-line overrides out of a
+// new config, as well as preserving unrelated edits to an existing one.
 func (c *Config) Update(mutate func(*Config)) error {
 	path, err := ConfigPath()
 	if err != nil {
@@ -86,27 +89,53 @@ func (c *Config) Update(mutate func(*Config)) error {
 
 // UpdateIn is Update against an explicit path.
 func (c *Config) UpdateIn(path string, mutate func(*Config)) error {
-	if mutate == nil {
-		return nil
-	}
-	existing, err := readConfigFile(path)
-	if err != nil {
-		return err
-	}
-	return c.updateSettings(path, existing, mutate)
-}
-
-func (c *Config) updateSettings(path, existing string, mutate func(*Config)) error {
-	before, err := configSettings(c)
+	err := withConfigFile(path, func(existing string) error {
+		stored, err := decodeStored(path, existing)
+		if err != nil {
+			return err
+		}
+		before, err := configSettings(stored)
+		if err != nil {
+			return err
+		}
+		mutate(stored)
+		after, err := configSettings(stored)
+		if err != nil {
+			return err
+		}
+		return stored.writeSettings(path, existing, diffSettings(before, after))
+	})
 	if err != nil {
 		return err
 	}
 	mutate(c)
-	after, err := configSettings(c)
+	return nil
+}
+
+// withConfigFile keeps other packetcode processes from saving between the
+// read and the write that depends on it.
+func withConfigFile(path string, save func(existing string) error) error {
+	if err := EnsureDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	lock, err := filelock.Acquire(path, filelock.SaveWait)
+	if err != nil {
+		return fmt.Errorf("lock config: %w", err)
+	}
+	defer lock.Close()
+	existing, err := readConfigFile(path)
 	if err != nil {
 		return err
 	}
-	return c.writeSettings(path, existing, diffSettings(before, after))
+	return save(existing)
+}
+
+func decodeStored(path, existing string) (*Config, error) {
+	stored := Default()
+	if _, err := toml.Decode(existing, stored); err != nil {
+		return nil, fmt.Errorf("parse config %s before saving: %w", path, err)
+	}
+	return stored, nil
 }
 
 // writeSettings patches existing with edits and replaces the file atomically.
@@ -141,9 +170,6 @@ func (c *Config) writeSettings(path, existing string, edits []tomlEdit) error {
 }
 
 func readConfigFile(path string) (string, error) {
-	if err := EnsureDir(filepath.Dir(path)); err != nil {
-		return "", err
-	}
 	data, err := atomicfile.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -317,39 +343,11 @@ func verifyTOMLPatch(before, after string, edits []tomlEdit) error {
 	return nil
 }
 
-// Apply selected changes to the current disk settings first, then make
-// the same assignment in memory. A failed write must leave a working key
-// intact. A retry must also work if a model switch already took effect in
-// this session. Starting from disk keeps command-line overrides out of a
-// new config, as well as preserving unrelated edits to an existing one.
-func (c *Config) saveSelectedSettings(path string, assign func(*Config)) error {
-	if path == "" {
-		var err error
-		path, err = ConfigPath()
-		if err != nil {
-			return fmt.Errorf("resolve config path: %w", err)
-		}
-	}
-	existing, err := readConfigFile(path)
-	if err != nil {
-		return err
-	}
-	stored := Default()
-	if _, err = toml.Decode(existing, stored); err != nil {
-		return fmt.Errorf("parse config %s before saving: %w", path, err)
-	}
-	if err := stored.updateSettings(path, existing, assign); err != nil {
-		return err
-	}
-	assign(c)
-	return nil
-}
-
 // SetSetupSelection saves the first provider/model selection and any key
 // entered by the user together. For keyless providers or inherited keys,
 // pass an empty enteredKey to leave the stored credential alone.
 func (c *Config) SetSetupSelection(slug, modelID, enteredKey string) error {
-	return c.saveSelectedSettings("", func(cfg *Config) {
+	return c.Update(func(cfg *Config) {
 		activeModelEdit(slug, modelID)(cfg)
 		if enteredKey != "" {
 			providerKeyEdit(slug, enteredKey)(cfg)
@@ -360,11 +358,11 @@ func (c *Config) SetSetupSelection(slug, modelID, enteredKey string) error {
 // SetProviderKey records an API key for the named provider and persists it,
 // leaving every other setting in the file alone.
 func (c *Config) SetProviderKey(slug, apiKey string) error {
-	return c.setProviderKeyIn("", slug, apiKey)
+	return c.Update(providerKeyEdit(slug, apiKey))
 }
 
 func (c *Config) setProviderKeyIn(path, slug, apiKey string) error {
-	return c.saveSelectedSettings(path, providerKeyEdit(slug, apiKey))
+	return c.UpdateIn(path, providerKeyEdit(slug, apiKey))
 }
 
 func providerKeyEdit(slug, apiKey string) func(*Config) {
@@ -376,11 +374,11 @@ func providerKeyEdit(slug, apiKey string) func(*Config) {
 // SetProviderReasoningEffort records the reasoning effort for a provider and
 // persists it. An empty effort clears the setting rather than storing a blank.
 func (c *Config) SetProviderReasoningEffort(slug, effort string) error {
-	return c.setProviderReasoningEffortIn("", slug, effort)
+	return c.Update(providerEffortEdit(slug, effort))
 }
 
 func (c *Config) setProviderReasoningEffortIn(path, slug, effort string) error {
-	return c.saveSelectedSettings(path, providerEffortEdit(slug, effort))
+	return c.UpdateIn(path, providerEffortEdit(slug, effort))
 }
 
 func providerEffortEdit(slug, effort string) func(*Config) {
@@ -392,11 +390,11 @@ func providerEffortEdit(slug, effort string) func(*Config) {
 // SetActiveModel records the provider/model pair packetcode should open on,
 // and the provider's own default model so switching back lands here again.
 func (c *Config) SetActiveModel(slug, modelID string) error {
-	return c.setActiveModelIn("", slug, modelID)
+	return c.Update(activeModelEdit(slug, modelID))
 }
 
 func (c *Config) setActiveModelIn(path, slug, modelID string) error {
-	return c.saveSelectedSettings(path, activeModelEdit(slug, modelID))
+	return c.UpdateIn(path, activeModelEdit(slug, modelID))
 }
 
 func activeModelEdit(slug, modelID string) func(*Config) {
@@ -421,7 +419,7 @@ func (c *Config) SetBudget(usd float64, percent int) error {
 	if !(usd >= 0 && usd <= 1e9) || percent < 1 || percent > 100 {
 		return fmt.Errorf("invalid spending budget or percentage")
 	}
-	return c.saveSelectedSettings("", func(cfg *Config) {
+	return c.Update(func(cfg *Config) {
 		cfg.Behavior.MonthlyBudgetUSD = usd
 		cfg.Behavior.BudgetWarningPercent = percent
 	})

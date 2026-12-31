@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/atomicfile"
 	"github.com/packetcode/packetcode/internal/compat"
+	"github.com/packetcode/packetcode/internal/filelock"
 )
 
 // registryVersion is bumped when the on-disk shape changes incompatibly.
@@ -178,56 +178,75 @@ func (r *Registry) Upsert(c Computer) (Computer, error) {
 		return Computer{}, err
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for id, existing := range r.byID {
-		if id != norm.ID && strings.EqualFold(existing.Name, norm.Name) {
-			return Computer{}, &ErrInvalid{
-				Reason: fmt.Sprintf("name %q is already used by computer %s", norm.Name, id),
+	_, err = r.update(func(byID map[string]Computer) (bool, error) {
+		for id, existing := range byID {
+			if id != norm.ID && strings.EqualFold(existing.Name, norm.Name) {
+				return false, &ErrInvalid{
+					Reason: fmt.Sprintf("name %q is already used by computer %s", norm.Name, id),
+				}
 			}
 		}
-	}
-	if prev, ok := r.byID[norm.ID]; ok && !prev.CreatedAt.IsZero() {
-		norm.CreatedAt = prev.CreatedAt
-	}
-	next := maps.Clone(r.byID)
-	next[norm.ID] = norm
-	if err := r.saveLocked(next); err != nil {
+		if prev, ok := byID[norm.ID]; ok && !prev.CreatedAt.IsZero() {
+			norm.CreatedAt = prev.CreatedAt
+		}
+		byID[norm.ID] = norm
+		return true, nil
+	})
+	if err != nil {
 		return Computer{}, err
 	}
-	r.byID = next
 	return norm, nil
 }
 
 // Remove deletes a computer by name and persists the result.
 func (r *Registry) Remove(name string) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	want := strings.ToLower(strings.TrimSpace(name))
-	var found string
-	for id, c := range r.byID {
-		if strings.ToLower(c.Name) == want {
-			found = id
-			break
+	return r.update(func(byID map[string]Computer) (bool, error) {
+		for id, c := range byID {
+			if strings.ToLower(c.Name) == want {
+				delete(byID, id)
+				return true, nil
+			}
 		}
-	}
-	if found == "" {
 		return false, nil
-	}
-	next := maps.Clone(r.byID)
-	delete(next, found)
-	if err := r.saveLocked(next); err != nil {
-		return false, err
-	}
-	r.byID = next
-	return true, nil
+	})
 }
 
-// saveLocked atomically writes a candidate registry. Callers hold r.mu across
-// the write and publication so concurrent updates persist in the same order.
-func (r *Registry) saveLocked(next map[string]Computer) error {
-	computers := make([]Computer, 0, len(next))
-	for _, c := range next {
+// update applies change to the registry on disk, which another process may
+// have written since this one loaded it. It publishes the result only once
+// it is saved, and saves only when change reports that it changed something.
+func (r *Registry) update(change func(map[string]Computer) (bool, error)) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+		return false, fmt.Errorf("computers: ensure dir: %w", err)
+	}
+	lock, err := filelock.Acquire(filepath.Join(r.dir, FileName), filelock.SaveWait)
+	if err != nil {
+		return false, fmt.Errorf("computers: lock registry: %w", err)
+	}
+	defer lock.Close()
+	next, err := Load(r.dir)
+	if err != nil {
+		return false, err
+	}
+	changed, err := change(next.byID)
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		if err := next.save(); err != nil {
+			return false, err
+		}
+	}
+	r.byID, r.unreadable = next.byID, next.unreadable
+	return changed, nil
+}
+
+// save atomically writes the registry.
+func (r *Registry) save() error {
+	computers := make([]Computer, 0, len(r.byID))
+	for _, c := range r.byID {
 		computers = append(computers, c)
 	}
 
@@ -245,9 +264,6 @@ func (r *Registry) saveLocked(next map[string]Computer) error {
 	}
 	f.Computers = append(f.Computers, r.unreadable...)
 
-	if err := os.MkdirAll(r.dir, 0o700); err != nil {
-		return fmt.Errorf("computers: ensure dir: %w", err)
-	}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return fmt.Errorf("computers: marshal registry: %w", err)

@@ -29,36 +29,32 @@ func (u *DailyUsage) merge(add DailyUsage) {
 	u.Unpriced = u.Unpriced || add.Unpriced
 }
 
-func (t *Tracker) recordDay(now time.Time, delta ModelUsage) {
-	t.addDay(now, delta, t.legacyQuote(delta))
-}
-
-func (t *Tracker) addDay(now time.Time, delta ModelUsage, quote provider.Quote) {
+func (y *Tally) addDay(now time.Time, delta ModelUsage, quote provider.Quote) {
 	now = now.UTC()
-	if t.tally.Daily == nil {
-		t.tally.Daily = make(map[string][]DailyUsage)
+	if y.Daily == nil {
+		y.Daily = make(map[string][]DailyUsage)
 	}
-	if t.tally.HistorySince == 0 {
-		t.tally.HistorySince = now.Unix()
+	if y.HistorySince == 0 {
+		y.HistorySince = now.Unix()
 	}
 	day := now.Format(dayFormat)
-	if _, ok := t.tally.Daily[day]; !ok {
+	if _, ok := y.Daily[day]; !ok {
 		cutoff := now.AddDate(0, 0, 1-HistoryDays).Format(dayFormat)
-		for k := range t.tally.Daily {
+		for k := range y.Daily {
 			if k < cutoff {
-				delete(t.tally.Daily, k)
+				delete(y.Daily, k)
 			}
 		}
 	}
 	add := DailyUsage{ModelUsage: delta, USD: quote.USD, Unpriced: !quote.Known}
-	rows := t.tally.Daily[day]
+	rows := y.Daily[day]
 	for i, u := range rows {
 		if u.Provider == delta.Provider && u.Model == delta.Model {
 			rows[i].merge(add)
 			return
 		}
 	}
-	t.tally.Daily[day] = append(rows, add)
+	y.Daily[day] = append(rows, add)
 }
 
 type Day struct {

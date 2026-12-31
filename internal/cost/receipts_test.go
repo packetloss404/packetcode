@@ -55,9 +55,11 @@ func TestReceiptAlongsideLegacyTotalsAndRetention(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tr.RecordUsage("session", "api", "m", 1_000_000, 0))
 	// Expiring a visible row must not affect the aggregated estimate.
-	for i := range ReceiptLimit + 1 {
-		tr.appendReceipt(Receipt{Input: i})
-	}
+	require.NoError(t, tr.commitLocked(func(y *Tally) {
+		for i := range ReceiptLimit + 1 {
+			y.appendReceipt(Receipt{Input: i})
+		}
+	}))
 	rows := tr.Receipts(ReceiptLimit + 10)
 	require.Len(t, rows, ReceiptLimit)
 	require.Equal(t, ReceiptLimit, rows[0].Input)

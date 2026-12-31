@@ -13,6 +13,7 @@ import (
 	"github.com/packetcode/packetcode/internal/atomicfile"
 	"github.com/packetcode/packetcode/internal/compat"
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/filelock"
 )
 
 // approvalsFile is where per-workspace skill approvals are recorded.
@@ -64,28 +65,32 @@ func LoadApprovals() (*Approvals, error) {
 	if err != nil {
 		return &Approvals{entries: map[string]approvalEntry{}}, err
 	}
-	path := filepath.Join(home, approvalsFile)
-	a := &Approvals{path: path, entries: map[string]approvalEntry{}}
+	a := &Approvals{path: filepath.Join(home, approvalsFile)}
+	a.entries, err = readApprovals(a.path)
+	return a, err
+}
 
+func readApprovals(path string) (map[string]approvalEntry, error) {
+	entries := map[string]approvalEntry{}
 	data, err := atomicfile.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return a, nil
+			return entries, nil
 		}
-		return a, fmt.Errorf("read skill approvals: %w", err)
+		return entries, fmt.Errorf("read skill approvals: %w", err)
 	}
 	var parsed approvalFile
 	if err := json.Unmarshal(data, &parsed); err != nil {
-		return a, fmt.Errorf("parse skill approvals: %w", err)
+		return entries, fmt.Errorf("parse skill approvals %s: %w", path, err)
 	}
 	if parsed.Version != approvalFormatVersion {
-		return a, fmt.Errorf("skill approvals: unsupported format version %d (this build understands %d); "+
-			"no skills are treated as approved", parsed.Version, approvalFormatVersion)
+		return entries, fmt.Errorf("skill approvals %s: unsupported format version %d (this build understands %d); "+
+			"no skills are treated as approved", path, parsed.Version, approvalFormatVersion)
 	}
 	for _, e := range parsed.Approvals {
-		a.entries[approvalKey(e.Workspace, e.Name)] = e
+		entries[approvalKey(e.Workspace, e.Name)] = e
 	}
-	return a, nil
+	return entries, nil
 }
 
 // Approved reports whether this exact body, of this skill, in this workspace,
@@ -114,20 +119,18 @@ func (a *Approvals) Approve(workspace, name, origin, body string) error {
 	if a == nil {
 		return fmt.Errorf("no approval store")
 	}
-	if a.entries == nil {
-		a.entries = map[string]approvalEntry{}
-	}
 	ws, err := CanonicalWorkspace(workspace)
 	if err != nil {
 		return err
 	}
-	a.entries[approvalKey(ws, name)] = approvalEntry{
-		Workspace: ws,
-		Name:      name,
-		Digest:    BodyDigest(body),
-		Origin:    origin,
-	}
-	return a.save()
+	return a.update(func(entries map[string]approvalEntry) {
+		entries[approvalKey(ws, name)] = approvalEntry{
+			Workspace: ws,
+			Name:      name,
+			Digest:    BodyDigest(body),
+			Origin:    origin,
+		}
+	})
 }
 
 // Revoke removes an approval. Absent is not an error: the caller asked for a
@@ -140,19 +143,48 @@ func (a *Approvals) Revoke(workspace, name string) error {
 	if err != nil {
 		return err
 	}
-	delete(a.entries, approvalKey(ws, name))
-	return a.save()
+	return a.update(func(entries map[string]approvalEntry) {
+		delete(entries, approvalKey(ws, name))
+	})
 }
 
-func (a *Approvals) save() error {
+// update applies change to the store on disk, not to the copy this window
+// loaded. Saving that copy would bring back a skill another window revoked.
+// Nothing changes when the save fails, or when the store cannot be read.
+func (a *Approvals) update(change func(map[string]approvalEntry)) error {
 	if strings.TrimSpace(a.path) == "" {
 		// An in-memory store, used by callers that resolved no home. Nothing
 		// to write, and reporting an error would turn a working session into
 		// a failing one over a file nobody asked for.
+		if a.entries == nil {
+			a.entries = map[string]approvalEntry{}
+		}
+		change(a.entries)
 		return nil
 	}
+	if err := os.MkdirAll(filepath.Dir(a.path), 0o700); err != nil {
+		return err
+	}
+	lock, err := filelock.Acquire(a.path, filelock.SaveWait)
+	if err != nil {
+		return fmt.Errorf("lock skill approvals: %w", err)
+	}
+	defer lock.Close()
+	next, err := readApprovals(a.path)
+	if err != nil {
+		return err
+	}
+	change(next)
+	if err := writeApprovals(a.path, next); err != nil {
+		return err
+	}
+	a.entries = next
+	return nil
+}
+
+func writeApprovals(path string, entries map[string]approvalEntry) error {
 	out := approvalFile{Version: approvalFormatVersion}
-	for _, e := range a.entries {
+	for _, e := range entries {
 		out.Approvals = append(out.Approvals, e)
 	}
 	// Sorted so the file does not churn between runs over map order alone,
@@ -167,12 +199,9 @@ func (a *Approvals) save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(a.path), 0o700); err != nil {
-		return err
-	}
 	// Sync and replace with the same sharing-aware persistence used by jobs
 	// and sessions; retain the exact sorted JSON and trailing newline.
-	return atomicfile.Write(a.path, append(data, '\n'), 0o600, ".skill-approvals-*")
+	return atomicfile.Write(path, append(data, '\n'), 0o600, ".skill-approvals-*")
 }
 
 // BodyDigest is the content identity an approval is bound to.

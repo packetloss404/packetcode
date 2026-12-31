@@ -940,7 +940,8 @@ Complete session history remains persisted even when older oversized tool result
 `/cost` shows cumulative tracked API usage, including separate cache
 creation/read counts where a provider supplies them. Cache counts are subsets
 of input tokens. Reasoning counts are included in output. Resetting requires
-`--yes` and clears the tally, daily history and recent receipts.
+`--yes` and clears the tally, daily history and recent receipts for every
+open window. Totals include other windows as of this window's last request.
 
 `/cost receipts` shows the latest ten requests across chats, jobs and side
 questions. Choose 1–128 with `/cost receipts N`. Each receipt records the

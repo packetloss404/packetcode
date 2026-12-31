@@ -65,17 +65,26 @@ func (t *Tracker) recordQuoteLocked(sessionID string, d ModelUsage, reasoning in
 	}
 	r := Receipt{At: time.Now().UTC(), SessionID: sessionID, Provider: d.Provider, Model: d.Model,
 		Input: d.Input, Output: d.Output, Read: d.CacheRead, Created: d.CacheCreation, Reasoning: reasoning, Quote: quote}
-	return t.recordUsageLocked(sessionID, d.Provider, d.Model, cur.Input+d.Input, cur.Output+d.Output,
-		cur.CacheCreation+d.CacheCreation, cur.CacheRead+d.CacheRead, &r)
+	return t.commitLocked(func(y *Tally) {
+		total, cur := d, y.Sessions[sessionID]
+		total.Input += cur.Input
+		total.Output += cur.Output
+		total.CacheCreation += cur.CacheCreation
+		total.CacheRead += cur.CacheRead
+		y.recordUsage(sessionID, total, func(delta ModelUsage) {
+			y.appendReceipt(r)
+			y.addDay(r.At, delta, r.Quote)
+		}, &r)
+	})
 }
 
-func (t *Tracker) appendReceipt(r Receipt) {
-	rows := t.tally.Recent
+func (y *Tally) appendReceipt(r Receipt) {
+	rows := y.Recent
 	if len(rows) >= ReceiptLimit {
 		copy(rows, rows[len(rows)-ReceiptLimit+1:])
 		rows = rows[:ReceiptLimit-1]
 	}
-	t.tally.Recent = append(rows, r)
+	y.Recent = append(rows, r)
 }
 
 // Receipts returns a newest-first snapshot across chats, jobs and side requests.

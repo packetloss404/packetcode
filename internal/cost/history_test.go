@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/provider"
 )
 
 func TestDatedReceiptsDeltaAndHistoricalPrices(t *testing.T) {
@@ -47,7 +49,7 @@ func TestDatedHistoryRetentionUTC(t *testing.T) {
 	tr := &Tracker{tally: Empty()}
 	now := time.Date(2026, 10, 31, 23, 5, 0, 0, time.FixedZone("local", -6*3600))
 	for i := 100; i >= 0; i-- {
-		tr.recordDay(now.AddDate(0, 0, -i), ModelUsage{Provider: "p", Model: "a", Input: 1})
+		tr.tally.addDay(now.AddDate(0, 0, -i), ModelUsage{Provider: "p", Model: "a", Input: 1}, provider.Quote{})
 	}
 	h := tr.History(now, 1000)
 	require.Len(t, tr.tally.Daily, HistoryDays)

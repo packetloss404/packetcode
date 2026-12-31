@@ -246,24 +246,26 @@ func runSugarLogin(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 		}
 	}
 
-	if cfg.Providers == nil {
-		cfg.Providers = map[string]config.ProviderConfig{}
-	}
-	pc := cfg.Providers[sugar.Slug]
-	// A pin belongs to its deployment. Even if discovery fails after the
-	// new key is saved, never carry the previous service's model across.
-	if !sameSugarDeployment(pc.BaseURL, baseURL) {
-		pc.DefaultModel = ""
-		if cfg.Default.Provider == sugar.Slug {
-			cfg.Default.Model = ""
-		}
-	}
-	pc.APIKey = tokenResponse.Token
-	pc.BaseURL = baseURL
-	cfg.Providers[sugar.Slug] = pc
+	// The approval can take minutes. Save only what the sign-in owns.
 	enabled := true
-	cfg.Sugar.Enabled = &enabled
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Update(func(c *config.Config) {
+		if c.Providers == nil {
+			c.Providers = map[string]config.ProviderConfig{}
+		}
+		pc := c.Providers[sugar.Slug]
+		// A pin belongs to its deployment. Even if discovery fails after the
+		// new key is saved, never carry the previous service's model across.
+		if !sameSugarDeployment(pc.BaseURL, baseURL) {
+			pc.DefaultModel = ""
+			if c.Default.Provider == sugar.Slug {
+				c.Default.Model = ""
+			}
+		}
+		pc.APIKey = tokenResponse.Token
+		pc.BaseURL = baseURL
+		c.Providers[sugar.Slug] = pc
+		c.Sugar.Enabled = &enabled
+	}); err != nil {
 		fmt.Fprintf(stderr, "packetcode: Sugar key was issued but could not be saved: %v\n", err)
 		return 1
 	}
@@ -280,11 +282,18 @@ func runSugarLogin(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 		fmt.Fprintln(stderr, "packetcode: Sugar returned no models")
 		return 1
 	}
+	// Another window may have picked a Sugar model since this one started.
+	saved, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "packetcode: save Sugar provider: %v\n", err)
+		return 1
+	}
+	pinned := saved.Providers[sugar.Slug].DefaultModel
 	defaultModel := models[0].ID
 	for _, model := range models {
 		// Reauthorizing a member should preserve their explicit selection
 		// while that ID is still in this service's authenticated catalog.
-		if model.ID == pc.DefaultModel {
+		if model.ID == pinned {
 			defaultModel = model.ID
 			break
 		}
@@ -292,12 +301,7 @@ func runSugarLogin(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 			defaultModel = model.ID
 		}
 	}
-	pc = cfg.Providers[sugar.Slug]
-	pc.DefaultModel = defaultModel
-	cfg.Providers[sugar.Slug] = pc
-	cfg.Default.Provider = sugar.Slug
-	cfg.Default.Model = defaultModel
-	if err := cfg.Save(); err != nil {
+	if err := cfg.SetActiveModel(sugar.Slug, defaultModel); err != nil {
 		fmt.Fprintf(stderr, "packetcode: save Sugar provider: %v\n", err)
 		return 1
 	}
