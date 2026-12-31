@@ -437,8 +437,9 @@ packetcode</code></pre>
         <p>The default install directory is <code>%LOCALAPPDATA%\Programs\PacketCode\bin</code>. Add it to <code>PATH</code> to use <code>packetcode</code> without the full path in future terminals. The <a href="../README.md#download-a-binary-directly">README</a> lists all six downloads; the <a href="releases.md">release guide</a> explains checksum and signature verification.</p>
 
         <h3 id="update-release">Update PacketCode</h3>
-        <p>The updater targets v0.10.0. On earlier versions, rerun the installer once that release is published. Use the same installation directory.</p>
-        <p>Use <code>/update check</code> or <code>/update notes</code> to inspect the latest release. After active work finishes, <code>/update</code> verifies the signed download, installs it and reopens the saved chat. A protected system installation may offer <code>/update sudo</code>. The shell command <code>packetcode update</code> takes effect on the next launch.</p>
+        <p>From v0.9.1 or earlier, rerun the installer once v0.10.0 is available. Keep the same installation directory, omit the version pin and check <code>packetcode --version</code>. Restart older windows to pick up the shared file safeguards.</p>
+        <p>From v0.10.0 onward, use <code>/update check</code> or <code>/update notes</code> to inspect the latest release. After active work finishes, <code>/update</code> verifies the signed download, installs it and reopens the saved chat without repeating your prompt. PacketCode stays open if a restart would lose a draft or drop a session permission limit.</p>
+        <p>A protected system installation may offer <code>/update sudo</code>. The shell command <code>packetcode update</code> takes effect on the next launch.</p>
         <p>Set <code>PACKETCODE_NO_UPDATE_CHECK=1</code> to disable daily release checks. The previous executable is retained with the suffix <code>.previous</code>.</p>
         <h3 id="build-source">Build from source</h3>
         <p>Building from source requires Go 1.26.0 or newer. Use Go 1.26.12 or newer for the current standard-library security fixes. Local releases pin 1.26.12. The language minimum remains 1.26.0.</p>
@@ -910,8 +911,11 @@ git cherry-pick &lt;commit&gt;</code></pre>
 /workflows stop &lt;run-id&gt;
 /workflows stop all</code></pre>
         <p>The built-in <code>review</code> gives four reviewers the same filtered local Git patch. It includes staged and unstaged changes by default. Use <code>target=staged</code> or <code>target=unstaged</code> to choose one. The patch covers up to 64 entries and 28 KiB. Packetcode reports omissions by reason. Remote reviews inspect files without a Git diff.</p>
-        <p>To add confirmation gates, define <code>[[stages]]</code> with a unique <code>name</code> and a <code>phases</code> list for each stage. Cover all named phases once in declaration order. Leave <code>continue_on_error</code> off. Review the target, inputs, permissions and steps in the preview. Confirm one stage at a time in the originating chat within five minutes. Tool approvals still apply.</p>
-        <p>If offered, use the single-use recovery code to retry failed read-only work or an inconclusive verifier within the original limits. Recovery never repeats a write. Stop the run to discard the request. Pending runs end on app exit.</p>
+        <h3 id="pipeline-stages">Pipeline stages</h3>
+        <p>Without stages, <code>/workflows run</code> starts work immediately. To review work before each group of phases, add <code>[[stages]]</code> with a unique <code>name</code> and a nonempty <code>phases</code> list for each stage. Include every named phase exactly once in declaration order.</p>
+        <p>For a pipeline, <code>/workflows run</code> previews the target, inputs, permissions and steps before any job starts. Check the preview, then enter <code>/workflows confirm &lt;run-id&gt; 1</code> in the same chat. Each stage needs a separate confirmation within five minutes. Tool approvals still apply.</p>
+        <p>When offered, use <code>/workflows recover &lt;run-id&gt; &lt;code&gt;</code> within five minutes to retry read-only work or rerun a verifier. Each code works once and consumes one retry within the original agent and token limits. Recovery never repeats a write.</p>
+        <h3 id="workflow-definitions">Workflow definitions</h3>
         <p>A built-in <code>review</code> workflow is immediately available. User definitions live in <code>~/.packetcode/workflows/*.toml</code>; local project definitions in <code>.packetcode/workflows/*.toml</code> take precedence. Remote sessions load built-ins plus local user definitions; remote project discovery is deferred so workflow loading does not block the TUI on SFTP.</p>
         <p>A remote foreground session routes the whole run to its active computer; from a local session, use <code>--computer &lt;name&gt;</code>. Every work agent, retry, and verifier uses that target. Each write-enabled workflow agent gets its own worktree, so later steps receive summaries rather than another job's unmerged files.</p>
         <pre><code>schema_version = 1
@@ -946,7 +950,7 @@ pass_contract = "packetcode-workflow-verdict-v1"
 
 [phases.steps.retry]
 max = 2</code></pre>
-        <p>Every file declares <code>schema_version = 1</code>. <code>/workflows validate &lt;name&gt;</code> checks schema and templates without starting agents. Optional work-step fields are <code>provider</code>, <code>model</code>, <code>system_prompt</code>, and <code>allow_write</code>; <code>continue_on_error = true</code> belongs on a phase.</p>
+        <p>Every file declares <code>schema_version = 1</code>. <code>/workflows validate &lt;name&gt;</code> checks schema and templates without starting agents. Optional work-step fields are <code>provider</code>, <code>model</code>, <code>system_prompt</code> and <code>allow_write</code>. Only workflows without stages may set <code>continue_on_error = true</code> on a phase.</p>
         <p>A verifier is a separate read-only job. It receives bounded work summaries and artifact previews, so selecting a different verifier provider sends that evidence to that service. It must return the <code>packetcode-workflow-verdict-v1</code> block with an exact <code>pass</code> or <code>fail</code>; missing or malformed verdicts fail closed. <code>retry.max</code> counts additional attempts. Verifiers and retries count toward the same 16-agent guard, global limits, and token budget. Steps without verifiers remain explicitly <strong>unverified</strong>.</p>
 
         <h3 id="loops">Repeat foreground work</h3>
@@ -959,7 +963,7 @@ max = 2</code></pre>
         <p>Within a single prompt, PacketCode continues past 25 tool rounds automatically. Approvals, cancellation and token budgets still apply. By default, six identical rounds in the last ten stop a stalled task. A separate safeguard stops cycles when 25 consecutive rounds each repeat a combination of tools, executed arguments and results from the preceding 25 rounds. The agent also stops after 25 consecutive rounds without a successful call.</p>
         <div class="callout limit">
           <span class="callout-title">Current orchestration limits</span>
-          <p>Explicit multi-stage pipelines beyond ordered phases/steps are not shipped. Workflow verification and bounded retries are process-local orchestration; loops are also process-local schedulers, not durable daemons.</p>
+          <p>Exiting PacketCode ends active workflows and loops. After restarting, use <code>/agents</code> to inspect saved jobs before repeating any work. A new pipeline run starts at stage one and requires fresh confirmations.</p>
         </div>
       </section>
 
@@ -1226,7 +1230,7 @@ packetcode doctor --check project,state.worktrees</code></pre>
               <tr><td>Automation</td><td><code>packetcode run</code>, session resume, fail-closed approval, versioned JSON with total elapsed time and usage.</td><td>Optional provider/tool/approval phase timing for benchmark attribution.</td></tr>
               <tr><td>Agents</td><td>Bounded concurrent jobs, nesting, persistence, cancellation, live transcripts, questions and result lifecycle.</td><td>Resume execution after restart.</td></tr>
               <tr><td>Write isolation</td><td>Dedicated worktree/branch from committed <code>HEAD</code>.</td><td>Automatic apply/merge, cleanup, conflict resolution, dirty-checkout cloning.</td></tr>
-              <tr><td>Workflows</td><td>Versioned schema, offline validation, sequential phases, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets.</td><td>Explicit pipeline stages and a broader example library.</td></tr>
+              <tr><td>Workflows</td><td>Versioned schema, offline validation, sequential phases, parallel steps, <a href="#pipeline-stages">pipeline stages</a> with confirmation and recovery, verifiers, bounded retries, cancellation and budgets.</td><td>Resuming a run after restart and a broader example library.</td></tr>
               <tr><td>Terminal</td><td>Native scrollback, bounded live region, sanitized output, multiline fallbacks.</td><td>Uniform true Shift+Enter across terminals.</td></tr>
               <tr><td>MCP</td><td>Stdio and Streamable HTTP tools, aliases, policies, manual reconnect and stdio logs.</td><td>OAuth, prompts/resources and live reload.</td></tr>
               <tr><td>Reasoning</td><td>Catalog-driven Codex <code>/effort</code> and status display.</td><td>Universal reasoning control for every provider/model.</td></tr>

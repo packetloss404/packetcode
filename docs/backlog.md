@@ -1,6 +1,6 @@
 # Backlog
 
-Updated 2026-12-30 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
+Updated 2026-12-31 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
 The [previous 19 items and SSH fix](#shipped-in-v090) shipped in v0.9.0.
 The [ten earlier P2s, shared saves and signed updater](#implemented-since-v091),
 [Savant fixes](#savant-fixes-on-main), [terminal changes](supported-terminals.md#geometry)
@@ -8,8 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-All P1 items are implemented. Next, [prepare v0.10.0](#release-v0100)
-and run the publication checks. Continue with [P2](#p2-product-improvements)
+All P1 items are implemented. [v0.10.0 preparation](#release-v0100) is
+underway. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
 
@@ -39,13 +39,18 @@ the issue locally before changing behavior.
 
 ### Release v0.10.0
 
-- Correct the [offline manual](packetcode-manual.html) before release. Its
-  workflow prose and feature table still call [pipeline stages](workflows.md#pipeline-stages)
-  unshipped despite documenting `[[stages]]` and `/workflows confirm`.
+- **Corrected.** The [offline manual](packetcode-manual.html#pipeline-stages)
+  and [advanced guide](advanced-guide.md#9-workflows-and-loops) describe
+  [pipeline stages](workflows.md#pipeline-stages) as supported. A
+  [browser test](../tests/browser/manual.spec.js) checks the instructions
+  and feature table together.
+- **Candidate prepared.** The [release notes](../CHANGELOG.md#0100---2026-12-31)
+  include upgrade instructions for v0.9.1 and earlier. The [preflight results](handoff.md#v0100-release-preparation)
+  cover local changes only.
 - Apply the [P0 publication gate](testing.md#publication-gate) to this and every
   release. Run native checks on Windows, macOS and Linux at the same clean
   commit, then verify the signed downloads and installers.
-- Exercise the [updater](releases.md#self-updates) on each platform. Verify
+- Exercise the [updater](testing.md#signed-updates-and-restart) on each platform. Verify
   rollback on failure and saved-chat restart without replaying a prompt.
   Check that session restrictions survive or automatic restart is withheld.
   Users on v0.9.1 and earlier need one more installer run.
@@ -397,8 +402,7 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## Agents, Loops, and Workflows
 
-- Expand the versioned workflow example library. The offline manual correction
-  is part of [v0.10.0 preparation](#release-v0100).
+- Expand the versioned workflow example library.
 - **Ruled 2026-08-14: packetcode does not resume jobs across a restart.** Durable
   execution after the originating app closes belongs to PacketAgent, so PCMP9 is
   cut rather than deferred. An interrupted job can be explicitly re-run via

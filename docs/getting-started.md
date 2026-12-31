@@ -49,10 +49,13 @@ For manual downloads, version pinning, and signature verification, see the
 ## Update a release
 
 For v0.9.1 and earlier, rerun your original installer after v0.10.0 ships.
-Keep the same installation directory and omit the version pin.
-Starting with the updater, `/update check` and `/update notes` let you
-inspect the latest release. `/update` installs it and resumes the current
-chat. In a shell, use `packetcode update` and restart PacketCode.
+Keep the same installation directory and omit the version pin. Check
+`packetcode --version` and restart all older windows.
+
+From v0.10.0 onward, `/update check` and `/update notes` let you inspect
+the latest release. `/update` installs it and resumes the saved chat
+unless that would drop a draft or session permission limit. In a shell,
+use `packetcode update` and restart PacketCode.
 Set `PACKETCODE_NO_UPDATE_CHECK=1` to skip automatic daily checks.
 See [self-updates](releases.md#self-updates) for permissions and recovery.
 

@@ -53,8 +53,10 @@ the [release guide](releases.md) explains checksum and signature verification.
 
 ### Update PacketCode
 
-The updater targets v0.10.0. Earlier versions need one more installer run
-once that version is released. Keep your original install directory.
+From v0.9.1 or earlier, rerun the installer once v0.10.0 is available.
+Keep the original installation directory and omit the version pin.
+Check `packetcode --version` and restart older windows to pick up the
+shared file safeguards.
 
 The TUI shows a short notice when a newer stable GitHub release is available.
 Use `/update check` for a fresh check, `/update notes` to read the latest
@@ -1246,7 +1248,7 @@ review inspects files and reports that no Git diff is available.
 Definitions named `review` in your project or home directory keep their
 own behavior.
 
-For a [pipeline](workflows.md) with `[[stages]]`, `run` previews the
+For a [pipeline](workflows.md#pipeline-stages) with `[[stages]]`, `run` previews the
 target, inputs, phases, permissions and verification settings before
 starting any jobs. Review the preview in the originating chat. Use the
 displayed `confirm` command within five minutes to start one stage.

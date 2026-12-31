@@ -470,10 +470,12 @@ entries by reason. Remote reviews inspect files without a Git diff.
 The fifth job gets up to 7 KiB of each final reply. The chat identifies
 shortened replies so you can inspect them with `/jobs <id>`.
 
-Add [stages](workflows.md) to preview the pipeline and confirm each stage
-in the originating chat. A recovery code authorizes only the offered
-read-only retry or verifier check. It cannot replay a write or increase
-the run's retry, agent or token limits.
+Without stages, `/workflows run` starts work immediately. Add
+[`[[stages]]`](workflows.md#pipeline-stages) to preview the pipeline before
+any job starts. Confirm each stage in the originating chat within five
+minutes. Tool approvals still apply. A single-use [recovery code](workflows.md#recovering-a-pipeline-step)
+authorizes only the offered read-only retry or verifier check. It cannot
+replay a write or increase the run's retry, agent or token limits.
 
 Example `.packetcode/workflows/focused-review.toml`
 
@@ -515,7 +517,7 @@ max = 2
 Every workflow TOML file declares `schema_version = 1`; missing, newer, or
 unknown schema fields fail validation. Optional work-step fields are
 `provider`, `model`, `system_prompt`, and `allow_write`.
-`continue_on_error = true` is a phase option.
+Only workflows without stages may set `continue_on_error = true` on a phase.
 
 The verifier is a separate read-only job. It must emit the versioned
 `packetcode-workflow-verdict-v1` block with an exact `pass` or `fail` verdict;
@@ -566,9 +568,9 @@ Changing arguments or results can keep a task running and consuming tokens.
 Use Ctrl+C to cancel foreground work or set `background_token_budget` to
 bound background jobs.
 
-**Limits:** explicit pipeline stages beyond ordered phases/steps are not
-shipped. Verification and retries are process-local orchestration, and a loop
-is process-local schedulingâ€”not a durable daemon.
+Exiting PacketCode ends active workflows and loops. After restarting,
+inspect saved jobs with `/agents` before repeating work. A new pipeline
+run starts at stage one and requires fresh confirmations.
 
 ## 10. Context, Compaction, and Cost
 
@@ -925,7 +927,7 @@ Ask agents for conclusions, evidence paths, commands run, and unresolved risksâ€
 | Automation | `packetcode run` one-turn execution, session resume, fail-closed approval, versioned JSON with total elapsed time and usage. | Optional provider/tool/approval phase timing for benchmark attribution. |
 | Agents | Bounded concurrent jobs, nested depth, persistence, cancellation, live transcripts, interactive questions and result lifecycle. | Resuming active execution after restart. |
 | Write isolation | Dedicated worktree from committed `HEAD` with confirmed local apply, fast-forward and cleanup. | Automatic transfers, conflict resolution, dirty-checkout cloning. |
-| Workflows | Versioned schema, offline validation, sequential phases, single/parallel steps, fan-out join, fail-closed step verifiers, bounded retries, cancellation, budgets. | Explicit pipeline stages and a broader versioned example library. |
+| Workflows | Versioned schema, offline validation, sequential phases, parallel steps, [pipeline stages](workflows.md#pipeline-stages) with confirmation and recovery, verifiers, bounded retries, cancellation and budgets. | Resuming a run after restart and a broader example library. |
 | Terminal | Native scrollback, bounded live region, sanitized output, multiline fallbacks. | Uniform true Shift+Enter reporting across terminals. |
 | MCP | Stdio and Streamable HTTP tools, policies, stdio logs, manual restart. | OAuth, live config reload, prompts/resources. |
 | Reasoning | Codex catalog-driven `/effort` controls and status display. | A universal reasoning control for every provider/model. |

@@ -45,6 +45,19 @@ test('offline content has no network dependencies, duplicate ids, or broken loca
   }
 });
 
+test('pipeline instructions and the feature table agree on stage support', async ({ page }) => {
+  const workflows = page.locator('#workflows');
+  await expect(workflows).toContainText('[[stages]]');
+  await expect(workflows).toContainText('/workflows confirm <run-id> <stage-number>');
+  await expect(workflows).toContainText('/workflows recover <run-id> <code>');
+  await expect(workflows).not.toContainText(/pipelines?[^.]*not (yet )?shipped/i);
+
+  const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'Workflows', exact: true }) });
+  const cells = row.getByRole('cell');
+  await expect(cells.nth(1)).toContainText(/pipeline stages/i);
+  await expect(cells.nth(2)).not.toContainText(/pipeline stages/i);
+});
+
 test('hero actions and every contents entry navigate to their section', async ({ page }) => {
   test.setTimeout(60_000);
   await page.getByRole('link', { name: 'Start here', exact: true }).click();

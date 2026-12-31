@@ -1,6 +1,6 @@
 # Packetcode Maintainer Handoff
 
-Updated 2026-12-30
+Updated 2026-12-31
 
 ## December 2026 state
 
@@ -10,6 +10,14 @@ explicit publication to GitHub Releases. Only the dedicated `gh-pages`
 branch uses GitHub's managed Pages deployment. The [publication gate](testing.md#publication-gate)
 requires native results for the same clean commit on Windows, macOS and
 Linux. The website and release screenshots also have local commands.
+
+### v0.10.0 in preparation
+
+The [P1 fixes](handoff.md#december-30-backlog-review) through `e1d082a`
+are on the local branch series. The [preflight](handoff.md#v0100-release-preparation)
+includes the corrected pipeline guides and a saved-chat restart check.
+The [upgrade notes](../CHANGELOG.md#upgrading-to-v0100) explain the final
+installer run for v0.9.1 and earlier. The published gallery still shows v0.9.1.
 
 ### Unreleased work on main
 
@@ -636,10 +644,13 @@ commands with an omitted or explicit `stdio` type. Keep one deadline for
 all [tool pages](../internal/mcp/catalog.go). The [process tests](../internal/mcp/manager_test.go)
 check that shutdown waits for the child even after stdout closes.
 
-Next, [prepare v0.10.0](backlog.md#release-v0100). Correct both the workflow
-text and feature table in the offline manual. Run the [publication checks](testing.md#publication-gate)
-on Windows, macOS and Linux at the same clean commit. Verify signed
-downloads, installation, rollback and saved-chat restart on each platform.
+Run the [publication checks](testing.md#publication-gate) for the
+[v0.10.0 candidate](../CHANGELOG.md#0100---2026-12-31) on Windows, macOS
+and Linux at the same clean commit. Check [replacement,
+rollback and saved-chat restart](testing.md#signed-updates-and-restart)
+on each host. Follow the [local release process](releases.md#local-release-process)
+for signing and explicit publication. Verify the published downloads
+and installers before refreshing screenshots and the website.
 
 [P2](backlog.md#p2-product-improvements) starts with Zed.
 Evaluate [the browser proposal](backlog.md#p3-evaluations-and-design-decisions)

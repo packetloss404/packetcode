@@ -12,8 +12,7 @@ cleared the estimate flag and kept the count of one unconfirmed request.
 
 Open-session rename (`bd24d9e`), concurrent chat protection and shared saves
 are on main. The [signed updater](releases.md#self-updates) is implemented.
-Keep native updater checks and the offline manual correction in
-[release preparation](backlog.md#release-v0100).
+Keep native updater checks in [release preparation](backlog.md#release-v0100).
 
 **[P1 item 8, parser cancellation](backlog.md#3-provider-reliability) is verified.**
 The old test skipped because it searched for an obsolete stack frame.
@@ -119,9 +118,32 @@ With a disposable two-page server, the built CLI reported two tools via
 without revealing the cursor value. The child exited on both session
 closes and after the failed startup. The Zed check remains in P2.
 
-**Next up is [v0.10.0 preparation](backlog.md#release-v0100).** Correct
-the pipeline guidance in the offline manual, then follow the
-[maintainer handoff](maintainer-handoff.md#recommended-next-work).
+### v0.10.0 release preparation
+
+The P1 series ends at `e1d082a`. The [browser regression](../tests/browser/manual.spec.js)
+reproduced the stale pipeline warning in that checkout. The corrected
+[manual](packetcode-manual.html#pipeline-stages) and [advanced guide](advanced-guide.md#9-workflows-and-loops)
+explain stage confirmation, recovery and loss of run progress on exit.
+
+**Local preflight on December 30.** The macOS ARM64 release driver passed
+12 release tests, module verification, vet, the Go suite and 27 smoke checks.
+The full race suite, lint for all three targets, 14 manual browser checks
+and 28 website checks passed. These checks ran with local changes and
+produced no release record.
+
+The [updater fixtures](testing.md#signed-updates-and-restart) passed on
+macOS ARM64 and in an isolated Linux ARM64 container. The restart opened
+the saved chat in read-only mode. Its transcript, token usage and request
+count stayed unchanged. The Windows x64 test binaries compiled only.
+
+A disposable copy of the macOS installer verified a local archive signed
+with a temporary test key. The installed CLI matched the check binary
+and passed `--version` and `run --help`. Changing the archive caused the
+installer to reject it and preserve the installed copy.
+
+The [release checklist](backlog.md#release-v0100) still requires all three
+native runs at one clean commit. Keep the published screenshots and their
+version labels together until the [post-release refresh](website.md#app-screenshots).
 
 ## December 17 Savant review follow-up
 

@@ -71,7 +71,8 @@
         <section class="guide-section" id="install" aria-labelledby="install-heading">
           <p class="guide-kicker">01 / Install</p>
           <h2 id="install-heading">Start with one binary.</h2>
-          <p>Install OpenSSH with <code>ssh-keygen -Y</code> support to verify the signed checksums. On Windows, enable the OpenSSH Client optional feature. To upgrade, rerun the installer below and check <code>packetcode --version</code>.</p>
+          <p>Install OpenSSH with <code>ssh-keygen -Y</code> support to verify the signed checksums. On Windows, enable the OpenSSH Client optional feature.</p>
+          <p>Upgrading from v0.9.1 or earlier? Once v0.10.0 is available, rerun the installer in the same directory without a version pin. Check <code>packetcode --version</code> and restart older windows. From v0.10.0 onward, use <code>/update check</code> to check for a release and <code>/update</code> to install it. In a shell, run <code>packetcode update</code>.</p>
           <p>PacketCode has prebuilt executables for Apple silicon and Intel Macs, x86-64 and ARM64 Linux, and x86-64 and ARM64 Windows. You don’t need Go to run a release download.</p>
 
           <h3>macOS &amp; Linux</h3>
@@ -231,7 +232,7 @@ packetcode</code></pre>
             <pre><code id="guide-workflow">/workflows list
 /workflows run review target="the test suite"</code></pre>
           </div>
-          <p><a href="https://github.com/packetloss404/packetcode/blob/main/docs/workflows.md">Workflow definitions</a> use TOML for ordered phases, parallel steps, optional verification, and retry caps. Extend your setup with <a href="https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md">stdio MCP servers</a> and <a href="https://github.com/packetloss404/packetcode#skills">Agent Skills</a> as you need them.</p>
+          <p><a href="https://github.com/packetloss404/packetcode/blob/main/docs/workflows.md">Workflow definitions</a> use TOML for ordered phases, parallel steps, optional verification and retry caps. Add <a href="https://github.com/packetloss404/packetcode/blob/main/docs/workflows.md#pipeline-stages">pipeline stages</a> to preview the run and confirm one group of phases at a time. Extend your setup with <a href="https://github.com/packetloss404/packetcode/blob/main/docs/mcp.md">stdio MCP servers</a> and <a href="https://github.com/packetloss404/packetcode#skills">Agent Skills</a> as you need them.</p>
         </section>
 
         <section class="guide-section" id="troubleshooting" aria-labelledby="troubleshooting-heading">

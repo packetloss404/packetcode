@@ -11,10 +11,11 @@ the same for Windows. Go is only needed when building from source.
 
 ## Self-updates
 
-**Target release v0.10.0.** Versions through v0.9.1 require one more run
-of the installer after the updater is published. Use the same directory
-and omit the version pin. Installing a specific version selects the
-initial binary. It does not disable future notifications.
+**Upgrading from v0.9.1 or earlier?** Once v0.10.0 is published, run
+the installer once more in the same directory without a version pin.
+Check `packetcode --version` and restart older windows. The commands
+below apply from v0.10.0 onward. Installing a specific version selects
+the initial binary and leaves future notifications enabled.
 
 | Action | In the TUI | In the shell |
 | --- | --- | --- |
@@ -120,7 +121,8 @@ python3 scripts/release.py check
 
 Each host verifies modules, vets and tests the code, tests signing with
 temporary keys, builds the native CLI and runs the smoke scenarios. Windows
-also repeats the persistence tests ten times. Linux runs race detection,
+also repeats the persistence tests ten times. The [offline updater checks](testing.md#signed-updates-and-restart)
+cover replacement, rollback and reopening a saved chat. Linux runs race detection,
 lint for all three OS targets, govulncheck, terminal goldens, both Chromium
 suites, screenshot capture, installer tests and a six-archive snapshot. The
 snapshot also runs the packaged Linux executable. Run `make release-dry-run`
@@ -139,7 +141,7 @@ Choose an unused stable version newer than all published versions. From
 the checked Linux checkout, with your Git author identity configured, run
 
 ```bash
-tag=v0.7.1  # example only
+tag=v0.10.0  # use only if still unused
 python3 scripts/release.py prepare "$tag" --key "$HOME/.ssh/packetcode-release"
 ```
 

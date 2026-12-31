@@ -5,8 +5,28 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+### Upgrading to v0.10.0
+
+- From v0.9.1 or earlier, run the [installer](README.md#install) once
+  more after v0.10.0 is published. Use the same directory and omit the
+  version pin. Check the active copy with `packetcode --version`.
+- Finish active work and restart all older windows. Older builds can
+  still overwrite shared chat history, costs, settings and skill approvals.
+- For subsequent releases, use `/update check`, `/update notes` or
+  `/update`. The [signed updater](docs/releases.md#self-updates) can resume
+  the saved chat without repeating a prompt. If a restart would drop
+  session permission limits, PacketCode stays open and explains how to
+  reopen the chat.
+
 ### Fixed
 
+- Concurrent edits to the same chat now report a conflict and keep the
+  unsent draft. Renaming an open chat through ACP survives the next save.
+- A unique literal patch match takes precedence over a match elsewhere
+  that requires whitespace normalization. Rejected image and plan drafts
+  stay queued for review.
 - Editors can omit `type` on local stdio MCP servers when opening or
   resuming an ACP session. Explicit `"type": "stdio"` still works.
 - Stdio MCP discovery now follows all tool pages. A repeated cursor or
@@ -56,8 +76,6 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
   with the next one. Computers registered from two windows at once are kept.
 - packetcode no longer replaces a skill approval file it cannot read. The
   error names the file.
-- Restart windows opened with an older build. They still overwrite costs,
-  settings and skill approvals.
 - Native SubQ negotiates HTTP/2 and HTTP/1.1 and keeps generation requests
   from replaying on ambiguous delivery. The queue identifies the next unsent
   draft as the starting point when resuming.
@@ -82,11 +100,12 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
-- The TUI checks for new releases automatically at most once a day. Use `/update check`,
-  `/update notes`, `/update` or `packetcode update` to check, read release
-  notes or install a signed update. The TUI can resume the saved chat
-  without replaying a prompt. Users on v0.9.1 or earlier need to run the
-  installer once more to get the [updater](docs/releases.md#self-updates).
+- The TUI checks for new releases at most once a day. Set
+  `PACKETCODE_NO_UPDATE_CHECK=1` to disable background checks. The shell
+  command `packetcode update` installs a signed release for the next launch.
+- Opt into [side-by-side Windows and WSL chats](docs/supported-terminals.md#geometry)
+  with `windows_half_screen` and `wsl_half_screen`. Use `--in-place` to
+  keep the current terminal for one launch.
 - Native undo backups have a configurable 128 MiB budget per session.
   Over-budget edits stop before changing files and preserve undo history.
 - The foreground `doctor` tool reports sanitized startup settings without

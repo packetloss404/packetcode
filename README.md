@@ -14,10 +14,14 @@ Codex subscription, another hosted provider, or a local model through Ollama or 
 [User manual](docs/manual.md)
 
 **[Download the latest release](https://github.com/packetloss404/packetcode/releases/latest)**
-for macOS, Windows, or Linux. **PacketCode 0.9.1** keeps the current
-permission mode visible during work and retries. Agent View keeps the
-selected job on screen, and the footer shows how many drafts are paused.
-Use `/queue resume` to send them when the current turn ends.
+for macOS, Windows, or Linux. Check the [release notes](CHANGELOG.md)
+for changes and upgrade instructions.
+
+**PacketCode 0.10.0** introduces [signed self-updates](#updating-packetcode)
+and [pipeline stages](docs/workflows.md#pipeline-stages) you can review
+before work starts. The built-in `/review` gives all four reviewers the
+same local patch. If two windows change the same chat, PacketCode flags
+the conflict and keeps your unsent draft.
 
 **Local chats now start in Auto when you have no permission settings.**
 PacketCode can edit files and run shell commands without asking. Use
@@ -30,7 +34,6 @@ background commands with `/shell` and bring a write agent's changes back
 with `/worktree`. You can also opt into [LM Studio discovery](docs/configuration.md#local-discovery),
 [Streamable HTTP MCP](docs/mcp.md#streamable-http) and a
 [Linux shell sandbox](docs/security.md#local-shell-sandbox).
-See the [full changelog](CHANGELOG.md#091---2026-12-17).
 
 ## Quick start
 
@@ -169,13 +172,16 @@ latest published release.
 
 ### Updating PacketCode
 
-The self-updater targets **v0.10.0**. If you have v0.9.1 or earlier, rerun
-the installer above once the new release is published. Use the same install
-directory and omit `VERSION`. Run `packetcode --version` to confirm the upgrade.
+**Upgrading from v0.9.1 or earlier?** Once v0.10.0 is available, rerun
+the installer above in the same install directory without a version pin.
+Check `packetcode --version` and restart older windows so they use the
+new safeguards for shared files.
 
-In a release with the updater, use `/update check` to look for a new version,
-`/update notes` to read the release notes, or `/update` to install the signed
-release and reopen your saved chat. From the shell, run `packetcode update`.
+From v0.10.0 onward, use `/update check` to look for a new version,
+`/update notes` to read the release notes, or `/update` to install a signed
+release. PacketCode resumes the saved chat without replaying your last
+prompt. If restarting would drop session permission limits, the chat stays
+open. From the shell, run `packetcode update` and restart when ready.
 For updates without administrator prompts, install in `$HOME/.local/bin`.
 
 The TUI checks GitHub Releases in the background at most once every 24 hours
@@ -673,6 +679,11 @@ The [built-in review](docs/workflows.md#built-in-review) sends four reviewers
 a filtered local patch. It covers staged and unstaged changes by default
 and reports omissions. Remote reviews inspect files without a Git diff.
 
+Add [pipeline stages](docs/workflows.md#pipeline-stages) to preview a run
+and approve one group of phases at a time. Use the displayed confirmation
+command in the same chat within five minutes. Recovery can retry read-only
+work or verification without repeating a write.
+
 User workflows live in `~/.packetcode/workflows/*.toml`; local project workflows live in `.packetcode/workflows/*.toml` and take precedence. Remote sessions load built-ins and local user definitions; loading project definitions over SFTP is deferred so the TUI never blocks on workflow discovery.
 Workflow TOML is schema-versioned. Optional step verifiers use a fail-closed
 structured verdict and bounded retries; verifier jobs and retries count toward
@@ -733,6 +744,7 @@ See [Background agents](docs/feature-background-agents.md) and [Agent View](docs
 | `/computers ssh <name> <user@host> <root> --fingerprint <SHA256:...>` | Register a pinned SSH computer. |
 | `/computers remove <name> --yes` | Remove a computer record. |
 | `/workflows [run [--computer <name>] <name>\|validate <name>\|list\|stop [id\|all]\|<id>]` | Validate, run, and inspect local or remote workflows. |
+| `/workflows confirm <run-id> <stage-number>`, `/workflows recover <run-id> <code>` | Authorize one pipeline stage or the offered recovery. |
 | `/loop [interval] <prompt\|/command>` | Repeat work; use `list` or `stop`. |
 | `/plan [on\|off]`, `/plan review`, `/plan revise <feedback>` | Draft and review a plan read-only. |
 | `/plan approve <revision>`, `/plan implement`, `/plan verify <command>` | Approve, implement and check a plan in separate steps. |

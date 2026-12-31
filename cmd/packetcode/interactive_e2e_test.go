@@ -30,12 +30,32 @@ import (
 	"github.com/packetcode/packetcode/internal/ui/components/input"
 )
 
+// restartUpdated replaces the process on Unix. Route only the replacement
+// child back into the offline harness before Go parses its own test flags.
+func TestMain(m *testing.M) {
+	if addr := os.Getenv("PACKETCODE_TEST_UPDATE_RESUME"); addr != "" && len(os.Args) > 1 && os.Args[1] == "--resume" {
+		os.Args = append([]string{os.Args[0], "-test.run=^TestOfflineInteractiveE2E$", "--",
+			"offline-interactive", "resumed", addr}, os.Args[1:]...)
+	}
+	os.Exit(m.Run())
+}
+
 // Each launch builds the complete interactive runtime in a fresh process.
 // Only the terminal is replaced: the wizard still reads stdin, Bubble Tea
 // runs the app, and the configured MCP server talks stdio to a third process.
 func TestOfflineInteractiveE2E(t *testing.T) {
-	if args := flag.Args(); len(args) == 3 && args[0] == "offline-interactive" {
-		runOfflineLaunch(t, args[1], args[2])
+	if args := flag.Args(); len(args) >= 3 && args[0] == "offline-interactive" {
+		if args[1] == "update" {
+			require.Len(t, args, 4)
+			exe, err := os.Executable()
+			require.NoError(t, err)
+			t.Setenv("PACKETCODE_TEST_UPDATE_RESUME", args[2])
+			require.NoError(t, restartUpdated(app.UpdateRestart{
+				Path: exe, SessionID: args[3], Mode: "read_only", InPlace: true,
+			}, ""))
+			return
+		}
+		runOfflineLaunch(t, args[1], args[2], args[3:])
 		return
 	}
 
@@ -84,12 +104,13 @@ mode = "single"
 prompt = "Summarize {{.steps.findings}}"
 `), 0o600))
 
-	launch := func(phase string) string {
+	launch := func(phase string, extra ...string) string {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), testwait.Timeout(5*time.Second))
 		defer cancel()
 		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestOfflineInteractiveE2E$", "--",
 			"offline-interactive", phase, server.Listener.Addr().String())
+		cmd.Args = append(cmd.Args, extra...)
 		cmd.Dir = project
 		cmd.Env = []string{
 			"HOME=" + home, "USERPROFILE=" + home, "PACKETCODE_HOME=" + home,
@@ -141,6 +162,13 @@ prompt = "Summarize {{.steps.findings}}"
 	require.Contains(t, before.Messages[len(before.Messages)-1].Content, "worker finding")
 	require.Equal(t, 120, before.TokenUsage.TotalInput, "only the six foreground requests belong to the chat")
 	require.Equal(t, int32(9), requests.Load())
+
+	require.Contains(t, launch("update", before.ID), "resumed after update "+before.ID)
+	resumed := chat()
+	require.Equal(t, before.ID, resumed.ID)
+	require.Equal(t, before.Messages, resumed.Messages)
+	require.Equal(t, before.TokenUsage, resumed.TokenUsage)
+	require.Equal(t, int32(9), requests.Load(), "updater restart must not replay a prompt")
 
 	require.NotContains(t, launch("continue"), "Welcome to packetcode")
 	after := chat()
@@ -206,7 +234,7 @@ func (m *offlineUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmd, tea.Sequence(actions...))
 }
 
-func runOfflineLaunch(t *testing.T, phase, addr string) {
+func runOfflineLaunch(t *testing.T, phase, addr string, args []string) {
 	// Even a regression in wizard ordering or provider routing must not
 	// send a synthetic request outside this fixture.
 	host, _, err := net.SplitHostPort(addr)
@@ -254,7 +282,19 @@ func runOfflineLaunch(t *testing.T, phase, addr string) {
 			{gone: "refusal recorded"},
 		}
 	}
-	err = runWithUI("", "", "", phase == "continue", false, "ask", "", terminalOptions{inPlace: true}, func(a *app.App) error {
+	resume, mode, inPlace := "", "ask", true
+	if phase == "resumed" {
+		fs := flag.NewFlagSet("packetcode", flag.ContinueOnError)
+		f := registerFlags(fs)
+		require.NoError(t, fs.Parse(args))
+		require.Empty(t, fs.Args(), "a restart must not forward a prompt")
+		require.False(t, *f.trust)
+		require.True(t, *f.inPlace)
+		require.NotEmpty(t, *f.resume)
+		resume, mode, inPlace = *f.resume, *f.permissionMode, *f.inPlace
+		steps = []offlineStep{{visible: []string{"beta·editor", "read-only mode on"}}}
+	}
+	err = runWithUI("", "", resume, phase == "continue", false, mode, "", terminalOptions{inPlace: inPlace}, func(a *app.App) error {
 		m := &offlineUI{App: a, steps: steps}
 		ctx, cancel := context.WithTimeout(t.Context(), testwait.Timeout(2*time.Second))
 		defer cancel()
@@ -267,6 +307,9 @@ func runOfflineLaunch(t *testing.T, phase, addr string) {
 		return err
 	})
 	require.NoError(t, err)
+	if phase == "resumed" {
+		fmt.Println("resumed after update", resume)
+	}
 }
 
 func offlineProvider(t *testing.T, requests *atomic.Int32) http.Handler {

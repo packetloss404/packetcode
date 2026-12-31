@@ -29,11 +29,12 @@ stderr, configuration, and saved state participate in the assertions.
 go test -count=1 ./cmd/packetcode -run '^TestOfflineInteractiveE2E$'
 ```
 
-Two fresh processes share a disposable project and data home. The first
+Three launches share a disposable project and data home. The first
 has loopback provider definitions but no default. It completes the setup
 wizard, uses a stdio MCP fixture, changes provider, approves a write,
 reuses the session grant, injects one agent result and runs a two-phase
-workflow. The second uses `--continue` and rejects a new write. The test
+workflow. The second exercises the updater restart described below.
+The third uses `--continue` and rejects a new write. The test
 checks disk state, history, usage, credential storage, tool selection,
 completed jobs and request counts. It drives the real Bubble Tea update
 loop using messages, with terminal rendering disabled.
@@ -42,6 +43,35 @@ The [ACP review](audit/acp-stdio-2026-12-17.md) describes the separate
 stdin subprocess check and operator ceiling tests. Run `go test -count=1
 ./internal/permissions ./internal/app` for compound commands, logged
 mode transitions, grant lifetimes and redaction.
+
+### Signed updates and restart
+
+Run these offline checks on each native host. They also run as part of
+`scripts/release.py check`.
+
+```text
+go test -count=1 ./internal/update
+go test -count=1 -run '^TestUpdate|^TestOfflineInteractiveE2E$' ./internal/app ./cmd/packetcode
+```
+
+- The [installer tests](../internal/update/install_test.go) verify the
+  pinned v0.9.1 signature and use a temporary signing key and a copy of the
+  test executable for replacement. Invalid files leave the old executable
+  intact. A failed replacement restores it. Repeated updates must work
+  while earlier copies are still running.
+- The [TUI tests](../internal/app/slashcmd_update_test.go) withhold
+  automatic restart when it would lose a session ask or deny rule.
+  A temporary bypass must never carry over.
+- The [interactive test](../cmd/packetcode/interactive_e2e_test.go) invokes
+  the real restart command with the test executable as its target. Check
+  the saved session ID, read-only mode, in-place flag and absence of a
+  prompt. The transcript, token usage and nine provider requests must
+  remain unchanged until the next user action.
+
+After publication, verify the [signed downloads](releases.md#verifying-a-download)
+and installers separately. Install into a disposable directory and compare
+the executable with the verified archive. Check `--version` and `run --help`
+on each platform. The fixtures use no published v0.10.0 assets.
 
 ### Browser and terminal checks
 
