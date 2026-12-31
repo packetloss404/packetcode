@@ -518,7 +518,8 @@ chats. The [manual](docs/manual.md#share-a-screenshot) covers limits.
 
 - `/diff` browses Git changes locally. Select a file to search its patch.
 - `/review` sends a bounded patch of staged and unstaged changes to four
-  read-only reviewers and a synthesis job on the active model. Use
+  read-only reviewers. A fifth job combines up to 7 KiB from each reply.
+  All five jobs use the active model. Use
   `/review --staged` to check the next commit. Untracked files need
   `--include-untracked`. See the [review limits](docs/manual.md#inspect-and-review-local-changes).
 - During an active turn, use `Tab` with a draft or `/steer <correction>` to

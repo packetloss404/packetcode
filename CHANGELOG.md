@@ -7,6 +7,10 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- `/review` and the built-in `/workflows run review` now send the synthesis
+  job up to 7 KiB of each reviewer's final reply. Findings and citations
+  beyond the short job summary can reach the final review. The chat
+  identifies any shortened replies.
 - The built-in `/workflows run review` now gives all four reviewers the
   selected local Git changes. It reports how many entries were skipped
   and why. Remote reviews explain when no Git diff is available.

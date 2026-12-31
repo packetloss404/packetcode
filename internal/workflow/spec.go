@@ -276,6 +276,8 @@ type RunSnapshot struct {
 
 	// UnconfirmedJobIDs lists children still outstanding at the cancellation deadline.
 	UnconfirmedJobIDs []string
+	// TruncatedReviewJobIDs identifies replies excerpted for built-in synthesis.
+	TruncatedReviewJobIDs []string
 }
 
 // TargetLabel returns a compact placement label, empty for a local run.

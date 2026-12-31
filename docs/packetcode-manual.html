@@ -557,6 +557,7 @@ packetcode sugar login</code></pre>
         <h3 id="local-review">Inspect and review changes</h3>
         <p><code>/diff</code> opens the local Git worktree. Use <kbd>Enter</kbd> to view a patch, <kbd>/</kbd> to search, <kbd>Esc</kbd> to return and <kbd>Ctrl</kbd>+<kbd>R</kbd> to refresh. Previews are capped at 256 KiB per file.</p>
         <p><code>/review</code> sends staged and unstaged project changes to four read-only reviewers on the active model, then runs a synthesis job. Charges may apply. The patch is limited to 28 KiB and 64 entries. Check the reported omissions. Use <code>--staged</code> for the index or <code>--include-untracked</code> to add new files. Add <code>--include-nits</code> for minor issues. Check sensitive files before sending.</p>
+        <p>For both <code>/review</code> and the built-in <code>/workflows run review</code>, the fifth job receives up to 7 KiB of each final reply. Longer replies keep the beginning and end with a gap marked in the middle. The chat lists the affected job IDs. Use <code>/jobs &lt;id&gt;</code> for the full reply.</p>
 
         <h3 id="prompt-queue">Queue prompts while work is active</h3>
         <p>Submitting during an active foreground turn or compaction queues the prompt instead of interrupting it:</p>

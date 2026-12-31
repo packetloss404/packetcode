@@ -8,8 +8,9 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–4, 5a–5c, 6a–6b, 8 and 11 are implemented. Start with
-[review synthesis](#built-in-review-evidence) (6c), then take 7, 9 and 10.
+P1 items 1–4, 5a–5c, 6a–6c, 8 and 11 are implemented. Start with
+[attachment and approval enforcement](#4-tool-boundaries-and-mcp) (7),
+then take 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -31,7 +32,7 @@ the issue locally before changing behavior.
 | 5c | [Nested agent budgets and cancellation](#2-workflow-cancellation-and-child-results) | **Implemented.** Descendants share the run's agent and token limits and cancellation deadline. Each receipt counts once. |
 | 6a | [Background agent result delivery](#2-workflow-cancellation-and-child-results) | **Implemented.** After cancellation or a failed session save, the next authorized collection can deliver each report once. |
 | 6b | [Review input](#built-in-review-evidence) | **Implemented.** All four reviewers receive the same selected local diff and a count of omissions by reason. |
-| 6c | [Review synthesis](#built-in-review-evidence) | Preserve a finding and citation beyond the 280-byte display summary. Report any truncation. |
+| 6c | [Review synthesis](#built-in-review-evidence) | **Implemented.** The fifth job receives findings and citations beyond the 280-byte display summary. Both commands report shortened replies. |
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
 | 8 | [Stream cancellation](#3-provider-reliability) | **Verified.** The parser exits on cancellation while its event buffer is full and the consumer has stopped reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
 | 9 | Reasoning history on provider switches | Replay reasoning only when its origin is known and the destination supports it. |
@@ -247,8 +248,8 @@ record the evidence.
 
 #### Built-in review evidence
 
-Finish the existing four-agent review before evaluating the separate
-[Repository Review proposal](#5-product-proposals).
+These fixes cover the existing four-agent review. The
+[Repository Review proposal](#5-product-proposals) remains separate.
 
 - **6b. Implemented.** The [built-in review](workflows.md#built-in-review)
   shares [`/review`'s filtered patch](../internal/app/slashcmd_review.go).
@@ -256,12 +257,12 @@ Finish the existing four-agent review before evaluating the separate
   transcripts for tracked, staged and unstaged selections. Reviewers and
   synthesis see omission counts by reason. User and project overrides keep
   their own prompts. Remote runs never receive a local patch.
-- **6c.** Both paths pass [job summaries](../internal/jobs/worker.go) capped at
-  280 bytes per reviewer to synthesis. Keep the short display summary and
-  supply bounded review evidence separately. Place a finding and a file
-  citation beyond byte 280 and verify both reach synthesis. Report truncation.
-  In both local fixtures all four early findings arrived and all four late
-  citations were missing.
+- **6c. Implemented.** The [workflow group](../internal/jobs/workflow.go)
+  supplies up to 7 KiB per reviewer from the final visible reply.
+  [Synthesis tests](../internal/app/review_synthesis_test.go) check that
+  both commands pass all four findings and citations after byte 280 to the
+  fifth job. Longer replies keep their beginning and end, with a marker in
+  the prompt and job IDs in chat. Display summaries stay short.
 
 ### 3. Provider reliability
 

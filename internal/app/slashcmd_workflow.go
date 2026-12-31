@@ -343,6 +343,9 @@ func (a *App) handleWorkflowUpdate(run workflow.RunSnapshot) (tea.Model, tea.Cmd
 		return a, nil
 	}
 	a.workflowTerminalSeen[run.ID] = true
+	if ids := run.TruncatedReviewJobIDs; len(ids) > 0 {
+		a.conversation.AppendSystem("Review evidence truncated for " + strings.Join(ids, ", ") + ". Use /jobs <id> to read the full replies.")
+	}
 	if a.reviewRuns[run.ID] {
 		delete(a.reviewRuns, run.ID)
 		if run.State == workflow.RunCompleted {

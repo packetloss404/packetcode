@@ -78,9 +78,15 @@ directly. A remote run defaults to file inspection and states that Git
 changes are unavailable. An explicit remote diff request stops before
 launch. Packetcode never sends the local checkout's patch to that run.
 
+The synthesis job combines up to 7 KiB from each reviewer's filtered final
+answer. It receives each specialist's name and job ID. If a reply exceeds
+the limit, packetcode keeps the beginning and end and marks the gap. The
+chat lists the affected job IDs. Use `/jobs <id>` to read a complete reply.
+
 A project or user definition named `review` keeps its own prompts and
-inputs. The [`/review` shortcut](manual.md#inspect-and-review-local-changes) always uses the bundled reviewers
-and prints a single summary.
+inputs. Ordinary TOML step bindings still use short job summaries.
+The [`/review` shortcut](manual.md#inspect-and-review-local-changes)
+always uses the bundled reviewers and prints a single summary.
 
 ## Version 1 schema
 

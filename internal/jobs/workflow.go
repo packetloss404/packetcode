@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
+	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
 // WorkflowGroup owns one live run's jobs. Membership is assigned at admission
@@ -27,6 +30,43 @@ type WorkflowGroup struct {
 
 func (m *Manager) NewWorkflowGroup(ctx context.Context, maxAgents, tokenBudget int) *WorkflowGroup {
 	return &WorkflowGroup{manager: m, stop: ctx.Done(), maxAgents: maxAgents, tokenBudget: tokenBudget}
+}
+
+// Four equal shares keep reviewer text within the 28 KiB patch budget.
+const maxReviewReplyBytes = 7 << 10
+
+// ReviewEvidence reads only a direct job's final visible answer from the
+// terminal snapshot. Never search earlier turns or reopen a mutable session
+// file. Tool output, questions and provider reasoning stay in the job.
+func (g *WorkflowGroup) ReviewEvidence(id string) (text string, truncated bool) {
+	m := g.manager
+	m.mu.RLock()
+	j := m.jobs[id]
+	if j == nil || j.workflow != g || j.ParentJobID != "" || j.State != StateCompleted || len(j.Transcript) == 0 {
+		m.mu.RUnlock()
+		return "", false
+	}
+	last := j.Transcript[len(j.Transcript)-1]
+	unconfirmed := j.UsageUnconfirmed
+	m.mu.RUnlock()
+	if last.Role != provider.RoleAssistant || len(last.ToolCalls) != 0 {
+		return "", false
+	}
+	// Filter the complete reply before either cut can split a credential.
+	text = strings.TrimSpace(m.cfg.OutputFilter.Text(terminaltext.Clean(last.Content)))
+	if text == "" {
+		return "", false
+	}
+	if unconfirmed {
+		text = agent.UnconfirmedUsage + "\n" + text
+	}
+	if len(text) <= maxReviewReplyBytes {
+		return text, false
+	}
+	// Preserve concluding findings and citations as well as the opening.
+	const gap = "\n\n[review evidence truncated by Packetcode]\n\n"
+	const half = (maxReviewReplyBytes - len(gap)) / 2
+	return strings.ToValidUTF8(text[:half], "") + gap + strings.ToValidUTF8(text[len(text)-half:], ""), true
 }
 
 // workflowForSpawnLocked checks the actual parent at admission, even if

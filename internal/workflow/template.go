@@ -70,6 +70,23 @@ func summariesOf(sr StepResult) string {
 	return strings.Join(parts, "\n\n")
 }
 
+// waitAll returns the successful fan-out in declaration order, regardless
+// of when each specialist finished. Keep the labels outside reply data.
+func reviewEvidenceOf(group *jobs.WorkflowGroup, dimensions []string, results []jobs.Result) (string, []string) {
+	var blocks, truncated []string
+	for i, result := range results {
+		reply, clipped := group.ReviewEvidence(result.JobID)
+		if clipped {
+			truncated = append(truncated, result.JobID)
+		}
+		if reply == "" {
+			reply = "[no final reviewer reply available]"
+		}
+		blocks = append(blocks, fmt.Sprintf("Reviewer %s (job %s)\n%s", dimensions[i], result.JobID, reply))
+	}
+	return strings.Join(blocks, "\n\n"), truncated
+}
+
 // verifierEvidenceOf builds bounded, model-facing evidence for a verifier from
 // terminal work results. It includes summaries and artifact previews (diffs,
 // test commands, and other captured evidence) so verification is not limited

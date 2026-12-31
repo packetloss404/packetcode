@@ -368,6 +368,13 @@ go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview
   across reviewers, template syntax stays literal and protected content
   stays out. Check the omission counts, project boundary, cancellation,
   file-based overrides and both forms of remote placement.
+- In the [synthesis tests](../internal/app/review_synthesis_test.go), put
+  a distinct finding and file citation after byte 280 in every reply.
+  Inspect the fifth job's saved input for both review commands. Check
+  that long replies keep their opening and closing text, that only the
+  affected job IDs appear in the warning and that a TOML override still
+  uses summaries. [Evidence tests](../internal/jobs/review_evidence_test.go)
+  check filtering before clipping, valid UTF-8 and isolation between runs.
 - Press `f` on a running agent. Check that credentials split across
   chunks, reasoning and tool arguments stay out of this view and the
   foreground context. Complete the job while following and verify the

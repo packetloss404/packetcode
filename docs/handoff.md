@@ -80,12 +80,20 @@ A temporary test with 67 staged entries included 64 in a 10,382-byte
 patch. The coverage note identified one protected entry and two beyond
 the entry limit.
 
-**Next up is [P1 item 6c, review synthesis](backlog.md#built-in-review-evidence).**
+**[P1 item 6c, review synthesis](backlog.md#built-in-review-evidence) is implemented.**
+At `dae820b`, the fifth job received all four opening lines and none of
+the findings or file citations placed after byte 280. The [offline tests](../internal/app/review_synthesis_test.go)
+now verify that each finding and citation appears once in the saved
+synthesis prompt for both review commands. Each specialist has a 7 KiB
+allowance. A longer reply keeps its beginning and end, and the chat lists
+the affected job IDs. [Evidence tests](../internal/jobs/review_evidence_test.go)
+cover filtering, UTF-8 boundaries and isolation between runs.
+
+**Next up is [P1 item 7, attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp).**
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
-For both review commands, place a finding and file citation after byte 280
-of each reviewer's reply. Check what reaches the synthesis job. Preserve
-the compact job summary and make any evidence truncation visible.
+Check the resolved attachment target and the final approved tool arguments
+in separate offline tests.
 
 ## December 17 Savant review follow-up
 

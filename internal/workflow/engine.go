@@ -109,6 +109,8 @@ type Run struct {
 	cancel       context.CancelFunc
 	cancelled    bool
 	group        *jobs.WorkflowGroup
+
+	truncatedReviewJobIDs []string
 }
 
 // Start validates wf, registers a new run, and launches its driver goroutine
@@ -247,8 +249,17 @@ outer:
 			}
 			sr := e.runStep(ctx, run, pi, si, st, wf.Inputs, steps)
 
-			// Expose this step's summaries to later steps.
-			steps[st.BindKey()] = summariesOf(sr)
+			// Only the bundled synthesis gets more than display summaries.
+			// A TOML workflow can use the same name and bindings.
+			if wf.IsBuiltinReview() && st.Mode == StepParallel && sr.Err == nil {
+				evidence, truncated := reviewEvidenceOf(run.group, st.FanOut, sr.Agents)
+				steps[st.BindKey()] = evidence
+				run.mu.Lock()
+				run.truncatedReviewJobIDs = truncated
+				run.mu.Unlock()
+			} else {
+				steps[st.BindKey()] = summariesOf(sr)
+			}
 
 			if sr.Err != nil {
 				_, unconfirmed := errors.AsType[*unconfirmedExitError](sr.Err)
@@ -888,6 +899,8 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 		ComputerID:   run.workspace.ComputerID,
 		ComputerName: run.workspace.ComputerName,
 		WorkingDir:   run.workspace.WorkingDir,
+
+		TruncatedReviewJobIDs: slices.Clone(run.truncatedReviewJobIDs),
 	}
 	if run.confirmation != nil && !run.cancelled {
 		c := *run.confirmation

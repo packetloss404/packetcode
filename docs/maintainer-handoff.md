@@ -599,7 +599,8 @@ Follow the [P1 order](backlog.md#agreed-implementation-order).
 [bounded cancellation](../internal/workflow/cancellation_test.go),
 [nested workflow limits](../internal/workflow/nested_test.go),
 [background agent result delivery](../internal/jobs/collection_test.go),
-[review input](../internal/app/workflow_review_test.go) and
+[review input](../internal/app/workflow_review_test.go),
+[review synthesis](../internal/app/review_synthesis_test.go) and
 [parser cancellation checks](backlog.md#3-provider-reliability) are complete.
 For 6a, the [jobs adapter](../internal/jobs/spawner_adapter.go) shares
 result reservations with Agent View injection. The [parent session save](../internal/agent/collection_test.go)
@@ -609,13 +610,16 @@ For 6b, only the bundled reviewers receive the [bounded local diff](../internal/
 Preserve workflow overrides, remote placement and the distinction between
 the workflow view and `/review`'s single summary.
 
-Start with [review synthesis](backlog.md#built-in-review-evidence) (6c).
-Check the final prompt in both commands. The [step binding](../internal/workflow/template.go)
-currently joins [job summaries](../internal/jobs/worker.go) capped at 280
-bytes. Keep those summaries short and pass bounded findings and citations
-separately. Verify a citation beyond byte 280 from each reviewer, plus an
-explicit notice when the evidence is truncated.
-Finish 7, 9 and 10 before [v0.10.0](backlog.md#release-v0100).
+For 6c, the [built-in synthesis prompt](../internal/workflow/template.go)
+receives up to 7 KiB per specialist from the [completed job](../internal/jobs/workflow.go).
+The source is the final visible answer in the same run's in-memory
+transcript. Keep the 280-byte summaries for display and TOML step bindings.
+
+Start with [attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp)
+(7). Check attachment policy after resolving an `@file` alias. Verify
+that configured pre-tool checks see edited approval arguments and that
+a denied edit never executes. Finish 9 and 10 before
+[v0.10.0](backlog.md#release-v0100).
 Correct the offline manual's pipeline guidance during release preparation.
 
 [P2](backlog.md#p2-product-improvements) starts with Zed.

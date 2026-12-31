@@ -521,6 +521,9 @@ tools. The built-in shortcut always uses the bundled review. Use
   skipped entries, including protected dotenv files, binary files and
   changes that do not fit. Inspect sensitive changes before sending them.
   Filtering cannot identify every secret.
+- The synthesis job receives up to 7 KiB per reviewer. For longer replies,
+  it sees the beginning, a notice marking the gap and the end. The chat
+  lists each shortened reply by job ID. Open `/jobs <id>` for the full text.
 - Press Esc during preparation to cancel. Once launched, use
   `/workflows <id>` for progress or `/workflows stop <id>` to cancel.
   The final summary points to the synthesis transcript.

@@ -467,6 +467,8 @@ For the [built-in review](workflows.md#built-in-review), select
 `target=staged` or `target=unstaged` to narrow the default local patch.
 The four reviewers share a patch of up to 28 KiB and see counts of omitted
 entries by reason. Remote reviews inspect files without a Git diff.
+The fifth job gets up to 7 KiB of each final reply. The chat identifies
+shortened replies so you can inspect them with `/jobs <id>`.
 
 Add [stages](workflows.md) to preview the pipeline and confirm each stage
 in the originating chat. A recovery code authorizes only the offered
