@@ -15,6 +15,10 @@ func (a *App) handleProviderCommand(args []string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
 		return a, a.openProviderPicker()
 	}
+	if args[0] == "preview" && len(args) > 1 {
+		a.conversation.AppendSystem(a.providerPreview(args[1:]))
+		return a, nil
+	}
 	if args[0] == "add" {
 		switch len(args) {
 		case 1:
