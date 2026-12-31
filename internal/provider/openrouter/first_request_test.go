@@ -91,3 +91,25 @@ func TestConcurrentPreparationCoalescesAndRespectsCancellation(t *testing.T) {
 	require.Equal(t, int32(1), calls.Load())
 	require.Equal(t, 4096, p.ContextWindow("model"))
 }
+
+func TestCancelledLookupCannotGrantToolsToOtherWaiters(t *testing.T) {
+	entered := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	p := NewWithBaseURL(srv.URL, "fixture")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.PrepareModel(ctx, "model")
+	}()
+	<-entered
+	cancel()
+	<-done
+	require.True(t, p.NeedsModelPreparation())
+	require.False(t, p.SupportsTools("model"))
+}
