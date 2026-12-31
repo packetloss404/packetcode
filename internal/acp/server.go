@@ -242,6 +242,10 @@ type CommandInfo struct {
 	// "/name" in session/prompt text so a client that inserts the completion
 	// gets the command's real prompt instead of the literal token.
 	Body string `json:"-"`
+	// Kind disambiguates an invocable skill from a UI command in the
+	// opt-in catalog. Expansion remains server-side to preserve framing.
+	Kind   string              `json:"kind,omitempty"`
+	Expand func(string) string `json:"-"`
 }
 
 // CommandCatalog supplies invocable slash commands for the
@@ -251,6 +255,19 @@ type CommandInfo struct {
 // when it is empty.
 type CommandCatalog interface {
 	ListCommands(cwd string) ([]CommandInfo, error)
+}
+
+// SkillCommandCatalog adds skill discovery without changing existing
+// clients' command-only menus. Prompt expansion uses this same registry.
+type SkillCommandCatalog interface {
+	ListCommandsWithSkills(cwd string) ([]CommandInfo, error)
+}
+
+func (s *Server) commandList(cwd string, includeSkills bool) ([]CommandInfo, error) {
+	if catalog, ok := s.commands.(SkillCommandCatalog); ok && includeSkills {
+		return catalog.ListCommandsWithSkills(cwd)
+	}
+	return s.commands.ListCommands(cwd)
 }
 
 // ProjectFileIndex answers @-mention file searches for the
@@ -575,6 +592,7 @@ func (s *Server) handleInitialize(msg rpcMessage) {
 
 	// ACP requires the agent to return its latest supported version when the
 	// client's version is unsupported. The client then decides whether to close.
+	_, commandSkills := s.commands.(SkillCommandCatalog)
 	s.sendResult(msg.ID, map[string]any{
 		"protocolVersion": ProtocolVersion,
 		"agentCapabilities": map[string]any{
@@ -614,6 +632,7 @@ func (s *Server) handleInitialize(msg rpcMessage) {
 				"mcpList":               s.mcp != nil,
 				"mcpDefaults":           true,
 				"commandsList":          s.commands != nil,
+				"commandSkills":         commandSkills,
 				"projectFiles":          s.files != nil,
 				"permissionModes":       s.advertisedPermissionModes(),
 				"defaultPermissionMode": s.defaultPermissionMode,
@@ -800,7 +819,8 @@ func (s *Server) handleCommandsList(msg rpcMessage) {
 		return
 	}
 	var params struct {
-		CWD string `json:"cwd"`
+		CWD           string `json:"cwd"`
+		IncludeSkills bool   `json:"includeSkills"`
 	}
 	if err := decodeParams(msg.Params, &params); err != nil {
 		s.replyError(msg, codeInvalidParams, "invalid _packetcode/commands/list parameters", nil)
@@ -808,7 +828,7 @@ func (s *Server) handleCommandsList(msg rpcMessage) {
 	}
 	// An absent cwd is legal: it simply scopes the answer to user-level
 	// commands, since project commands live under <cwd>/.packetcode/commands.
-	commands, err := s.commands.ListCommands(strings.TrimSpace(params.CWD))
+	commands, err := s.commandList(strings.TrimSpace(params.CWD), params.IncludeSkills)
 	if err != nil {
 		s.replyError(msg, codeInternalError, fmt.Sprintf("list commands: %v", err), nil)
 		return
@@ -875,7 +895,7 @@ func (s *Server) expandSlashCommand(prompt, cwd string) string {
 	if !ok {
 		return prompt
 	}
-	commands, err := s.commands.ListCommands(cwd)
+	commands, err := s.commandList(cwd, true)
 	if err != nil {
 		fmt.Fprintf(s.log, "packetcode acp: slash expansion skipped: %v\n", err)
 		return prompt
@@ -883,6 +903,9 @@ func (s *Server) expandSlashCommand(prompt, cwd string) string {
 	for _, cmd := range commands {
 		if !strings.EqualFold(cmd.Name, name) || cmd.Body == "" {
 			continue
+		}
+		if cmd.Expand != nil {
+			return cmd.Expand(args)
 		}
 		if strings.Contains(cmd.Body, "$ARGUMENTS") {
 			return strings.ReplaceAll(cmd.Body, "$ARGUMENTS", args)

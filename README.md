@@ -1008,10 +1008,14 @@ though it had worked:
   upstream ships a switch to disable it for the same reason. A body using it now
   carries a note beneath it saying nothing ran, so the model does not read
   ``PR diff: !`gh pr diff` `` as a diff it was handed.
-- Indexed `$1`/`$2` placeholders are **not substituted**, and are likewise
-  reported as unfilled. Plain `$ARGUMENTS` works. A skill's arguments always
-  land after the body rather than inside it, because a skill body is framed and
-  a project one is repository content.
+- User and builtin skills can reference `$0` through `$9` in prose.
+  For example, with `arguments: [source, target]` in the frontmatter,
+  `/copy "old file" new` fills `Copy $0 to $1` with `Copy old file to new`.
+  Names serve as menu hints. Single and double quotes group words without
+  shell evaluation. Code, money such as `$1.99`, and resources stay literal.
+  Missing slots and slots over the body budget carry a note. Project skills
+  always keep user input outside their block. The complete typed text follows
+  every skill, so extra arguments are preserved.
 - `${CLAUDE_PLUGIN_ROOT}` is not substituted: it names a plugin bundle, and
   packetcode has no plugin bundles.
 - `allowed-tools` narrowed to particular arguments works for the shell tool and

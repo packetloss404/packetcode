@@ -9,9 +9,7 @@ import (
 // Notes are the lines packetcode adds beneath a skill block to say what it did
 // NOT do with the body.
 //
-// Both of the syntaxes handled here are ecosystem features packetcode does not
-// implement, and in both cases the unimplemented version is worse than a
-// failure. !`gh pr diff` reaches the model as those exact characters, and a
+// A command or placeholder left literal can be confused with a result. !`gh pr diff` reaches the model as those exact characters, and a
 // model reading "PR diff: !`gh pr diff`" has been handed something that looks
 // like a filled slot -- so it answers about a diff it never saw. A `$1` left
 // standing reads as an argument someone supplied. Neither errors, neither is
@@ -61,7 +59,7 @@ var bangCommandRe = regexp.MustCompile("!`[^`\n]+`")
 // available: "Review PR $1 on branch $2." ends a sentence, so `$2.` was read as
 // money and the placeholder went unreported -- the exact silence this file
 // exists to break, reintroduced by the guard against a rarer mistake.
-var positionalArgRe = regexp.MustCompile(`\$[1-9](?:[0-9]|[.,][0-9])*`)
+var positionalArgRe = regexp.MustCompile(`\$[0-9](?:[0-9]|[.,][0-9])*`)
 
 // codeRe matches the spans where a `$1` is somebody else's syntax: fenced
 // blocks first, so a fence containing backticks is consumed whole rather than

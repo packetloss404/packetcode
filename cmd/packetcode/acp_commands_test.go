@@ -198,3 +198,39 @@ func TestRankProjectFilesOrdersPrefixMatchesFirst(t *testing.T) {
 	assert.Equal(t, []string{}, rankProjectFiles(paths, "nothinghere", 10))
 	assert.Equal(t, []string{}, rankProjectFiles(nil, "x", 10))
 }
+
+func TestPacketSkillsCatalog(t *testing.T) {
+	home, project := isolateCommandHome(t), t.TempDir()
+	for _, name := range []string{"copy-item", "hidden-item", "shadow-item"} {
+		header := "---\ndescription: copy\narguments: [from, to]\n"
+		if name == "hidden-item" {
+			header += "user-invocable: false\n"
+		}
+		writeCommandFile(t, filepath.Join(home, ".packetcode", "skills", name), "SKILL.md", header+"---\nCopy $0 to $1")
+	}
+	writeCommandFile(t, filepath.Join(project, ".claude", "skills", "pending-item"), "SKILL.md", "---\ndescription: pending\n---\nnever")
+	writeCommandFile(t, filepath.Join(project, ".packetcode", "commands"), "shadow-item.md", "markdown")
+	cmds, err := (&packetCommandCatalog{}).ListCommandsWithSkills(project)
+	require.NoError(t, err)
+	var builtin, found, shadow bool
+	for _, c := range cmds {
+		switch c.Name {
+		case "hidden-item", "pending-item", "model":
+			t.Fatalf("unexpected command %q", c.Name)
+		case "copy-item":
+			found = true
+			assert.Equal(t, "skill", c.Kind)
+			assert.Equal(t, "[from] [to]", c.ArgumentHint)
+			assert.Contains(t, c.Expand(`"old file" new`), "Copy old file to new")
+		case "shadow-item":
+			shadow = true
+			assert.Empty(t, c.Kind)
+			assert.Equal(t, "markdown", c.Body)
+		}
+		if c.Source == "builtin" {
+			builtin = true
+			assert.Equal(t, "skill", c.Kind)
+		}
+	}
+	require.True(t, found && builtin && shadow)
+}

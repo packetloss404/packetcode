@@ -28,7 +28,8 @@ type SlashCommand struct {
 	// rather than run by the program. Kept so the surfaces that must not
 	// treat the two alike -- the ACP catalogue, /help's grouping -- can tell
 	// them apart without string-matching Source.
-	Skill bool
+	Skill         bool
+	skillTemplate *skills.Skill
 }
 
 // SlashCommandRegistry keeps commands in display order while allowing quick
@@ -290,10 +291,15 @@ func (r *SlashCommandRegistry) registerSkills(sk *skills.Registry) {
 		if !s.UserInvocable() {
 			continue
 		}
+		usage := "/" + s.Name + " [arguments]"
+		if names := s.Invocation.Arguments; len(names) > 0 {
+			usage = "/" + s.Name + " [" + strings.Join(names, "] [") + "]"
+		}
 		r.upsertCustom(SlashCommand{
-			Name:        s.Name,
-			Usage:       "/" + s.Name + " [arguments]",
-			Description: firstLine(s.Description),
+			skillTemplate: &s,
+			Name:          s.Name,
+			Usage:         usage,
+			Description:   firstLine(s.Description),
 			// Framed here, at registration, so every path that later expands
 			// this body -- dispatch, queued input, the ACP catalogue -- gets
 			// the provenance label and the defanged markers without having to
@@ -396,7 +402,14 @@ func parseMarkdownCommandFile(raw string) (body, description string) {
 // than dropped: skill bodies are prose rather than templates, and the words
 // the user typed must reach the turn.
 func (c SlashCommand) Expand(arguments string) string {
+	return c.expand(arguments, arguments)
+}
+
+func (c SlashCommand) expand(typed, arguments string) string {
 	args := strings.TrimSpace(arguments)
+	if c.skillTemplate != nil {
+		c.Body = c.skillTemplate.InvocationBlock(strings.TrimSpace(typed))
+	}
 	// $ARGUMENTS is honoured only for a body its user wrote. A skill body is
 	// framed, and for a project skill it is repository content -- letting it
 	// place the placeholder would let it pull the user's typed words inside
