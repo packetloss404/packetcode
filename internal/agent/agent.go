@@ -415,10 +415,10 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 	if prov == nil {
 		return false, errors.New("no active provider")
 	}
-	// A resumed Sugar session may not have opened the picker in this
+	// A resumed Sugar or OpenRouter session may not have opened the picker in this
 	// process. Resolve explicit tool support before building the request
 	// and its cache fingerprint, on the agent goroutine only.
-	if active, ok := prov.(*sugar.Provider); ok {
+	if active, ok := prov.(provider.ModelPreparer); ok {
 		active.PrepareModel(ctx, modelID)
 		if err := ctx.Err(); err != nil {
 			return false, err

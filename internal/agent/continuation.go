@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"time"
 
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/provider/subq"
@@ -53,6 +55,11 @@ func (a *Agent) prepareContinuation(ctx context.Context, events chan<- AgentEven
 	cm := a.contextMgr
 	data := contentFor(ctx)
 	used := a.continuationTokens(prov, model, cur, cur.TokenUsage.ContextTokens, data)
+	if n, err := a.countContinuation(ctx, prov, model, cur, data); err != nil {
+		return err
+	} else if n > 0 {
+		used = n
+	}
 	if int64(used)*100 < int64(window)*int64(cm.Threshold()) {
 		return nil
 	}
@@ -172,4 +179,50 @@ func checkGoalBudget(ctx context.Context, s *session.Session) error {
 		return errors.New("goal token budget reached")
 	}
 	return nil
+}
+
+type continuationCountKey struct{}
+
+// WithContinuationCount extends the interactive opt-in to tool follow-ups.
+// Headless and background agents do not initiate extra provider requests.
+func WithContinuationCount(ctx context.Context) context.Context {
+	return context.WithValue(ctx, continuationCountKey{}, true)
+}
+
+// Count precisely the tool batch that would go out next. Request projection
+// includes ephemeral search excerpts and attachments. No count is a receipt.
+func (a *Agent) countContinuation(ctx context.Context, p provider.Provider, model string, cur *session.Session, data *turnContent) (int, error) {
+	counter, ok := p.(provider.InputTokenCounter)
+	if ctx.Value(continuationCountKey{}) != true || !ok || !counter.SupportsInputTokenCount(model) ||
+		!a.contextMgr.CanCompact(cur.Messages, DefaultCompactKeep) {
+		return 0, nil
+	}
+	req, _ := a.chatRequest(p, model, cur)
+	req.SessionID = cur.ID
+	if err := data.prepareRequest(p, &req); err != nil {
+		return 0, err
+	}
+	timeout, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	n, err := counter.CountInputTokens(timeout, req)
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	active, id := a.registry.Active()
+	now := a.session.Current()
+	if active != p || id != model || now == nil || cur.ID != now.ID || !now.UpdatedAt.Equal(cur.UpdatedAt) {
+		return 0, errors.New("session or model changed during follow-up token counting")
+	}
+	if err != nil || timeout.Err() != nil || n <= 0 {
+		return 0, nil
+	}
+	next, _ := a.chatRequest(p, model, now)
+	next.SessionID = now.ID
+	if err := data.prepareRequest(p, &next); err != nil {
+		return 0, err
+	}
+	if !reflect.DeepEqual(req, next) {
+		return a.contextMgr.EstimateProviderRequest(p, model, "", next.Messages, next.Tools).Total, nil
+	}
+	return n, nil
 }

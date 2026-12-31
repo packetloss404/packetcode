@@ -46,6 +46,19 @@ type Provider interface {
 	SupportsTools(modelID string) bool
 }
 
+// ModelPreparer resolves catalog-dependent capabilities off the UI loop.
+type ModelPreparer interface {
+	PrepareModel(context.Context, string)
+}
+
+// WindowPreparer runs before an interactive compaction decision. No prompt
+// or session content is sent to fetch a model catalog.
+type WindowPreparer interface {
+	ModelPreparer
+	NeedsModelPreparation() bool
+	ModelMetadataKnown(model string) bool
+}
+
 // OutputLimiter is implemented only when the adapter can send a per-request
 // ceiling. The ceiling can be further reduced by the available context.
 type OutputLimiter interface {

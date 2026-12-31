@@ -13,11 +13,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -44,10 +46,13 @@ type Provider struct {
 	client     *openaicompat.Client
 	httpClient *http.Client
 
-	mu       sync.RWMutex
-	pricing  map[string]priceEntry
-	contexts map[string]int
-	tools    map[string]bool
+	mu         sync.RWMutex
+	pricing    map[string]priceEntry
+	contexts   map[string]int
+	tools      map[string]bool
+	loaded     bool
+	loading    chan struct{}
+	retryAfter time.Time
 }
 
 type priceEntry struct {
@@ -67,6 +72,7 @@ func NewWithBaseURL(baseURL, apiKey string) *Provider {
 		contexts:   map[string]int{},
 		tools:      map[string]bool{},
 	}
+	p.client.RequireOfferedTools = true
 	p.client.ExtraHeaders = func(req *http.Request) {
 		req.Header.Set("HTTP-Referer", referer)
 		req.Header.Set("X-Title", title)
@@ -118,8 +124,13 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		return nil, fmt.Errorf("list openrouter models: status %d: %s", resp.StatusCode, message)
 	}
 
+	const maxCatalog = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalog+1))
+	if err != nil || len(data) > maxCatalog {
+		return nil, fmt.Errorf("cannot read bounded OpenRouter catalog")
+	}
 	var parsed orModelsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, fmt.Errorf("decode openrouter models: %w", err)
 	}
 
@@ -134,13 +145,15 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		supportsTools := containsString(m.SupportedParameters, "tools")
 
 		pricing[m.ID] = priceEntry{Input: inPer1M, Output: outPer1M}
-		contexts[m.ID] = m.ContextLength
+		if m.ContextLength > 0 && m.ContextLength <= 1<<30 {
+			contexts[m.ID] = m.ContextLength
+		}
 		tools[m.ID] = supportsTools
 
 		out = append(out, provider.Model{
 			ID:            m.ID,
 			DisplayName:   m.Name,
-			ContextWindow: m.ContextLength,
+			ContextWindow: contexts[m.ID],
 			SupportsTools: supportsTools,
 			InputPer1M:    inPer1M,
 			OutputPer1M:   outPer1M,
@@ -148,6 +161,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 
 	p.mu.Lock()
+	p.loaded = true
 	p.pricing = pricing
 	p.contexts = contexts
 	p.tools = tools
@@ -157,6 +171,13 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 }
 
 func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	p.PrepareModel(ctx, req.Model)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !p.SupportsTools(req.Model) {
+		req.Tools = nil
+	}
 	return p.client.ChatCompletion(ctx, req)
 }
 
@@ -184,7 +205,55 @@ func (p *Provider) SupportsTools(modelID string) bool {
 	if supports, ok := p.tools[modelID]; ok {
 		return supports
 	}
-	return true
+	// Keep the old display fallback until discovery. A missing catalog
+	// entry after lookup must not authorize sending tool definitions.
+	return !p.loaded && p.retryAfter.IsZero() && p.loading == nil
+}
+
+// NeedsModelPreparation is a local check used before compaction.
+func (p *Provider) NeedsModelPreparation() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return !p.loaded && !time.Now().Before(p.retryAfter)
+}
+
+func (p *Provider) ModelMetadataKnown(model string) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.contexts[model] > 0
+}
+
+// Join a single bounded, unauthenticated catalog request for concurrent
+// first turns. Back off failures, but let a cancelled owner retry immediately.
+func (p *Provider) PrepareModel(ctx context.Context, _ string) {
+	if ctx.Err() != nil {
+		return
+	}
+	p.mu.Lock()
+	if p.loaded || time.Now().Before(p.retryAfter) {
+		p.mu.Unlock()
+		return
+	}
+	wait, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if done := p.loading; done != nil {
+		p.mu.Unlock()
+		select {
+		case <-done:
+		case <-wait.Done():
+		}
+		return
+	}
+	p.loading = make(chan struct{})
+	p.mu.Unlock()
+	_, err := p.ListModels(wait)
+	p.mu.Lock()
+	if err != nil && ctx.Err() == nil {
+		p.retryAfter = time.Now().Add(time.Minute)
+	}
+	close(p.loading)
+	p.loading = nil
+	p.mu.Unlock()
 }
 
 // per1MFromPerToken converts OpenRouter's per-token decimal string into

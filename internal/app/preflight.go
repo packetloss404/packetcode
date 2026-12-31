@@ -24,6 +24,7 @@ type pendingPreflight struct {
 	sessionID, slug, model string
 	updated                time.Time
 	ctx                    context.Context
+	metadataOnly           bool
 	parked                 bool // cancellation may be repeated before the reply drains
 }
 
@@ -33,17 +34,34 @@ type preflightDoneMsg struct {
 }
 
 func (a *App) startPreflight(opt turnOptions, text string, attached []string) tea.Cmd {
-	if a.deps.Config == nil || !a.deps.Config.Behavior.NativeTokenCount || a.agent == nil ||
-		opt.loopID != "" || opt.sourceLoopID != "" || a.deps.Hooks.HasPromptSubmit() {
+	if a.agent == nil || a.deps.Registry == nil || a.deps.Sessions == nil {
 		return nil
 	}
 	prov, model := a.deps.Registry.Active()
-	counter, ok := prov.(provider.InputTokenCounter)
-	if !ok || !counter.SupportsInputTokenCount(model) || prov.ContextWindow(model) <= 0 {
+	cur := a.deps.Sessions.Current()
+	if cur == nil {
 		return nil
 	}
-	cur := a.deps.Sessions.Current()
-	if cur == nil || !a.contextMgr.CanCompact(cur.Messages, defaultCompactKeep) {
+	turn := &pendingPreflight{opt: opt, text: text, attached: attached, sessionID: cur.ID, updated: cur.UpdatedAt, model: model}
+	if prov == nil {
+		return nil
+	}
+	turn.slug = prov.Slug()
+	if prep, ok := prov.(provider.WindowPreparer); ok && prep.NeedsModelPreparation() {
+		turn.metadataOnly = true
+		a.beginPreflight(turn, "loading model metadata")
+		return tea.Batch(a.spinner.Start("Loading model limits…"), func() tea.Msg {
+			prep.PrepareModel(turn.ctx, model)
+			return preflightDoneMsg{turn: turn}
+		})
+	}
+	if a.deps.Config == nil || !a.deps.Config.Behavior.NativeTokenCount ||
+		opt.loopID != "" || opt.sourceLoopID != "" || a.deps.Hooks.HasPromptSubmit() {
+		return nil
+	}
+	counter, ok := prov.(provider.InputTokenCounter)
+	if !ok || !counter.SupportsInputTokenCount(model) || prov.ContextWindow(model) <= 0 ||
+		!a.contextMgr.CanCompact(cur.Messages, defaultCompactKeep) {
 		return nil
 	}
 	req, ok := a.agent.PreflightRequest(prov, model, text)
@@ -53,19 +71,17 @@ func (a *App) startPreflight(opt turnOptions, text string, attached []string) te
 	if opt.images != nil {
 		req.Messages[len(req.Messages)-1].Images = opt.images.Images
 	}
+	turn.tools = req.Tools
+	a.beginPreflight(turn, "counting tokens")
+	return tea.Batch(a.spinner.Start("Counting tokens…"), countBeforeTurn(turn, counter, req, preflightTimeout))
+}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	turn := &pendingPreflight{
-		opt: opt, text: text, attached: attached, tools: req.Tools,
-		sessionID: cur.ID, updated: cur.UpdatedAt,
-		slug: prov.Slug(), model: model, ctx: ctx,
-	}
+func (a *App) beginPreflight(turn *pendingPreflight, operation string) {
+	turn.ctx, a.cancelTurn = context.WithCancel(context.Background())
 	a.preflight = turn
-	a.cancelTurn = cancel
 	a.streaming = true
 	a.turnFailed = false
-	a.setOperation("counting tokens")
-	return tea.Batch(a.spinner.Start("Counting tokens…"), countBeforeTurn(turn, counter, req, preflightTimeout))
+	a.setOperation(operation)
 }
 
 func countBeforeTurn(turn *pendingPreflight, counter provider.InputTokenCounter, req provider.ChatRequest, timeout time.Duration) tea.Cmd {
@@ -98,7 +114,11 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 		if turn.opt.goal != nil {
 			a.finishGoal("token count cancelled")
 		}
-		a.conversation.AppendSystem("Token count cancelled. No generation started.")
+		if turn.metadataOnly {
+			a.conversation.AppendSystem("Model lookup cancelled. No generation started.")
+		} else {
+			a.conversation.AppendSystem("Token count cancelled. No generation started.")
+		}
 		a.pauseQueuedInputs()
 		return a, nil
 	}
@@ -108,11 +128,17 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 		if turn.opt.goal != nil {
 			a.finishGoal("session or model changed")
 		}
-		a.conversation.AppendSystem("Session or model changed during token counting. Submit the prompt again.")
+		a.conversation.AppendSystem("Session or model changed during preflight. Submit the prompt again.")
 		a.pauseQueuedInputs()
 		return a, nil
 	}
 
+	if turn.metadataOnly {
+		if p, ok := prov.(provider.WindowPreparer); ok && !p.ModelMetadataKnown(model) {
+			a.conversation.AppendSystem("Model limits unavailable. Using the fallback context estimate and offering tools only when listed.")
+		}
+		return a.continueTurn(turn.opt, turn.text, turn.attached, a.shouldAutoCompact(turn.text, turn.opt.imageParts()...))
+	}
 	// A pending MCP restart can replace tools without changing the saved
 	// session or model. A count for the old schemas cannot decide this turn.
 	sameTools := slices.EqualFunc(turn.tools, a.activeToolDefinitions(), func(x, y provider.ToolDefinition) bool {
