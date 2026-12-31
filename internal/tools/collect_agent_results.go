@@ -52,13 +52,24 @@ type collectAgentResultsParams struct {
 }
 
 func (t *CollectAgentResultsTool) Execute(ctx context.Context, raw json.RawMessage) (ToolResult, error) {
+	// For direct callers returning the reply is the delivery boundary.
+	result, finish, err := t.Prepare(ctx, raw)
+	if finish != nil {
+		err = finish(true)
+	}
+	return result, err
+}
+
+// Prepare leaves the results reserved until the agent saves the tool
+// message. If finish is non-nil, call it once, including on a failed save.
+func (t *CollectAgentResultsTool) Prepare(ctx context.Context, raw json.RawMessage) (ToolResult, func(bool) error, error) {
 	if t.Spawner == nil {
-		return ToolResult{Content: "collect_agent_results: no spawner wired", IsError: true}, nil
+		return ToolResult{Content: "collect_agent_results: no spawner wired", IsError: true}, nil, nil
 	}
 	var p collectAgentResultsParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
-			return ToolResult{}, fmt.Errorf("collect_agent_results: parse params: %w", err)
+			return ToolResult{}, nil, fmt.Errorf("collect_agent_results: parse params: %w", err)
 		}
 	}
 	timeout := time.Duration(p.TimeoutSec) * time.Second
@@ -73,65 +84,52 @@ func (t *CollectAgentResultsTool) Execute(ctx context.Context, raw json.RawMessa
 		scope = "children"
 	}
 	if scope != "children" && scope != "descendants" {
-		return ToolResult{Content: "collect_agent_results: scope must be children or descendants", IsError: true}, nil
+		return ToolResult{Content: "collect_agent_results: scope must be children or descendants", IsError: true}, nil, nil
 	}
 	jobIDs := compactJobIDs(p.JobIDs)
 
-	defer yieldForJobWait(ctx)()
-	resultCh := make(chan collectOutcome, 1)
-	go func() {
-		results, ok := t.Spawner.CollectResults(JobCollectRequest{
-			ParentJobID: t.ParentJobID,
-			ParentDepth: t.ParentDepth,
-			JobIDs:      jobIDs,
-			Scope:       scope,
-			Timeout:     timeout,
-		})
-		resultCh <- collectOutcome{results: results, ok: ok}
-	}()
-
-	select {
-	case <-ctx.Done():
-		return ToolResult{Content: "collect_agent_results: cancelled: " + ctx.Err().Error(), IsError: true}, nil
-	case out := <-resultCh:
-		if !out.ok {
-			content := "collect_agent_results: no matching jobs found or wait timed out"
-			missing := []string(nil)
-			if len(jobIDs) > 0 {
-				missing = append([]string(nil), jobIDs...)
-				content += "\n\nMissing jobs: " + strings.Join(missing, ", ") + " (not found, not authorized, or timed out)"
-			}
-			return ToolResult{
-				Content: content,
-				IsError: true,
-				Metadata: map[string]any{
-					"job_ids":         jobIDs,
-					"missing_job_ids": missing,
-					"scope":           scope,
-				},
-			}, nil
+	resume := yieldForJobWait(ctx)
+	batch, err := t.Spawner.CollectResults(ctx, JobCollectRequest{
+		ParentJobID: t.ParentJobID,
+		ParentDepth: t.ParentDepth,
+		JobIDs:      jobIDs,
+		Scope:       scope,
+		Timeout:     timeout,
+	})
+	resume()
+	// A background parent can also be cancelled while reacquiring its
+	// worker slot, after the children have finished.
+	if ctx.Err() != nil {
+		if batch.Finish != nil {
+			_ = batch.Finish(false)
 		}
-		missing := missingRequestedJobIDs(jobIDs, out.results)
-		content := renderCollectedResults(out.results)
-		if len(missing) > 0 {
-			content += "\n\nMissing jobs: " + strings.Join(missing, ", ") + " (not found, not authorized, or timed out)"
-		}
-		return ToolResult{
-			Content: content,
-			IsError: anyCollectedError(out.results) || len(missing) > 0,
-			Metadata: map[string]any{
-				"count":           len(out.results),
-				"requested_count": len(jobIDs),
-				"missing_job_ids": missing,
-				"scope":           scope,
-			},
-		}, nil
+		return ToolResult{Content: "collect_agent_results: cancelled: " + ctx.Err().Error(), IsError: true}, nil, nil
 	}
+	if err != nil {
+		return ToolResult{}, nil, fmt.Errorf("collect_agent_results: %w", err)
+	}
+	return collectedReply(jobIDs, scope, batch.Results), batch.Finish, nil
 }
 
-type collectOutcome struct {
-	results []JobWaitResult
-	ok      bool
+func collectedReply(jobIDs []string, scope string, results []JobWaitResult) ToolResult {
+	missing := missingRequestedJobIDs(jobIDs, results)
+	content := "collect_agent_results: no matching jobs found or wait timed out"
+	meta := map[string]any{"scope": scope, "missing_job_ids": missing}
+	if len(results) == 0 {
+		meta["job_ids"] = jobIDs
+	} else {
+		content = renderCollectedResults(results)
+		meta["count"] = len(results)
+		meta["requested_count"] = len(jobIDs)
+	}
+	if len(missing) > 0 {
+		content += "\n\nMissing jobs: " + strings.Join(missing, ", ") + " (not found, not authorized, already delivered, or timed out)"
+	}
+	return ToolResult{
+		Content:  content,
+		IsError:  len(results) == 0 || anyCollectedError(results) || len(missing) > 0,
+		Metadata: meta,
+	}
 }
 
 func renderCollectedResults(results []JobWaitResult) string {

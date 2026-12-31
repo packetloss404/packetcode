@@ -334,7 +334,7 @@ go test -race -count=1 ./internal/app ./internal/agent ./internal/provider/...
 ## Workflow, transcript and stop checks
 
 ```text
-go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview ./internal/jobs ./internal/ui/components/agentview ./internal/ui/components/jobs ./internal/app ./internal/tools
+go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview ./internal/jobs ./internal/ui/components/agentview ./internal/ui/components/jobs ./internal/app ./internal/tools ./internal/agent
 ```
 
 - With the offline workflow fixtures, check that previewing a pipeline
@@ -356,6 +356,12 @@ go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview
   Verify that 14 + 14 + 7 tokens exhaust a 35-token budget, an exhausted
   parent cannot start another job, and an asynchronous result stays
   available. Stop the run after the parent returns and check the grandchild.
+- In the [collection tests](../internal/jobs/collection_test.go), cancel
+  between child completions and while the parent regains a worker slot.
+  Verify the next authorized collection gets each report once. Let the
+  tool time out and check that the parent can collect the late child later.
+  Force a [session save conflict](../internal/agent/collection_test.go)
+  and check the saved tool message before acknowledging the retry.
 - Press `f` on a running agent. Check that credentials split across
   chunks, reasoning and tool arguments stay out of this view and the
   foreground context. Complete the job while following and verify the

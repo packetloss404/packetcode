@@ -37,7 +37,6 @@ type fakeSpawner struct {
 	lastCancel  string
 
 	collectResults []JobWaitResult
-	collectOK      bool
 }
 
 func (f *fakeSpawner) Cancel(id string) bool {
@@ -70,10 +69,10 @@ func (f *fakeSpawner) WaitForJob(id string, timeout time.Duration) (JobWaitResul
 	return f.waitResult, f.waitOK
 }
 
-func (f *fakeSpawner) CollectResults(req JobCollectRequest) ([]JobWaitResult, bool) {
+func (f *fakeSpawner) CollectResults(_ context.Context, req JobCollectRequest) (JobCollection, error) {
 	f.collected.Add(1)
 	f.lastCollect = req
-	return f.collectResults, f.collectOK
+	return JobCollection{Results: f.collectResults}, nil
 }
 
 // TestSpawnAgentTool_NoWait verifies wait=false returns the job id and
@@ -382,7 +381,6 @@ func TestSpawnAgentTool_SpawnError(t *testing.T) {
 
 func TestCollectAgentResultsTool_ScopeAndManifest(t *testing.T) {
 	f := &fakeSpawner{
-		collectOK: true,
 		collectResults: []JobWaitResult{{
 			JobID:       "child-1",
 			ParentJobID: "parent-1",
@@ -449,7 +447,6 @@ func TestCollectAgentResultsTool_NeverRequiresApproval(t *testing.T) {
 
 func TestCollectAgentResultsTool_FailedResultIsError(t *testing.T) {
 	f := &fakeSpawner{
-		collectOK:      true,
 		collectResults: []JobWaitResult{{JobID: "child-2", State: "failed", Error: "tests failed"}},
 	}
 	tool := NewCollectAgentResultsTool(f, "", 0)
@@ -471,7 +468,6 @@ func TestCollectAgentResultsTool_FailedResultIsError(t *testing.T) {
 
 func TestCollectAgentResultsTool_PartialExplicitCollectionReportsMissing(t *testing.T) {
 	f := &fakeSpawner{
-		collectOK:      true,
 		collectResults: []JobWaitResult{{JobID: "child-1", State: "completed", Summary: "done"}},
 	}
 	tool := NewCollectAgentResultsTool(f, "", 0)
@@ -546,7 +542,6 @@ func TestSpawnAgentTool_Wait_UnknownStateIsError(t *testing.T) {
 // guard for the batch collection path.
 func TestCollectAgentResultsTool_AbandonedResultIsError(t *testing.T) {
 	f := &fakeSpawner{
-		collectOK: true,
 		collectResults: []JobWaitResult{
 			{JobID: "child-1", State: "completed", Summary: "done"},
 			{JobID: "child-2", State: "abandoned", Reason: "app exited mid-run"},

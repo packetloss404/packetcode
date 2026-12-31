@@ -540,46 +540,75 @@ func TestSpawnerAdapter_CollectResultsScopesToChildrenAndDescendants(t *testing.
 		Summary:     "other done",
 	}
 	mgr.mu.Unlock()
+	for _, j := range mgr.jobs {
+		require.NoError(t, saveSnapshot(mgr.cfg.JobsDir, j))
+	}
 
 	spawner := mgr.AsToolsSpawner()
-	children, ok := spawner.CollectResults(tools.JobCollectRequest{
+	children, err := spawner.CollectResults(t.Context(), tools.JobCollectRequest{
 		ParentJobID: "parent1",
 		Scope:       "children",
 		Timeout:     time.Second,
 	})
-	require.True(t, ok)
-	require.Len(t, children, 1)
-	assert.Equal(t, "child1", children[0].JobID)
-	assert.Equal(t, "completed", children[0].State)
-	require.Len(t, children[0].Artifacts, 1)
-	assert.Equal(t, "test", children[0].Artifacts[0].Kind)
-	if snap, ok := mgr.Get("child1"); assert.True(t, ok) {
-		assert.Equal(t, ResultStatusConsumed, snap.ResultStatus)
-	}
+	require.NoError(t, err)
+	require.Len(t, children.Results, 1)
+	assert.Equal(t, "child1", children.Results[0].JobID)
+	assert.Equal(t, "completed", children.Results[0].State)
+	require.Len(t, children.Results[0].Artifacts, 1)
+	assert.Equal(t, "test", children.Results[0].Artifacts[0].Kind)
+	// Preparing a reply preserves the result for retry if delivery fails.
+	require.NoError(t, children.Finish(false))
+	_, available := mgr.Result("child1")
+	require.True(t, available)
 
-	descendants, ok := spawner.CollectResults(tools.JobCollectRequest{
+	hidden, err := spawner.CollectResults(t.Context(), tools.JobCollectRequest{
+		ParentJobID: "parent1", Scope: "children", JobIDs: []string{"grand1"},
+	})
+	require.NoError(t, err)
+	require.Empty(t, hidden)
+
+	descendants, err := spawner.CollectResults(t.Context(), tools.JobCollectRequest{
 		ParentJobID: "parent1",
 		Scope:       "descendants",
 		Timeout:     time.Second,
 	})
-	require.True(t, ok)
-	require.Len(t, descendants, 2)
+	require.NoError(t, err)
+	require.Len(t, descendants.Results, 2)
 	got := map[string]bool{}
-	for _, res := range descendants {
+	for _, res := range descendants.Results {
 		got[res.JobID] = true
 	}
 	assert.True(t, got["child1"])
 	assert.True(t, got["grand1"])
 	assert.False(t, got["other1"])
+	require.NoError(t, descendants.Finish(true))
+	for _, id := range []string{"child1", "grand1"} {
+		snap, ok := mgr.Get(id)
+		require.True(t, ok)
+		assert.Equal(t, ResultStatusConsumed, snap.ResultStatus)
+	}
 
-	explicit, ok := spawner.CollectResults(tools.JobCollectRequest{
+	explicit, err := spawner.CollectResults(t.Context(), tools.JobCollectRequest{
 		ParentJobID: "parent1",
 		JobIDs:      []string{"other1"},
 		Scope:       "descendants",
 		Timeout:     time.Second,
 	})
-	assert.False(t, ok)
+	require.NoError(t, err)
 	assert.Empty(t, explicit)
+
+	// Foreground collection defaults to top-level jobs. Explicit IDs
+	// can also name jobs outside that scope.
+	top, err := spawner.CollectResults(t.Context(), tools.JobCollectRequest{})
+	require.NoError(t, err)
+	require.Len(t, top.Results, 1)
+	require.Equal(t, "parent1", top.Results[0].JobID)
+	require.NoError(t, top.Finish(true))
+	named, err := spawner.CollectResults(t.Context(), tools.JobCollectRequest{JobIDs: []string{"other1"}})
+	require.NoError(t, err)
+	require.Len(t, named.Results, 1)
+	require.Equal(t, "other1", named.Results[0].JobID)
+	require.NoError(t, named.Finish(true))
 }
 
 func TestManager_ResultStatusPersistenceRaceFree(t *testing.T) {

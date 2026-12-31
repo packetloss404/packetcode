@@ -55,12 +55,25 @@ descendants without collecting their results. The run records each receipt
 before a tool can spawn another job. Cancelling the run reaches every
 generation and reports outstanding job IDs after five seconds.
 
-**Next up is [P1 item 6a, background agent result delivery](backlog.md#2-workflow-cancellation-and-child-results).**
+**[P1 item 6a, background agent result delivery](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+At `be0e030`, cancelling a collection between two child completions left
+neither report pending. Cancellation while the parent regained its worker
+slot also returned a report. The [collection tests](../internal/jobs/collection_test.go)
+now verify both cancellations, a partial timeout and competing collectors.
+The [session test](../internal/agent/collection_test.go) forces a save
+conflict and checks that only the successful retry consumes the report.
+The focused tests passed 30 runs each on macOS with `-race -count=10 -cpu=1,2,4`.
+A temporary Go test with a scripted provider also passed three runs under
+`-race`. With one worker slot, the parent spawned an asynchronous child
+and collected twice. Only the first reply in the saved chat contained
+the child's report.
+
+**Next up is [P1 item 6b, review input](backlog.md#built-in-review-evidence).**
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
-Cancel a collection while a child is running, then let it finish. Verify
-that the next authorized collection can still deliver its result. The
-local fixture for lost citations during review synthesis remains open under 6c.
+Use a checkout with staged and unstaged changes. Check that all four reviewers
+receive the requested patch and can identify omissions. Keep the fixture
+for citations lost during review synthesis separate under 6c.
 
 ## December 17 Savant review follow-up
 

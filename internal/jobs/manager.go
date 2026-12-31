@@ -691,60 +691,77 @@ func (m *Manager) InjectResult(id string, consume func(Result) error) (Result, b
 	if consume == nil {
 		return Result{}, false, fmt.Errorf("nil result consumer")
 	}
-	m.mu.Lock()
-	j, ok := m.jobs[id]
-	if !ok || !j.State.IsTerminal() || j.injecting {
-		m.mu.Unlock()
-		return Result{}, false, nil
-	}
-	if resultStatusFinal(j.ResultStatus) {
-		res := resultFromJob(j)
-		m.mu.Unlock()
-		return res, false, nil
-	}
-	lease, err := m.claimInjectionLocked(j)
-	res := resultFromJob(j)
-	if err != nil || resultStatusFinal(j.ResultStatus) {
-		m.mu.Unlock()
+	res, claim, err := m.reserveResult(id)
+	if claim == nil {
 		return res, false, err
 	}
-	j.injecting = true
-	m.mu.Unlock()
-	// Keep the per-job lease through the terminal write, but never run
-	// application code under either manager mutex.
-	defer func() {
-		lease.release()
-		m.mu.Lock()
-		j.injecting = false
-		m.mu.Unlock()
-	}()
+	defer claim.release()
 	if err := consume(res); err != nil {
 		return res, false, err
 	}
+	return res, true, claim.commit(ResultStatusInjected)
+}
+
+// A claim gives injection and collection the same exclusive right to
+// deliver a result. No manager mutex is held while the session saves it.
+type resultClaim struct {
+	m     *Manager
+	job   *Job
+	lease *jobLease
+}
+
+func (m *Manager) reserveResult(id string) (Result, *resultClaim, error) {
 	m.mu.Lock()
-	j.ResultStatus = ResultStatusInjected
-	m.stampSnapshotLocked(j, time.Now().UTC(), "result injected", "", false, false)
-	m.removeQueuedResultLocked(id)
+	defer m.mu.Unlock()
+	j := m.jobs[id]
+	if j == nil || !j.State.IsTerminal() || j.delivering {
+		return Result{}, nil, nil
+	}
+	if resultStatusFinal(j.ResultStatus) {
+		return resultFromJob(j), nil, nil
+	}
+	lease, err := m.claimResultLocked(j)
+	res := resultFromJob(j)
+	if err != nil || resultStatusFinal(j.ResultStatus) {
+		return res, nil, err
+	}
+	j.delivering = true
+	return res, &resultClaim{m: m, job: j, lease: lease}, nil
+}
+
+func (c *resultClaim) release() {
+	c.lease.release()
+	c.m.mu.Lock()
+	c.job.delivering = false
+	c.m.mu.Unlock()
+}
+
+func (c *resultClaim) commit(status ResultStatus) error {
+	m, j := c.m, c.job
+	m.mu.Lock()
+	j.ResultStatus = status
+	m.stampSnapshotLocked(j, time.Now().UTC(), "result "+status.String(), "", false, false)
+	m.removeQueuedResultLocked(j.ID)
 	subs := snapshotCallbacks(m.subscribers)
 	snap := snapshotOf(j)
 	persisted := toPersisted(j)
 	m.mu.Unlock()
 
 	m.persistMu.Lock()
-	if lease != nil {
+	if c.lease != nil {
 		// On storage failure, keep the lease with the pending snapshot
 		// until a successful retry. The session already contains the result.
-		m.persistLeases[id] = lease
-		lease = nil
+		m.persistLeases[j.ID] = c.lease
+		c.lease = nil
 	}
-	err = m.savePersistedSnapshotLocked(persisted)
+	err := m.savePersistedSnapshotLocked(persisted)
 	m.persistMu.Unlock()
 	m.fanOut(snap, subs)
-	return res, true, err
+	return err
 }
 
 // Caller holds m.mu. Check durable finality before making a side effect.
-func (m *Manager) claimInjectionLocked(j *Job) (*jobLease, error) {
+func (m *Manager) claimResultLocked(j *Job) (*jobLease, error) {
 	if m.cfg.JobsDir == "" {
 		return nil, nil
 	}
@@ -794,7 +811,7 @@ func (m *Manager) markResultStatus(id string, status ResultStatus) (Result, bool
 	status = normalizeResultStatus(status)
 	m.mu.Lock()
 	j, ok := m.jobs[id]
-	if !ok || !j.State.IsTerminal() || j.injecting {
+	if !ok || !j.State.IsTerminal() || j.delivering {
 		m.mu.Unlock()
 		return Result{}, false
 	}
@@ -849,7 +866,7 @@ func (m *Manager) DrainResults(n int) []Result {
 	kept := m.results[:0]
 	for _, r := range m.results[:n] {
 		if j := m.jobs[r.JobID]; j != nil && j.State.IsTerminal() {
-			if j.injecting {
+			if j.delivering {
 				kept = append(kept, r)
 				continue
 			}
@@ -891,81 +908,43 @@ func (m *Manager) WaitForJobContext(ctx context.Context, id string) (Result, boo
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if !m.waitForTerminal(ctx, id) {
+		return Result{}, false
+	}
 	m.mu.Lock()
-	j, exists := m.jobs[id]
-	if !exists {
+	j := m.jobs[id]
+	if j == nil {
 		m.mu.Unlock()
 		return Result{}, false
 	}
-	if j.State.IsTerminal() {
-		out := m.consumeResultLocked(j, ResultStatusConsumed)
-		persisted := toPersisted(j)
-		snap := snapshotOf(j)
-		subs := snapshotCallbacks(m.subscribers)
-		m.mu.Unlock()
-		_ = m.savePersistedSnapshot(persisted)
-		m.fanOut(snap, subs)
-		return out, true
-	}
-	ch, ok := m.terminalCh[id]
+	out := m.consumeResultLocked(j, ResultStatusConsumed)
+	persisted := toPersisted(j)
+	snap := snapshotOf(j)
+	subs := snapshotCallbacks(m.subscribers)
 	m.mu.Unlock()
-	if !ok {
-		// No channel set up — job is queued but worker hasn't
-		// initialised it yet. Poll briefly via a tiny ticker so we
-		// don't busy-loop. This branch is rare in practice (Spawn
-		// allocates the channel before returning).
-		ticker := time.NewTicker(20 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				m.mu.RLock()
-				j2, stillExists := m.jobs[id]
-				if !stillExists {
-					m.mu.RUnlock()
-					return Result{}, false
-				}
-				if j2.State.IsTerminal() {
-					m.mu.RUnlock()
-					m.mu.Lock()
-					j3 := m.jobs[id]
-					if j3 == nil {
-						m.mu.Unlock()
-						return Result{}, false
-					}
-					out := m.consumeResultLocked(j3, ResultStatusConsumed)
-					persisted := toPersisted(j3)
-					snap := snapshotOf(j3)
-					subs := snapshotCallbacks(m.subscribers)
-					m.mu.Unlock()
-					_ = m.savePersistedSnapshot(persisted)
-					m.fanOut(snap, subs)
-					return out, true
-				}
-				m.mu.RUnlock()
-			case <-ctx.Done():
-				return Result{}, false
-			}
-		}
+	_ = m.savePersistedSnapshot(persisted)
+	m.fanOut(snap, subs)
+	return out, true
+}
+
+// waitForTerminal only observes completion. Even after a shared batch
+// deadline, jobs that are already terminal can still be collected.
+func (m *Manager) waitForTerminal(ctx context.Context, id string) bool {
+	m.mu.RLock()
+	j := m.jobs[id]
+	if j == nil || j.State.IsTerminal() {
+		m.mu.RUnlock()
+		return j != nil
 	}
+	ch := m.terminalCh[id]
+	m.mu.RUnlock()
+	// Spawn registers the channel before publishing the job. Recovered
+	// jobs are already terminal and were handled above.
 	select {
 	case <-ch:
-		m.mu.Lock()
-		j2 := m.jobs[id]
-		if j2 == nil {
-			m.mu.Unlock()
-			return Result{}, false
-		}
-		out := m.consumeResultLocked(j2, ResultStatusConsumed)
-		persisted := toPersisted(j2)
-		snap := snapshotOf(j2)
-		subs := snapshotCallbacks(m.subscribers)
-		m.mu.Unlock()
-		_ = m.savePersistedSnapshot(persisted)
-		m.fanOut(snap, subs)
-		return out, true
+		return true
 	case <-ctx.Done():
-		return Result{}, false
+		return false
 	}
 }
 
@@ -973,7 +952,7 @@ func (m *Manager) WaitForJobContext(ctx context.Context, id string) (Result, boo
 // queued result for that job, if markTerminal has already enqueued it.
 // Caller must hold m.mu for writing.
 func (m *Manager) consumeResultLocked(j *Job, status ResultStatus) Result {
-	if j.injecting {
+	if j.delivering {
 		return resultFromJob(j)
 	}
 	j.ResultStatus = normalizeResultStatus(status)

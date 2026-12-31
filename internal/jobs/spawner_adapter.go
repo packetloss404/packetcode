@@ -1,8 +1,9 @@
 package jobs
 
 import (
+	"context"
+	"errors"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/packetcode/packetcode/internal/tools"
@@ -59,6 +60,10 @@ func (a *spawnerAdapter) WaitForJob(id string, timeout time.Duration) (tools.Job
 	if !ok {
 		return tools.JobWaitResult{}, false
 	}
+	return toToolWaitResult(res), true
+}
+
+func toToolWaitResult(res Result) tools.JobWaitResult {
 	return tools.JobWaitResult{
 		JobID:          res.JobID,
 		ParentJobID:    res.ParentJobID,
@@ -83,52 +88,81 @@ func (a *spawnerAdapter) WaitForJob(id string, timeout time.Duration) (tools.Job
 		WorktreePath:   res.WorktreePath,
 		WorktreeBranch: res.WorktreeBranch,
 		WorktreeBase:   res.WorktreeBase,
-	}, true
+	}
 }
 
-func (a *spawnerAdapter) CollectResults(req tools.JobCollectRequest) ([]tools.JobWaitResult, bool) {
+func (a *spawnerAdapter) CollectResults(ctx context.Context, req tools.JobCollectRequest) (tools.JobCollection, error) {
 	ids := compactCollectIDs(req.JobIDs)
 	if len(ids) == 0 {
 		ids = a.collectScopedIDs(req.ParentJobID, req.Scope)
 	}
-	if len(ids) == 0 {
-		return nil, false
-	}
+	ids = a.authorizedCollectIDs(req.ParentJobID, req.Scope, ids)
 	timeout := req.Timeout
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
 	}
-	ids = a.authorizedCollectIDs(req.ParentJobID, req.Scope, ids)
-	if len(ids) == 0 {
-		return nil, false
-	}
 
-	results := make(map[string]tools.JobWaitResult, len(ids))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	wg.Add(len(ids))
+	// Jobs run concurrently. One shared deadline lets us observe all of
+	// them in request order without starting a waiter for each child.
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ready := ids[:0]
 	for _, id := range ids {
-		id := id
-		go func() {
-			defer wg.Done()
-			res, ok := a.WaitForJob(id, timeout)
-			if !ok {
-				return
-			}
-			mu.Lock()
-			results[id] = res
-			mu.Unlock()
-		}()
-	}
-	wg.Wait()
-
-	out := make([]tools.JobWaitResult, 0, len(results))
-	for _, id := range ids {
-		if res, ok := results[id]; ok {
-			out = append(out, res)
+		if a.m.waitForTerminal(waitCtx, id) {
+			ready = append(ready, id)
+		}
+		if err := ctx.Err(); err != nil {
+			return tools.JobCollection{}, err
 		}
 	}
-	return out, len(out) > 0
+
+	// Reserve only after waiting. A slow sibling must not tie up any
+	// finished result or consume it on behalf of a cancelled parent.
+	var batch tools.JobCollection
+	var claims resultClaims
+	for _, id := range ready {
+		res, claim, err := a.m.reserveResult(id)
+		if err != nil && !errors.Is(err, errLeaseBusy) {
+			claims.release()
+			return tools.JobCollection{}, err
+		}
+		if claim != nil {
+			claims = append(claims, claim)
+			batch.Results = append(batch.Results, toToolWaitResult(res))
+		}
+		if err := ctx.Err(); err != nil {
+			claims.release()
+			return tools.JobCollection{}, err
+		}
+	}
+	if len(claims) > 0 {
+		batch.Finish = claims.finish
+	}
+	return batch, nil
+}
+
+type resultClaims []*resultClaim
+
+func (claims resultClaims) release() {
+	for _, claim := range claims {
+		claim.release()
+	}
+}
+
+func (claims resultClaims) finish(delivered bool) error {
+	defer claims.release()
+	if !delivered {
+		return nil
+	}
+	// All reports are already in the session. A failed status write for
+	// one child must not prevent acknowledging the rest.
+	var errs []error
+	for _, claim := range claims {
+		if err := claim.commit(ResultStatusConsumed); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (a *spawnerAdapter) collectScopedIDs(parentID, scope string) []string {

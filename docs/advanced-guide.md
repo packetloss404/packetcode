@@ -382,7 +382,19 @@ An agent shows pending cancellation until the worker reports its outcome.
 
 ### Result lifecycle
 
-When the foreground handles a terminal completion notification, it marks that result seen; merely opening a transcript is not the transition. Injecting adds a bounded handoff to the foreground, explicit parent collection marks it consumed, and ignoring marks it ignored. Artifact manifests summarize changed files, commands/tests, searches, child jobs, worktree metadata, bounded previews, and errors. They are pointers and summaries—not replacements for the full job transcript or worktree.
+The foreground marks a result seen when it handles the completion
+notification. Opening a transcript leaves the status unchanged. Injecting
+adds a bounded handoff to the foreground. Ignoring closes the result.
+
+`collect_agent_results` marks reports consumed once the parent chat saves
+the tool reply. Cancelling the wait or failing to save the reply leaves
+reports available for retry. If the wait times out, the parent can still
+receive completed reports and collect the remaining jobs later. A later
+collection skips consumed, injected and ignored reports.
+
+Artifact manifests summarize changed files, commands, tests, searches,
+child jobs, worktree metadata, previews and errors. Open the job transcript
+or worktree for full details.
 
 Jobs can ask for clarification, including while read-only. Use `/answer` or
 press `a` on a waiting job in Agent View. Replies grant no tool permissions.

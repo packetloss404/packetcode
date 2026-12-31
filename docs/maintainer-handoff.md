@@ -597,14 +597,18 @@ Follow the [P1 order](backlog.md#agreed-implementation-order).
 [workflow workspace identity](../internal/workflow/workspace_test.go),
 [first workflow failure reporting](../internal/workflow/engine_test.go),
 [bounded cancellation](../internal/workflow/cancellation_test.go),
-[nested workflow limits](../internal/workflow/nested_test.go) and
+[nested workflow limits](../internal/workflow/nested_test.go),
+[background agent result delivery](../internal/jobs/collection_test.go) and
 [parser cancellation checks](backlog.md#3-provider-reliability) are complete.
-Start with [background agent result delivery](backlog.md#2-workflow-cancellation-and-child-results)
-(6a). Cancel the [collection tool](../internal/tools/collect_agent_results.go)
-before a child finishes. Check when the [jobs adapter](../internal/jobs/spawner_adapter.go)
-marks the result consumed. The next authorized collection should receive it
-exactly once. Keep parent and descendant visibility checks intact. Test
-review input and synthesis separately (6b–6c).
+For 6a, the [jobs adapter](../internal/jobs/spawner_adapter.go) shares
+result reservations with Agent View injection. The [parent session save](../internal/agent/collection_test.go)
+determines delivery, including for a failed child or a partial reply.
+
+Start with [review input](backlog.md#built-in-review-evidence) (6b).
+Compare the four prompts from `/workflows run review` with the
+[bounded diff from `/review`](../internal/app/slashcmd_review.go). Check
+patch selection and omissions with separate staged and unstaged changes.
+Then test synthesis with a citation beyond the 280-byte summary (6c).
 Finish 7, 9 and 10 before [v0.10.0](backlog.md#release-v0100).
 Correct the offline manual's pipeline guidance during release preparation.
 

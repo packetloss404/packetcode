@@ -132,7 +132,12 @@ retry and unresolved writes are reported at shutdown. See
 `internal/jobs/resubmit_recovery_test.go`, `persistence_failure_test.go`, and
 `internal/app/recovery_guidance_test.go` for the regression contract.
 
-Terminal results are not silently inserted into foreground context. Agent View marks them seen and lets the user inject or ignore them. Parent agents that explicitly wait/collect mark results consumed.
+Agent View marks completed results seen and lets the user inject or
+ignore them. A synchronous `spawn_agent` wait consumes its result.
+For asynchronous jobs, `collect_agent_results` reserves available reports
+until the parent saves its reply. Cancellation or a failed save releases
+them for another authorized collection. A timeout consumes only reports
+in the saved reply, including any reports of failed jobs.
 
 Each result includes a bounded artifact manifest derived from tool activity:
 

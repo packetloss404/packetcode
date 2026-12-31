@@ -8,8 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–4, 5a–5c, 8 and 11 are implemented. Start with background agent
-result delivery (6a), then take 6b, 6c, 7, 9 and 10.
+P1 items 1–4, 5a–5c, 6a, 8 and 11 are implemented. Start with
+[review input](#built-in-review-evidence) (6b), then take 6c, 7, 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -29,7 +29,7 @@ the issue locally before changing behavior.
 | 5a | [First workflow failure](#2-workflow-cancellation-and-child-results) | **Implemented.** The step and run report the job that triggered sibling cancellation, even when a cancelled sibling appears first. |
 | 5b | [Bounded cancellation](#2-workflow-cancellation-and-child-results) | **Implemented.** Direct children share a five-second cancellation deadline. The run identifies outstanding jobs and preserves the original failure. |
 | 5c | [Nested agent budgets and cancellation](#2-workflow-cancellation-and-child-results) | **Implemented.** Descendants share the run's agent and token limits and cancellation deadline. Each receipt counts once. |
-| 6a | [Background agent result delivery](#2-workflow-cancellation-and-child-results) | Cancel collection before a child finishes. Keep its result available until the parent receives it. |
+| 6a | [Background agent result delivery](#2-workflow-cancellation-and-child-results) | **Implemented.** After cancellation or a failed session save, the next authorized collection can deliver each report once. |
 | 6b | [Review input](#built-in-review-evidence) | Give all four reviewers the requested diff and identify omissions. |
 | 6c | [Review synthesis](#built-in-review-evidence) | Preserve a finding and citation beyond the 280-byte display summary. Report any truncation. |
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
@@ -238,9 +238,12 @@ record the evidence.
   across three generations with and without waiting for results. A stop
   reaches a grandchild even after its parent finishes. Stuck descendants
   share the five-second deadline and unrelated jobs stay active.
-- **6a.** Acknowledge a collected result only after the parent receives it. Cancel
-  collection before releasing a child and verify its result remains available
-  for the next authorized collection. Keep job visibility rules intact.
+- **6a. Implemented.** The [jobs adapter](../internal/jobs/spawner_adapter.go)
+  waits under the caller's context. The [parent session](../internal/agent/collection_test.go)
+  must save the tool message before the manager marks its results consumed.
+  [Collection tests](../internal/jobs/collection_test.go) cancel the wait
+  between two completions, retry after cancellation and check that a
+  timeout delivers only the finished subset. Job visibility rules still apply.
 
 #### Built-in review evidence
 

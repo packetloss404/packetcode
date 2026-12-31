@@ -657,7 +657,7 @@ func unsupportedToolsMessage(providerName, modelID string) string {
 // unknown tools are observed too — a model that keeps re-proposing a call the
 // policy keeps refusing is looping just as surely as one re-reading a missing
 // file.
-func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, events chan<- AgentEvent, shadow *conduitShadowState, exposure tools.MCPExposure) (toolObservation, error) {
+func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, events chan<- AgentEvent, shadow *conduitShadowState, exposure tools.MCPExposure) (_ toolObservation, err error) {
 	events <- AgentEvent{Type: EventToolCallProposed, ToolCall: call}
 
 	var tool tools.Tool
@@ -793,7 +793,23 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 	}
 	executedCall := call
 	executedCall.Arguments = string(params)
-	res, err := a.executeTool(ctx, tool, call.ID, params, events)
+	var res tools.ToolResult
+	var finish func(bool) error
+	var delivered bool
+	if collector, ok := tool.(*tools.CollectAgentResultsTool); ok {
+		res, finish, err = collector.Prepare(ctx, params)
+		if finish != nil {
+			// A failed child or partial batch is still a delivered report
+			// if the parent session accepts its tool message.
+			defer func() {
+				if finishErr := finish(delivered); finishErr != nil {
+					err = errors.Join(err, finishErr)
+				}
+			}()
+		}
+	} else {
+		res, err = a.executeTool(ctx, tool, call.ID, params, events)
+	}
 	if err != nil {
 		if isContextCancellation(err) {
 			return toolObservation{}, err
@@ -846,14 +862,18 @@ func (a *Agent) handleToolCall(ctx context.Context, call provider.ToolCall, even
 			modelContent = excerpt
 		}
 	}
-	return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content, failed: res.IsError},
-		a.session.AddMessage(provider.Message{
-			Role:         provider.RoleTool,
-			ToolCallID:   call.ID,
-			Name:         call.Name,
-			Content:      res.Content,
-			ModelContent: modelContent,
-		})
+	if finish != nil && ctx.Err() != nil {
+		return toolObservation{}, ctx.Err()
+	}
+	err = a.session.AddMessage(provider.Message{
+		Role:         provider.RoleTool,
+		ToolCallID:   call.ID,
+		Name:         call.Name,
+		Content:      res.Content,
+		ModelContent: modelContent,
+	})
+	delivered = err == nil
+	return toolObservation{name: call.Name, arguments: executedCall.Arguments, content: res.Content, failed: res.IsError}, err
 }
 
 // captureToolOutput spills oversized output and returns the bounded excerpt the

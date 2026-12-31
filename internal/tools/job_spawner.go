@@ -54,7 +54,8 @@ type JobSpawner interface {
 	// supplied, jobs in the caller's allowed scope. Background callers
 	// may collect their descendants; foreground callers may collect any
 	// explicit job id or top-level jobs by default.
-	CollectResults(req JobCollectRequest) ([]JobWaitResult, bool)
+	// The caller must finish any returned collection after delivery.
+	CollectResults(ctx context.Context, req JobCollectRequest) (JobCollection, error)
 }
 
 // JobSpawnRequest mirrors jobs.SpawnRequest.
@@ -67,6 +68,14 @@ type JobSpawnRequest struct {
 	Computer     string
 	SystemPrompt string
 	AllowWrite   bool
+}
+
+// JobCollection reserves only the results included in this reply.
+// Call Finish once with true after delivery, or false to release them.
+// An empty collection has no Finish callback.
+type JobCollection struct {
+	Results []JobWaitResult
+	Finish  func(delivered bool) error
 }
 
 type JobCollectRequest struct {

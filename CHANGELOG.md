@@ -7,6 +7,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Cancelling `collect_agent_results` or failing to save the parent chat
+  leaves child reports available for retry. A partial timeout consumes
+  only the reports saved in the chat.
 - Nested agents now share the workflow's token and agent limits. The
   workflow waits for them before advancing, even if their parent has finished.
 - Stopping a workflow reaches all its jobs, including nested agents. The
