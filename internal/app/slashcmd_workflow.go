@@ -495,7 +495,8 @@ func formatWorkflowReceipt(run workflow.RunSnapshot) string {
 	fmt.Fprintf(&b, " · %q", run.WorkingDir)
 	if run.FirstFailure != "" {
 		fmt.Fprintf(&b, "\nFirst failure · %s", truncOneLine(run.FirstFailure, 400))
-	} else if run.Err != "" {
+	}
+	if run.Err != "" && !strings.Contains(run.FirstFailure, run.Err) {
 		fmt.Fprintf(&b, "\nOutcome · %s", truncOneLine(run.Err, 400))
 	}
 	if len(run.UnconfirmedJobIDs) > 0 {
