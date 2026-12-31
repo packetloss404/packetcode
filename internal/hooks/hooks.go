@@ -15,6 +15,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/diaglog"
+	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/procrun"
 	"github.com/packetcode/packetcode/internal/redact"
 )
@@ -227,8 +228,7 @@ func hookErrorMessage(res Result, err error) string {
 }
 
 func matchesTool(matcher, toolName string) bool {
-	matcher = strings.TrimSpace(matcher)
-	return matcher == "" || matcher == "*" || matcher == toolName
+	return permissions.ToolPatternMatches(matcher, toolName)
 }
 
 func shellCommand(ctx context.Context, command string) *exec.Cmd {

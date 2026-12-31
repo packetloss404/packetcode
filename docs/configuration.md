@@ -300,6 +300,29 @@ compound request. For example, `action = "ask"` with
 even in Auto and Bypass. Scripts and expansions can also trigger review
 when a match is uncertain. See [permission rules](security.md#rules).
 
+For a partial text match, use `command_contains` (case-sensitive substring)
+or `command_regex` (Go regular expression) on an `execute_command` rule.
+These selectors inspect the submitted text, including quoted strings and
+compound commands, before the shell expands it. Use only one selector per
+rule. Partial matches can ask or deny. They cannot grant permission.
+A matching deny still wins over a later allow.
+
+```toml
+[[permissions.rules]]
+tool = "execute_command"
+command_contains = "--force"
+action = "ask"
+
+[[permissions.rules]]
+tool = "execute_command"
+command_regex = '(?i)git\s+push\b'
+action = "deny"
+```
+
+Tool names and tool hook matchers support `*` for zero or more characters
+anywhere in an ordinary tool name. Use `mcp:*` for all MCP tools or
+`mcp:<alias>` for one exact MCP alias.
+
 `[statusline]` configures an optional shell command that replaces the native statusline, which is enabled by default even when `command` is empty. See [Hooks and statusline](hooks-and-statusline.md).
 
 Use `[mcp.<name>]` with `command` for stdio or the full

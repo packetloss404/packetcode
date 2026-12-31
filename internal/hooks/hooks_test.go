@@ -155,3 +155,24 @@ func TestRunPostToolUse_TruncatesStdoutAndStderr(t *testing.T) {
 	assert.Less(t, len(out), 140*1024)
 	assert.False(t, strings.Contains(out, strings.Repeat("o", 70000)))
 }
+
+func TestToolMatcherPatterns(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, tool string
+		want          bool
+	}{
+		{"*_file", "write_file", true},
+		{"w*te_*le", "write_file", true},
+		{"*_file", "write_file_extra", false},
+		{"file*file", "file", false},
+		{"mcp:*", "files__read", true},
+		{"mcp:*", "read_file", false},
+		{"*", "read_file", true},
+		{"", "read_file", true},
+		{"mcp:files__read", "files__read", true},
+	} {
+		if matchesTool(tc.pattern, tc.tool) != tc.want {
+			t.Errorf("matcher %q for %q", tc.pattern, tc.tool)
+		}
+	}
+}

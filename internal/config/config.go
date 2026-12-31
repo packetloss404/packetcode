@@ -462,11 +462,13 @@ func (c *Config) HasPermissionSettings() bool {
 }
 
 type PermissionRule struct {
-	Tool          string   `toml:"tool,omitempty"`
-	Action        string   `toml:"action"`
-	Command       string   `toml:"command,omitempty"`
-	CommandPrefix []string `toml:"command_prefix,omitempty"`
-	Reason        string   `toml:"reason,omitempty"`
+	Tool            string   `toml:"tool,omitempty"`
+	Action          string   `toml:"action"`
+	Command         string   `toml:"command,omitempty"`
+	CommandPrefix   []string `toml:"command_prefix,omitempty"`
+	CommandContains string   `toml:"command_contains,omitempty"`
+	CommandRegex    string   `toml:"command_regex,omitempty"`
+	Reason          string   `toml:"reason,omitempty"`
 }
 
 // StatusLineConfig declares an optional command that renders the bottom
@@ -491,8 +493,7 @@ type HooksConfig struct {
 }
 
 // HookConfig describes one shell command hook. Matcher applies only to
-// tool hooks; empty or "*" matches every tool, otherwise it must equal the
-// tool name.
+// tool hooks. It uses the same name and prefix patterns as permission rules.
 type HookConfig struct {
 	Command    string `toml:"command"`
 	Matcher    string `toml:"matcher,omitempty"`

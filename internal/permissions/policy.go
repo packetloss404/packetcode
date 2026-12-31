@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -33,15 +34,17 @@ const (
 )
 
 type Rule struct {
-	Remote         RemoteTarget
-	Tool           string
-	Decision       Decision
-	Reason         string
-	Command        string
-	CommandPrefix  []string
-	DenyFloor      bool
-	Background     bool // Remembered session grants distinguish shell lifetimes.
-	profileSetting bool // Selected profile or legacy inline default, not a global rule.
+	Remote          RemoteTarget
+	Tool            string
+	Decision        Decision
+	Reason          string
+	Command         string
+	CommandPrefix   []string
+	CommandContains string
+	commandRegex    *regexp.Regexp
+	DenyFloor       bool
+	Background      bool // Remembered session grants distinguish shell lifetimes.
+	profileSetting  bool // Selected profile or legacy inline default, not a global rule.
 }
 
 type Request struct {
@@ -89,6 +92,24 @@ func New(cfg config.PermissionConfig) (*Policy, error) {
 		}
 		if !validDecision(converted.Decision) {
 			return nil, fmt.Errorf("permission rule for %s has invalid action %q", converted.Tool, rule.Action)
+		}
+		// Partial text can match one benign fragment of a compound program.
+		// Never let that authorize the rest of the command.
+		if rule.CommandContains != "" || rule.CommandRegex != "" {
+			if converted.Tool != "execute_command" || converted.Decision == DecisionAllow {
+				return nil, fmt.Errorf("command_contains and command_regex require an execute_command ask or deny rule")
+			}
+			if rule.Command != "" || len(rule.CommandPrefix) > 0 || (rule.CommandContains != "" && rule.CommandRegex != "") {
+				return nil, fmt.Errorf("use only one command selector per permission rule")
+			}
+			converted.CommandContains = rule.CommandContains
+			if rule.CommandRegex != "" {
+				re, err := regexp.Compile(rule.CommandRegex)
+				if err != nil {
+					return nil, fmt.Errorf("invalid command_regex for execute_command")
+				}
+				converted.commandRegex = re
+			}
 		}
 		converted.DenyFloor = converted.Decision == DecisionDeny
 		rules = append(rules, converted)
@@ -327,6 +348,9 @@ func (p *Policy) SummaryLines() []string {
 				detail += " (background)"
 			}
 		}
+		if kind := rule.CommandPatternKind(); kind != "" {
+			detail += " for command " + kind
+		}
 		if rule.DenyFloor {
 			detail += " (deny floor)"
 		}
@@ -372,7 +396,7 @@ func orderedRuleOutcome(rule Rule, req Request) prefixOutcome {
 	if !toolPatternMatches(rule.Tool, req) {
 		return prefixNoMatch
 	}
-	if rule.Command != "" && !commandMatches(req.Params, rule.Command) {
+	if !rule.matchesCommand(req.Params) {
 		return prefixNoMatch
 	}
 	if rule.Command != "" && rule.Decision == DecisionAllow && rule.Reason == "session rule" {
@@ -407,7 +431,7 @@ func denyRuleOutcome(rule Rule, req Request) prefixOutcome {
 	if !toolPatternMatches(rule.Tool, req) {
 		return prefixNoMatch
 	}
-	if rule.Command != "" && !commandMatches(req.Params, rule.Command) {
+	if !rule.matchesCommand(req.Params) {
 		return prefixNoMatch
 	}
 	if len(rule.CommandPrefix) == 0 {
@@ -482,7 +506,7 @@ func ruleSpecificity(pattern string) int {
 		return 0
 	case pattern == "mcp:*":
 		return 1
-	case strings.HasSuffix(pattern, "*"):
+	case strings.Contains(pattern, "*"):
 		return 2
 	default:
 		return 3
@@ -571,16 +595,61 @@ func toolPatternMatches(pattern string, req Request) bool {
 		return req.isMCPTool()
 	case strings.HasPrefix(pattern, "mcp:"):
 		return strings.TrimPrefix(pattern, "mcp:") == name
-	case strings.HasSuffix(pattern, "*"):
-		return strings.HasPrefix(name, strings.TrimSuffix(pattern, "*"))
 	default:
-		return pattern == name
+		first, tail, glob := strings.Cut(pattern, "*")
+		if !glob {
+			return pattern == name
+		}
+		rest, ok := strings.CutPrefix(name, first)
+		if !ok {
+			return false
+		}
+		for {
+			part, next, more := strings.Cut(tail, "*")
+			if !more {
+				return strings.HasSuffix(rest, part)
+			}
+			_, after, matched := strings.Cut(rest, part)
+			if !matched {
+				return false
+			}
+			rest, tail = after, next
+		}
 	}
 }
 
-func commandMatches(params json.RawMessage, want string) bool {
+// ToolPatternMatches uses permission syntax for tool-scoped hook matchers.
+func ToolPatternMatches(pattern, name string) bool {
+	return toolPatternMatches(pattern, Request{ToolName: name})
+}
+
+// CommandPatternKind identifies a partial match without logging the pattern.
+func (r Rule) CommandPatternKind() string {
+	if r.commandRegex != nil {
+		return "regex"
+	}
+	if r.CommandContains != "" {
+		return "substring"
+	}
+	return ""
+}
+
+func (r Rule) matchesCommand(params json.RawMessage) bool {
+	if r.Command == "" && r.CommandContains == "" && r.commandRegex == nil {
+		return true
+	}
 	command, ok := commandParam(params)
-	return ok && command == want
+	if !ok {
+		return false
+	}
+	switch {
+	case r.commandRegex != nil:
+		return r.commandRegex.MatchString(command)
+	case r.CommandContains != "":
+		return strings.Contains(command, r.CommandContains)
+	default:
+		return command == r.Command
+	}
 }
 
 // Only a command prefix can yield an indeterminate rule match.
