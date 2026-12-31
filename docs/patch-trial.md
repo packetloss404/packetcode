@@ -23,7 +23,7 @@ processes, prevent network access by tests or protect host files. Hooks
 run under the existing hook policy outside the command sandbox.
 
 Repeat the flags with the returned ID. It covers both commands.
-Changing the resolved revisions, inputs, settings, hook configuration or
+Changing the resolved revisions, inputs, settings, hooks (including enabled packs) or
 Go binary requires a new preview.
 
 ```sh
@@ -46,7 +46,9 @@ packetcode trial run --confirm PREVIEW_ID --base HEAD^ --candidate HEAD \
 - `--expect` requires a literal substring in the baseline target's raw
   output, before redaction and excerpt limits. Use a non-sensitive phrase.
   Missing, skipped, mismatched or incomplete test events, build errors,
-  checkout changes and interrupted runs are inconclusive.
+  checkout changes and interrupted runs are inconclusive. Nested cases
+  must finish on both sides with the same names. A skipped subtest makes
+  the comparison inconclusive even if Go marks its parent as passing.
 - Exit zero requires the observed fail-to-pass transition and every
   selected guard passing twice. Other outcomes exit nonzero. Add
   `--json` to the run to capture commit IDs, exits, elapsed nanoseconds,

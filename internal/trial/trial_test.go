@@ -153,3 +153,32 @@ func TestGroupCancellation(t *testing.T) {
 	require.NotEmpty(t, result.Issue)
 	require.Less(t, time.Since(started), 10*time.Second)
 }
+
+func TestTrialRechecksEnabledPackHooks(t *testing.T) {
+	root, opts, _ := fixtureRepo(t)
+	home := t.TempDir()
+	t.Setenv(config.HomeEnv, home)
+	file := filepath.Join(home, "config.toml")
+	cfg, err := config.LoadFrom(file)
+	require.NoError(t, err)
+	original, err := prepare(t.Context(), root, cfg, opts)
+	require.NoError(t, err)
+	data := []byte("schema_version=1\nname='checks'\n[[hooks.pre_tool_use]]\ncommand='exit 2'\nmatcher='execute_command'\n")
+	pack, err := config.ParsePack(data)
+	require.NoError(t, err)
+	dir := filepath.Join(home, "packs")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	manifest, marker := config.PackPaths(dir, pack.Name)
+	require.NoError(t, os.WriteFile(manifest, data, 0600))
+	require.NoError(t, os.WriteFile(marker, []byte(pack.Activation(data)), 0600))
+	cfg, err = config.LoadFrom(file)
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, Preview(t.Context(), root, cfg, opts, &out))
+	require.Contains(t, out.String(), "1 pre, 0 post")
+	require.ErrorContains(t, Run(t.Context(), root, cfg, opts, original.id, false, &out), "confirmation")
+	next, err := prepare(t.Context(), root, cfg, opts)
+	require.NoError(t, err)
+	require.Error(t, Run(t.Context(), root, cfg, opts, next.id, false, &out))
+	require.Contains(t, out.String(), "PreToolUse blocked")
+}

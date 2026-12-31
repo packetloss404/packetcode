@@ -175,7 +175,7 @@ func prepare(ctx context.Context, root string, cfg *config.Config, opts Options)
 	}
 	// Recompute every time. No editable plan file or ref is trusted on run.
 	frozen, err := json.Marshal([]any{"trial-v1", p.root, p.base.Commit, p.candidate.Commit, p.pkg, p.inputs, opts, p.args, p.command, p.goPath, p.goDigest, p.modCache,
-		runtime.GOOS, runtime.GOARCH, systemEnv(), fixedEnv, cfg.Permissions, cfg.Behavior.TrustMode, cfg.Hooks, p.profile})
+		runtime.GOOS, runtime.GOARCH, systemEnv(), fixedEnv, cfg.Permissions, cfg.Behavior.TrustMode, cfg.HookSettings(), p.profile})
 	if err != nil {
 		return nil, errors.New("cannot freeze preview")
 	}
@@ -192,7 +192,7 @@ func Preview(ctx context.Context, root string, cfg *config.Config, opts Options,
 	fmt.Fprintf(out, "%s %s/%s · %ds per side · policy %s · sandbox %s · module downloads off\n", p.goVersion, runtime.GOOS, runtime.GOARCH, opts.Timeout, p.decision.Decision, p.profile)
 	fmt.Fprintf(out, "Go executable SHA256 %s\n", p.goDigest)
 	fmt.Fprintf(out, "%d matching test and fixture files · %d guards · expected baseline phrase %t\n", len(p.inputs), len(opts.Guards), opts.Expect != "")
-	fmt.Fprintf(out, "Runs code from both commits and configured hooks (%d pre, %d post). Only confirm trusted code. Detached snapshots alone provide no sandbox.\n", len(cfg.Hooks.PreToolUse), len(cfg.Hooks.PostToolUse))
+	fmt.Fprintf(out, "Runs code from both commits and configured hooks (%d pre, %d post). Only confirm trusted code. Detached snapshots alone provide no sandbox.\n", len(cfg.HookSettings().PreToolUse), len(cfg.HookSettings().PostToolUse))
 	fmt.Fprintf(out, "Repeat these flags with trial run --confirm %s\n", p.id)
 	return nil
 }

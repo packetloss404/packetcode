@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,8 @@ import (
 )
 
 type result struct {
+	// Retain nested case names for comparison only. Names can contain private data.
+	cases    map[string]bool
 	Commit   string            `json:"commit"`
 	Exit     int               `json:"exit"`
 	Elapsed  time.Duration     `json:"elapsed_ns"`
@@ -33,6 +36,8 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 	var output, target strings.Builder
 	packageState := ""
 	r.Tests = map[string]string{}
+	r.cases = map[string]bool{}
+	failedChild := map[string]bool{}
 	for _, name := range p.tests {
 		r.Tests[name] = "missing"
 	}
@@ -72,6 +77,29 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 			if r.Tests[name] != "run" {
 				return output.String(), incomplete
 			}
+			// Go can report a top-level pass when one of its cases skipped.
+			// Require a complete event pair for every nested case on both sides.
+			done, began := r.cases[e.Test]
+			if done || (!began && e.Action != "run") {
+				return output.String(), incomplete
+			}
+			switch e.Action {
+			case "run":
+				if began {
+					return output.String(), incomplete
+				}
+				r.cases[e.Test] = false
+			case "pause", "cont":
+			case "pass", "fail":
+				r.cases[e.Test] = true
+				if e.Action == "fail" {
+					failedChild[name] = true
+				}
+			case "skip":
+				return output.String(), errors.New("a selected subtest was skipped")
+			default:
+				return output.String(), incomplete
+			}
 			continue
 		}
 		switch e.Action {
@@ -93,10 +121,18 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 			return output.String(), incomplete
 		}
 	}
+	for _, done := range r.cases {
+		if !done {
+			return output.String(), incomplete
+		}
+	}
 	failed := false
 	for _, name := range p.tests {
 		switch r.Tests[name] {
 		case "pass":
+			if failedChild[name] {
+				return output.String(), incomplete
+			}
 		case "fail":
 			failed = true
 		case "missing":
@@ -122,7 +158,7 @@ const (
 )
 
 func (p *plan) verdict(base, candidate result) string {
-	if base.Issue != "" || candidate.Issue != "" {
+	if base.Issue != "" || candidate.Issue != "" || !maps.Equal(base.cases, candidate.cases) {
 		return "Inconclusive"
 	}
 	for i, name := range p.tests {

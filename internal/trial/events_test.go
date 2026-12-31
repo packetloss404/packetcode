@@ -84,3 +84,32 @@ func TestWithoutGuardsClaimsOnlySelectedTransition(t *testing.T) {
 	p := &plan{tests: []string{"TestRegression"}}
 	require.Equal(t, observedAlone, p.verdict(result{Tests: map[string]string{"TestRegression": "fail"}}, result{Tests: map[string]string{"TestRegression": "pass"}}))
 }
+
+func TestSubtestCoverageMustMatch(t *testing.T) {
+	p := &plan{pkg: "module/pkg", tests: []string{"TestRegression", "TestGuard"}}
+	simulate := func(t *testing.T, sub, action, parent string, exit int) (result, error) {
+		events := sampleEvents()
+		events[3].Action = parent
+		events[6].Action = parent
+		nested := []testEvent{{Action: "run", Test: sub}}
+		if action != "" {
+			nested = append(nested, testEvent{Action: action, Test: sub})
+		}
+		events = append(events[:3], append(nested, events[3:]...)...)
+		r := result{Exit: exit}
+		_, err := p.parse(&r, encodeEvents(t, events), exit != 0)
+		return r, err
+	}
+	base, err := simulate(t, "TestRegression/case", "fail", "fail", 1)
+	require.NoError(t, err)
+	for _, action := range []string{"skip", "", "fail"} {
+		_, err := simulate(t, "TestRegression/case", action, "pass", 0)
+		require.Error(t, err, "child %q", action)
+	}
+	changed, err := simulate(t, "TestRegression/other", "pass", "pass", 0)
+	require.NoError(t, err)
+	require.Equal(t, "Inconclusive", p.verdict(base, changed))
+	same, err := simulate(t, "TestRegression/case", "pass", "pass", 0)
+	require.NoError(t, err)
+	require.Equal(t, observedWithGuards, p.verdict(base, same))
+}

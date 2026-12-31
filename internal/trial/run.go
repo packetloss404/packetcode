@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,7 +75,7 @@ func (p *plan) runSide(ctx context.Context, cfg *config.Config, s snapshot, seq 
 		return err == nil && digest == original
 	}
 	filter := cfg.OutputFilter()
-	runner := hooks.NewWithFilter(cfg.Hooks, dir, filter)
+	runner := hooks.NewWithFilter(cfg.HookSettings(), dir, filter)
 	payload := hooks.ToolPayload{ToolName: "execute_command", WorkingDir: dir, Arguments: p.params}
 	if _, err := runner.RunPreToolUse(ctx, payload); err != nil {
 		r.Issue = "PreToolUse blocked execution"
@@ -155,6 +156,9 @@ func Run(ctx context.Context, root string, cfg *config.Config, opts Options, con
 	}
 	if ctx.Err() != nil && candidate.Issue == "" {
 		candidate.Issue = "trial interrupted"
+	}
+	if base.Issue == "" && candidate.Issue == "" && !maps.Equal(base.cases, candidate.cases) {
+		candidate.Issue = "selected subtest names differ"
 	}
 	verdict := p.verdict(base, candidate)
 	if asJSON {
