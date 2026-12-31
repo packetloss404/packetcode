@@ -35,6 +35,14 @@ type generation struct {
 	idle         managedSSH
 	dir          string
 	timer        *time.Timer
+	opening      map[*sshOpening]bool
+}
+
+// An idle transport being checked is neither cached nor leased. Keep it
+// and new dials interruptible until a lease is published under manager.mu.
+type sshOpening struct {
+	cancel     context.CancelCauseFunc
+	closeProbe func()
 }
 
 func NewSSHManager() *SSHManager {
@@ -57,19 +65,39 @@ func (g *generation) take() managedSSH {
 	return b
 }
 
-// Invalidate prevents any outstanding lease from returning to this cache.
+// retire cancels setup before releasing manager.mu. Close transports only
+// after unlocking so a slow peer cannot stall unrelated computers.
+func (g *generation) retire() []func() {
+	if g == nil {
+		return nil
+	}
+	var closeList []func()
+	if b := g.take(); b != nil {
+		closeList = append(closeList, func() { _ = b.Close() })
+	}
+	for op := range g.opening {
+		op.cancel(net.ErrClosed)
+		if op.closeProbe != nil {
+			closeList = append(closeList, op.closeProbe)
+		}
+	}
+	return closeList
+}
+
+func closeTransports(closeList []func()) {
+	for _, closeTransport := range closeList {
+		closeTransport()
+	}
+}
+
+// Invalidate aborts pending checkouts and prevents any outstanding lease
+// from returning to this cache.
 func (m *SSHManager) Invalidate(id string) {
 	m.mu.Lock()
-	g := m.current[id]
+	closeList := m.current[id].retire()
 	delete(m.current, id)
-	var idle managedSSH
-	if g != nil {
-		idle = g.take()
-	}
 	m.mu.Unlock()
-	if idle != nil {
-		_ = idle.Close()
-	}
+	closeTransports(closeList)
 }
 
 // Open takes a freshly checked registry entry and a worker root. The latter
@@ -87,55 +115,61 @@ func (m *SSHManager) Open(ctx context.Context, c Computer, dir string) (RuntimeB
 		return nil, net.ErrClosed
 	}
 	g := m.current[c.ID]
-	var b, evicted managedSSH
+	var b managedSSH
+	var evicted []func()
 	if g == nil || !reflect.DeepEqual(g.registration, c) {
-		if g != nil {
-			evicted = g.take()
-		}
+		evicted = g.retire()
 		c.ProjectRoots = slices.Clone(c.ProjectRoots)
-		g = &generation{registration: c}
+		g = &generation{registration: c, opening: make(map[*sshOpening]bool)}
 		m.current[c.ID] = g
 	} else if g.dir == dir {
 		b = g.take()
 	}
-	m.mu.Unlock()
-	if evicted != nil {
-		_ = evicted.Close()
+	setup, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	op := &sshOpening{cancel: cancel}
+	if idle := b; idle != nil {
+		// Failure and retirement can both observe this same probe.
+		op.closeProbe = sync.OnceFunc(func() { _ = idle.Close() })
 	}
+	g.opening[op] = true
+	m.mu.Unlock()
+	closeTransports(evicted)
+
 	previousRoot := ""
+	discard := op.closeProbe
 	if b != nil {
 		previousRoot = b.Root()
-		probe, cancel := context.WithTimeout(ctx, sshDialTimeout)
+		probe, stop := context.WithTimeout(setup, sshDialTimeout)
 		err := b.checkRoot(probe)
-		cancel()
+		stop()
 		if err != nil {
-			_ = b.Close()
+			op.closeProbe()
 			b = nil
 		}
 	}
-	if b == nil {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+	var err error
+	if b == nil && setup.Err() == nil {
 		c.ProjectRoots = []string{dir}
-		var err error
-		b, err = m.dial(ctx, c)
-		if err != nil {
-			return nil, err
-		}
-		if previousRoot != "" && b.Root() != previousRoot {
-			_ = b.Close()
-			return nil, fmt.Errorf("SSH workspace root changed while reconnecting")
+		b, err = m.dial(setup, c)
+		if err == nil {
+			discard = func() { _ = b.Close() }
+			if previousRoot != "" && b.Root() != previousRoot {
+				err = fmt.Errorf("SSH workspace root changed while reconnecting")
+			}
 		}
 	}
 	m.mu.Lock()
-	if m.closed || m.current[c.ID] != g || ctx.Err() != nil {
+	delete(g.opening, op)
+	if cause := context.Cause(setup); cause != nil {
+		err = cause
+	}
+	if err != nil {
 		m.mu.Unlock()
-		_ = b.Close()
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if discard != nil {
+			discard()
 		}
-		return nil, net.ErrClosed
+		return nil, err
 	}
 	l := &sshLease{manager: m, generation: g, backend: b, dir: dir}
 	m.active[l] = true
@@ -162,21 +196,17 @@ func (b *SSHBackend) checkRoot(ctx context.Context) error {
 func (m *SSHManager) Close() {
 	m.mu.Lock()
 	m.closed = true
-	var closeList []managedSSH
+	var closeList []func()
 	for _, g := range m.current {
-		if b := g.take(); b != nil {
-			closeList = append(closeList, b)
-		}
+		closeList = append(closeList, g.retire()...)
 	}
 	clear(m.current)
 	for l := range m.active {
-		closeList = append(closeList, l.backend)
+		closeList = append(closeList, func() { _ = l.backend.Close() })
 	}
 	clear(m.active)
 	m.mu.Unlock()
-	for _, b := range closeList {
-		_ = b.Close()
-	}
+	closeTransports(closeList)
 }
 
 type sshLease struct {
