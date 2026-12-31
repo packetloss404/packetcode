@@ -5,11 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/packetcode/packetcode/internal/cost"
 	"github.com/packetcode/packetcode/internal/filelock"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSessionHealthHandlesConcurrentSaveAndFreshLedger(t *testing.T) {

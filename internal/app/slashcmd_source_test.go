@@ -9,10 +9,11 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/stretchr/testify/require"
+
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
-	"github.com/stretchr/testify/require"
 )
 
 func scanSource(t *testing.T, a *App, command string) tea.Cmd {

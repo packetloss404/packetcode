@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/packetcode/packetcode/internal/redact"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/redact"
 )
 
 func TestSourcePreviewScopeSafetyRankingAndCitations(t *testing.T) {

@@ -7,8 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/packetcode/packetcode/internal/provider/openrouter"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/provider/openrouter"
 )
 
 func TestFirstOpenRouterTurnUsesDiscoveredWindowBeforeCompaction(t *testing.T) {

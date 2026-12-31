@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/stretchr/testify/require"
+
 	"github.com/packetcode/packetcode/internal/agent"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/tools"
-	"github.com/stretchr/testify/require"
 )
 
 func TestClearKeepsOneAuthoritativeToolError(t *testing.T) {

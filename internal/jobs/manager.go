@@ -1651,6 +1651,12 @@ func (m *Manager) flushPendingSnapshot(id string) {
 	m.persistMu.Unlock()
 }
 
+func (m *Manager) failedSequence(id string) (int64, bool) {
+	value, _ := m.failedWrites.Load(id)
+	seq, ok := value.(int64)
+	return seq, ok
+}
+
 func (m *Manager) savePersistedSnapshotLocked(p persistedJob) error {
 	if p.Seq > 0 && p.Seq < m.persistSeq[p.ID] {
 		if pending, ok := m.persistPending[p.ID]; ok && pending.Seq <= m.persistSeq[p.ID] {
@@ -1665,7 +1671,7 @@ func (m *Manager) savePersistedSnapshotLocked(p persistedJob) error {
 		if pending, ok := m.persistPending[p.ID]; !ok || p.Seq >= pending.Seq {
 			m.persistPending[p.ID] = p
 		}
-		if prev, loaded := m.failedWrites.Load(p.ID); !loaded || prev.(int64) <= p.Seq {
+		if prev, loaded := m.failedSequence(p.ID); !loaded || prev <= p.Seq {
 			m.failedWrites.Store(p.ID, p.Seq)
 			if !loaded {
 				go m.notifySaveStatus(p.ID)
@@ -1673,7 +1679,7 @@ func (m *Manager) savePersistedSnapshotLocked(p persistedJob) error {
 		}
 		return fmt.Errorf("persist job %s: %w", p.ID, err)
 	}
-	if seq, failed := m.failedWrites.Load(p.ID); failed && p.Seq >= seq.(int64) {
+	if seq, failed := m.failedSequence(p.ID); failed && p.Seq >= seq {
 		m.failedWrites.Delete(p.ID)
 		go m.notifySaveStatus(p.ID)
 	}

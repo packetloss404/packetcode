@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/packetcode/packetcode/internal/config"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/config"
 )
 
 func TestConfigDiffRedactsAndNeverWrites(t *testing.T) {

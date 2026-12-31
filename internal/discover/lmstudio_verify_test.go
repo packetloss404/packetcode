@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/provider"
 )
 
 func checkLookupPair(t *testing.T, events []provider.StreamEvent) {

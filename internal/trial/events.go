@@ -28,7 +28,7 @@ type testEvent struct {
 	Action, Package, Test, Output string
 }
 
-var incomplete = errors.New("incomplete or inconsistent named test events")
+var errIncomplete = errors.New("incomplete or inconsistent named test events")
 
 // parse receives the unedited, bounded JSON stream. Excerpts, successful
 // process exit and package-level events are never evidence of a named pass.
@@ -46,18 +46,18 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 		line, raw, _ = bytes.Cut(raw, []byte{'\n'})
 		var e testEvent
 		if json.Unmarshal(line, &e) != nil || e.Package != p.pkg || packageState == "pass" || packageState == "fail" {
-			return output.String(), incomplete
+			return output.String(), errIncomplete
 		}
 		if packageState == "" {
 			if e.Action != "start" || e.Test != "" {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 			packageState = "run"
 			continue
 		}
 		name, _, sub := strings.Cut(e.Test, "/")
 		if name != "" && !slices.Contains(p.tests, name) {
-			return output.String(), incomplete
+			return output.String(), errIncomplete
 		}
 		if e.Action == "output" {
 			output.WriteString(e.Output)
@@ -68,25 +68,25 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 		}
 		if e.Test == "" {
 			if e.Action != "pass" && e.Action != "fail" {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 			packageState = e.Action
 			continue
 		}
 		if sub {
 			if r.Tests[name] != "run" {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 			// Go can report a top-level pass when one of its cases skipped.
 			// Require a complete event pair for every nested case on both sides.
 			done, began := r.cases[e.Test]
 			if done || (!began && e.Action != "run") {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 			switch e.Action {
 			case "run":
 				if began {
-					return output.String(), incomplete
+					return output.String(), errIncomplete
 				}
 				r.cases[e.Test] = false
 			case "pause", "cont":
@@ -98,32 +98,32 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 			case "skip":
 				return output.String(), errors.New("a selected subtest was skipped")
 			default:
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 			continue
 		}
 		switch e.Action {
 		case "run":
 			if r.Tests[name] != "missing" {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 			r.Tests[name] = "run"
 		case "fail", "pass", "skip":
 			if r.Tests[name] != "run" {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 			r.Tests[name] = e.Action
 		case "pause", "cont":
 			if r.Tests[name] != "run" {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 		default:
-			return output.String(), incomplete
+			return output.String(), errIncomplete
 		}
 	}
 	for _, done := range r.cases {
 		if !done {
-			return output.String(), incomplete
+			return output.String(), errIncomplete
 		}
 	}
 	failed := false
@@ -131,7 +131,7 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 		switch r.Tests[name] {
 		case "pass":
 			if failedChild[name] {
-				return output.String(), incomplete
+				return output.String(), errIncomplete
 			}
 		case "fail":
 			failed = true
@@ -140,11 +140,11 @@ func (p *plan) parse(r *result, raw []byte, baseline bool) (string, error) {
 		case "skip":
 			return output.String(), fmt.Errorf("selected test %s was skipped", name)
 		default:
-			return output.String(), incomplete
+			return output.String(), errIncomplete
 		}
 	}
 	if failed && (packageState != "fail" || r.Exit != 1) || !failed && (packageState != "pass" || r.Exit != 0) {
-		return output.String(), incomplete
+		return output.String(), errIncomplete
 	}
 	if baseline && p.opts.Expect != "" && !strings.Contains(target.String(), p.opts.Expect) {
 		return output.String(), errors.New("baseline failure phrase absent from selected test")

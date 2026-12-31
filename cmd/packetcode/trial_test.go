@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/packetcode/packetcode/internal/config"
 	"github.com/stretchr/testify/require"
+
+	"github.com/packetcode/packetcode/internal/config"
 )
 
 func TestTrialCommandRequiresExplicitPreviewID(t *testing.T) {

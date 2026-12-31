@@ -79,7 +79,9 @@ func main() {
 			// Leave an active streamed turn for an editor to cancel.
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"SMOKE_WAITING\"}}]}\n\n")
-			w.(http.Flusher).Flush()
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				return
+			}
 			select {
 			case <-r.Context().Done():
 				fmt.Fprintln(os.Stderr, "SMOKE_CANCELLED")

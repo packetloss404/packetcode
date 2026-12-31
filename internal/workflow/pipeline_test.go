@@ -219,9 +219,10 @@ func TestPipelineCancelWhileWaitingOrRunning(t *testing.T) {
 			mgr := newTestManager(t, &fakeProvider{})
 			e := NewEngine(mgr)
 			step := verifiedStep("VERIFY_FAIL", 1)
-			if when == "running" {
+			switch when {
+			case "running":
 				step.Agent.Prompt = "HOLD"
-			} else if when == "verifying" {
+			case "verifying":
 				step.Verify.Prompt = "HOLD"
 			}
 			run, err := e.Start(t.Context(), pipeline(step))
@@ -229,11 +230,12 @@ func TestPipelineCancelWhileWaitingOrRunning(t *testing.T) {
 			var code string
 			if when != "preview" {
 				require.NoError(t, e.Confirm(run.ID, 1))
-				if when == "running" {
+				switch when {
+				case "running":
 					testwait.For(t, 10*time.Second, "work starts", func() bool { return mgr.ActiveCount() > 0 })
-				} else if when == "verifying" {
+				case "verifying":
 					testwait.For(t, 10*time.Second, "verifier starts", func() bool { return len(mgr.List()) == 2 && mgr.ActiveCount() > 0 })
-				} else {
+				case "recovery":
 					s := waitRun(t, e, run.ID, RunWaiting, 10*time.Second)
 					code = s.Confirmation.RecoveryCode
 					require.NotEmpty(t, code)
