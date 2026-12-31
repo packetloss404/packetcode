@@ -25,17 +25,18 @@ func readyMCPReport(r mcp.StartupReport) string {
 // reporting and for the /mcp table — map iteration in Go is
 // deliberately randomised.
 func mcpServerConfigsFrom(cfg *config.Config) []mcp.ServerConfig {
-	if cfg == nil || len(cfg.MCP) == 0 {
+	servers := cfg.MCPServers()
+	if len(servers) == 0 {
 		return nil
 	}
-	names := make([]string, 0, len(cfg.MCP))
-	for name := range cfg.MCP {
+	names := make([]string, 0, len(servers))
+	for name := range servers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	out := make([]mcp.ServerConfig, 0, len(names))
 	for _, name := range names {
-		entry := cfg.MCP[name]
+		entry := servers[name]
 		if entry.HasRemoteConfig() {
 			out = append(out, httpMCPServerConfig(name, entry))
 			continue

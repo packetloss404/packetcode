@@ -16,17 +16,18 @@ import (
 )
 
 func (b Builder) AddMCPChecks(r *Report, cfg *config.Config, cwd string) {
-	if cfg == nil || len(cfg.MCP) == 0 {
+	servers := cfg.MCPServers()
+	if len(servers) == 0 {
 		r.add("mcp.none", "mcp", OK, "no MCP servers configured", "", "", "docs/mcp.md")
 		return
 	}
-	names := make([]string, 0, len(cfg.MCP))
-	for name := range cfg.MCP {
+	names := make([]string, 0, len(servers))
+	for name := range servers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		entry := cfg.MCP[name]
+		entry := servers[name]
 		if entry.HasRemoteConfig() {
 			checkHTTPMCP(r, b.HTTPServer(name, entry))
 			continue

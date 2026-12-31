@@ -2,8 +2,10 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/packetcode/packetcode/internal/config"
@@ -18,6 +20,7 @@ type SlashCommand struct {
 	Description string
 	Body        string
 	Source      string
+	Pack        string
 	Builtin     bool
 	// Hidden keeps a command out of /help and autocomplete while still
 	// reserving its name. Used for builtin verbs that are aliases of a listed
@@ -106,6 +109,18 @@ var builtinAliases = []string{"workflow"}
 func LoadSlashRegistry(workingDir string, sk *skills.Registry) *SlashCommandRegistry {
 	r := NewBuiltinSlashRegistry()
 	r.registerSkills(sk)
+	packs, issues := config.EnabledPacks()
+	r.errors = append(r.errors, issues...)
+	for _, pack := range packs {
+		for _, name := range slices.Sorted(maps.Keys(pack.Commands)) {
+			cmd, err := ParsePackCommand(pack.Name, name, pack.Commands[name])
+			if err != nil {
+				r.errors = append(r.errors, err.Error())
+				continue
+			}
+			r.upsertCustom(cmd)
+		}
+	}
 
 	userDir, err := config.UserCommandsDir()
 	if err == nil {
@@ -348,7 +363,22 @@ func loadMarkdownSlashCommand(path, source string) (SlashCommand, error) {
 	if err != nil {
 		return SlashCommand{}, err
 	}
-	body, desc := parseMarkdownCommandFile(string(data))
+	return parseMarkdownCommand(name, source, string(data))
+}
+
+// ParsePackCommand uses the same prompt syntax as command files and refuses
+// to shadow a built-in command at installation.
+func ParsePackCommand(pack, name, body string) (SlashCommand, error) {
+	if _, reserved := NewBuiltinSlashRegistry().Lookup(name); reserved || !validSlashCommandName(name) {
+		return SlashCommand{}, fmt.Errorf("invalid or reserved command %q", name)
+	}
+	cmd, err := parseMarkdownCommand(name, "user", body)
+	cmd.Pack = pack
+	return cmd, err
+}
+
+func parseMarkdownCommand(name, source, raw string) (SlashCommand, error) {
+	body, desc := parseMarkdownCommandFile(raw)
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return SlashCommand{}, fmt.Errorf("empty slash command %q", name)

@@ -438,7 +438,7 @@ func catalogCommands(registry *app.SlashCommandRegistry) []acp.CommandInfo {
 			continue
 		}
 		info := acp.CommandInfo{
-			Name: cmd.Name, Description: cmd.Description, Source: cmd.Source,
+			Name: cmd.Name, Description: cmd.Description, Source: cmd.Source, Pack: cmd.Pack,
 			ArgumentHint: "[arguments]", Body: cmd.Body, Expand: cmd.Expand,
 		}
 		if cmd.Skill {

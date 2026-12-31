@@ -988,8 +988,8 @@ choosing it.)
 A body can refer to those files with `${CLAUDE_SKILL_DIR}`, which expands to
 the skill's own directory when the body is handed to the model. (Builtin skills
 are embedded in the binary and have no directory, so the variable is left alone
-there. `${CLAUDE_PLUGIN_ROOT}` is not substituted: it names a plugin bundle, and
-packetcode has no plugin bundles — see [docs/plugins.md](docs/plugins.md).)
+there. `${CLAUDE_PLUGIN_ROOT}` stays literal because local extension packs
+have no bundle directory.)
 
 A skill may carry resource files beside its body -- `references/`, `categories/`,
 `templates/` -- which is how larger published skills keep a method the body only
@@ -1016,8 +1016,12 @@ though it had worked:
   Missing slots and slots over the body budget carry a note. Project skills
   always keep user input outside their block. The complete typed text follows
   every skill, so extra arguments are preserved.
-- `${CLAUDE_PLUGIN_ROOT}` is not substituted: it names a plugin bundle, and
-  packetcode has no plugin bundles.
+- [Local extension packs](docs/plugins.md) combine commands, workflows, themes,
+  stdio MCP servers and hooks in one TOML file. Run
+  `packetcode plugin install ./pack.toml`, review the disabled copy, then
+  enable it with `packetcode plugin enable <name>`. Packs containing MCP
+  or hooks require explicit `--allow-exec`. Packs do not contain skills or
+  provide a `${CLAUDE_PLUGIN_ROOT}` directory.
 - `allowed-tools` narrowed to particular arguments works for the shell tool and
   nothing else. `Bash(gh:*)` becomes a command-prefix rule; `Read(src/**)` is a
   path glob, which packetcode's policy has no rule shaped like, so it is refused

@@ -8,6 +8,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
@@ -42,6 +43,9 @@ type Config struct {
 	PacketComputers PacketComputersConfig      `toml:"packet_computers"`
 	Sugar           SugarConfig                `toml:"sugar"`
 	Conduit         ConduitConfig              `toml:"conduit"`
+
+	// Enabled packs contribute runtime settings only. Saving config never copies them.
+	packs []Pack
 
 	// dotEnv holds parsed .env values, attached by SetDotEnv. Unexported and
 	// untagged: it is not configuration, it is one more place a key may come
@@ -592,6 +596,11 @@ func LoadFrom(path string) (*Config, error) {
 			unknown = append(unknown, k)
 		}
 		cfg.compatProblems = configCompatProblems(path, cfg.SchemaVersion, unknown)
+	}
+	if home, err := ResolveHomeDir(); err == nil && filepath.Clean(path) == filepath.Join(home, "config.toml") {
+		packs, issues := EnabledPacks()
+		cfg.packs = packs
+		cfg.compatProblems = append(cfg.compatProblems, issues...)
 	}
 	if cfg.Providers == nil {
 		cfg.Providers = map[string]ProviderConfig{}

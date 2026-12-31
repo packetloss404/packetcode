@@ -234,6 +234,8 @@ type CommandInfo struct {
 	// Source is "builtin", "user", or "project" — where the command came
 	// from, so clients can group or badge the menu.
 	Source string `json:"source"`
+	// Pack identifies the enabled user pack contributing this Markdown command.
+	Pack string `json:"pack,omitempty"`
 	// ArgumentHint is a short usage tail such as "[arguments]", shown after
 	// the name in a menu. Empty for commands that take no arguments.
 	ArgumentHint string `json:"argumentHint,omitempty"`

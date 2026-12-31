@@ -12,8 +12,8 @@ import (
 	"github.com/packetcode/packetcode/internal/config"
 )
 
-// Loader resolves Workflow specs by name from three sources, in increasing
-// precedence: built-in specs, ~/.packetcode/workflows/*.toml, and
+// Loader resolves Workflow specs by name from four sources, in increasing
+// precedence: built-in specs, user packs, ~/.packetcode/workflows/*.toml, and
 // <project>/.packetcode/workflows/*.toml. A project file named foo.toml
 // overrides a user file foo.toml, which overrides a built-in named foo.
 type Loader struct {
@@ -41,6 +41,12 @@ func (l *Loader) List() []string {
 	seen := map[string]bool{}
 	for name := range builtinWorkflows() {
 		seen[name] = true
+	}
+	packs, _ := config.EnabledPacks()
+	for _, pack := range packs {
+		for name := range pack.Workflows {
+			seen[name] = true
+		}
 	}
 	for _, dir := range l.dirs() {
 		for _, name := range tomlNamesIn(dir) {
@@ -80,6 +86,12 @@ func (l *Loader) Load(name string) (Workflow, error) {
 			return wf, nil
 		} else if !os.IsNotExist(err) {
 			return Workflow{}, fmt.Errorf("load workflow %q: %w", name, err)
+		}
+	}
+	packs, _ := config.EnabledPacks()
+	for _, pack := range packs {
+		if data, ok := pack.Workflows[name]; ok {
+			return ParsePackWorkflow(name, data)
 		}
 	}
 	if wf, ok := builtinWorkflows()[name]; ok {
@@ -172,8 +184,24 @@ func loadTOMLWorkflow(path string) (Workflow, error) {
 	if err != nil {
 		return Workflow{}, err
 	}
+	return parseWorkflow(path, string(data))
+}
+
+// ParsePackWorkflow checks inline workflows with the file loader's schema.
+func ParsePackWorkflow(name, data string) (Workflow, error) {
+	if _, reserved := builtinWorkflows()[name]; reserved {
+		return Workflow{}, fmt.Errorf("reserved workflow %q", name)
+	}
+	wf, err := parseWorkflow(name+".toml", data)
+	if err == nil && wf.Name != name {
+		return Workflow{}, fmt.Errorf("workflow name must match %q", name)
+	}
+	return wf, err
+}
+
+func parseWorkflow(path, data string) (Workflow, error) {
 	var tw tomlWorkflow
-	metadata, err := toml.Decode(string(data), &tw)
+	metadata, err := toml.Decode(data, &tw)
 	if err != nil {
 		return Workflow{}, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
 	}

@@ -31,13 +31,14 @@ func (c *Config) ValidationProblems() []string {
 	}
 	var problems []string
 
-	names := make([]string, 0, len(c.MCP))
-	for name := range c.MCP {
+	servers := c.MCPServers()
+	names := make([]string, 0, len(servers))
+	for name := range servers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		entry := c.MCP[name]
+		entry := servers[name]
 		if entry.HasRemoteConfig() {
 			// Remote diagnostics use the transport's stricter name checks
 			// and credential-aware redaction in doctor.
@@ -137,13 +138,14 @@ func (c *Config) ValidationProblems() []string {
 	if c.StatusLine.IsEnabled() && c.StatusLine.TimeoutSec < 0 {
 		problems = append(problems, fmt.Sprintf("[statusline] timeout_sec %d is negative; the default of 2 is used", c.StatusLine.TimeoutSec))
 	}
+	hooks := c.HookSettings()
 	for _, group := range []struct {
 		name  string
 		hooks []HookConfig
 	}{
-		{"user_prompt_submit", c.Hooks.UserPromptSubmit},
-		{"pre_tool_use", c.Hooks.PreToolUse},
-		{"post_tool_use", c.Hooks.PostToolUse},
+		{"user_prompt_submit", hooks.UserPromptSubmit},
+		{"pre_tool_use", hooks.PreToolUse},
+		{"post_tool_use", hooks.PostToolUse},
 	} {
 		for i, hook := range group.hooks {
 			if strings.TrimSpace(hook.Command) == "" && (hook.Enabled == nil || *hook.Enabled) {
