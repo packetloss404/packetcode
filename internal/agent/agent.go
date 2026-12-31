@@ -81,6 +81,7 @@ type AgentEvent struct {
 // Run() is safe to call repeatedly but not concurrently — the conversation
 // is intrinsically serial.
 type Agent struct {
+	observeUsage  func(*provider.Usage)
 	requireUsage  bool
 	registry      *provider.Registry
 	toolRegistry  *tools.Registry
@@ -114,6 +115,10 @@ type ToolOutputStore interface {
 
 // Config bundles the agent's required dependencies.
 type Config struct {
+	// ObserveUsage runs synchronously before any tool can start work based on
+	// this response. A nil receipt means the provider did not confirm usage.
+	ObserveUsage func(*provider.Usage)
+
 	RequireUsage         bool // an outer budget (e.g. a workflow) requires receipts
 	Registry             *provider.Registry
 	Tools                *tools.Registry
@@ -153,6 +158,7 @@ func New(cfg Config) *Agent {
 		cfg.SugarCache.Privacy = provider.SugarPrivacyStandard
 	}
 	return &Agent{
+		observeUsage:  cfg.ObserveUsage,
 		requireUsage:  cfg.RequireUsage,
 		registry:      cfg.Registry,
 		toolRegistry:  cfg.Tools,
@@ -589,6 +595,9 @@ func (a *Agent) recordTurnUsage(prov provider.Provider, modelID, sessionID strin
 	_, native := prov.(*subq.Provider)
 	if u == nil || (!native && *u == (provider.Usage{})) {
 		if request.Unconfirmed {
+			if a.observeUsage != nil {
+				a.observeUsage(nil)
+			}
 			events <- AgentEvent{Type: EventUsageUnconfirmed, Text: UnconfirmedUsage}
 		}
 		target, err := a.session.UsageTarget(sessionID)
@@ -601,6 +610,9 @@ func (a *Agent) recordTurnUsage(prov provider.Provider, modelID, sessionID strin
 		return nil
 	}
 	quote, err := recordQuotedReceipt(a.session, sessionID, a.costTracker, prov, modelID, *u, request)
+	if a.observeUsage != nil {
+		a.observeUsage(u)
+	}
 	events <- AgentEvent{Type: EventUsageUpdate, Usage: *u, Quote: &quote}
 	return err
 }

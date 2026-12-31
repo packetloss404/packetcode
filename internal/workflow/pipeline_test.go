@@ -163,6 +163,9 @@ func TestPipelineRejectsRecoveryOfPartialOrUncertainFanOut(t *testing.T) {
 		{State: jobs.StateCompleted}, {State: jobs.StateFailed},
 	}}
 	require.True(t, recoverableReadFailure(step, attempt))
+	attempt.Err = &unconfirmedExitError{ids: []string{"grandchild"}}
+	require.False(t, recoverableReadFailure(step, attempt))
+	attempt.Err = nil
 	step.Agent.AllowWrite = true
 	require.False(t, recoverableReadFailure(step, attempt))
 	step.Agent.AllowWrite = false

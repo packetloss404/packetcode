@@ -351,6 +351,11 @@ go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview
   stop request. Check that both IDs appear at five seconds, the original
   failure survives and late results remain available. Check that an earlier
   exit ends the wait immediately and a stuck verifier prevents a retry.
+- In the [nested workflow tests](../internal/workflow/nested_test.go), run
+  `spawn_agent` through three generations with both settings of `wait`.
+  Verify that 14 + 14 + 7 tokens exhaust a 35-token budget, an exhausted
+  parent cannot start another job, and an asynchronous result stays
+  available. Stop the run after the parent returns and check the grandchild.
 - Press `f` on a running agent. Check that credentials split across
   chunks, reasoning and tool arguments stay out of this view and the
   foreground context. Complete the job while following and verify the

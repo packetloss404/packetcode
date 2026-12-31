@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -138,11 +139,11 @@ func (e *Engine) waitForConfirmation(ctx context.Context, r *Run) error {
 	return ctx.Err()
 }
 
-func (e *Engine) waitForRecovery(ctx context.Context, run *Run, st Step, attempt, remainingAgents, budget int, reason string, verifierOnly bool) error {
+func (e *Engine) waitForRecovery(ctx context.Context, run *Run, st Step, attempt int, reason string, verifierOnly bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := workflowBudgetError(run, budget); err != nil {
+	if err := run.group.BudgetError(); err != nil {
 		return err
 	}
 	needed := 1 // every recovery must still be verified
@@ -152,7 +153,7 @@ func (e *Engine) waitForRecovery(ctx context.Context, run *Run, st Step, attempt
 		}
 		needed += workAgents(st)
 	}
-	if remainingAgents < needed {
+	if run.group.RemainingAgents() < needed {
 		return fmt.Errorf("workflow agent cap reached: recovery for step %q requires %d agents", st.Name, needed)
 	}
 	run.requestConfirmation(Confirmation{
@@ -173,6 +174,10 @@ func workAgents(st Step) int {
 // Require known terminal outcomes for the entire read-only fan-out. A
 // partial spawn, cancellation, missing usage or lost job is not recoverable.
 func recoverableReadFailure(st Step, attempt AttemptResult) bool {
+	// Direct work may have finished while a descendant is still stopping.
+	if _, unconfirmed := errors.AsType[*unconfirmedExitError](attempt.Err); unconfirmed {
+		return false
+	}
 	if st.Agent.AllowWrite || len(attempt.JobIDs) != workAgents(st) || len(attempt.Agents) != len(attempt.JobIDs) {
 		return false
 	}

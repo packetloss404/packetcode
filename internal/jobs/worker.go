@@ -245,7 +245,12 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	approver := NewJobApprover(parentApprover, j.ID, j.AllowWrite)
 	policy := policyForWorkspace(permissionPolicy, workspaceOfJob(j, m.cfg.Root))
 
+	var observeUsage func(*provider.Usage)
+	if j.workflow != nil {
+		observeUsage = func(u *provider.Usage) { j.workflow.recordUsage(j.ID, u) }
+	}
 	a := agent.New(agent.Config{
+		ObserveUsage:         observeUsage,
 		RequireUsage:         req.RequireUsage,
 		AutoCompactThreshold: m.cfg.AutoCompactThreshold,
 		LoopDetection:        m.cfg.LoopDetection,

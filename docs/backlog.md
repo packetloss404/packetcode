@@ -8,8 +8,8 @@ and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main aw
 
 ## Agreed implementation order
 
-P1 items 1–4, 5a, 5b, 8 and 11 are implemented. Start with nested agent
-budgets and cancellation (5c), then take 6a–6c, followed by 7, 9 and 10.
+P1 items 1–4, 5a–5c, 8 and 11 are implemented. Start with background agent
+result delivery (6a), then take 6b, 6c, 7, 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -28,8 +28,8 @@ the issue locally before changing behavior.
 | 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | **Implemented.** The run binds its target before preview. A changed or missing target stops the next job before it queues. |
 | 5a | [First workflow failure](#2-workflow-cancellation-and-child-results) | **Implemented.** The step and run report the job that triggered sibling cancellation, even when a cancelled sibling appears first. |
 | 5b | [Bounded cancellation](#2-workflow-cancellation-and-child-results) | **Implemented.** Direct children share a five-second cancellation deadline. The run identifies outstanding jobs and preserves the original failure. |
-| 5c | [Nested agent budgets and cancellation](#2-workflow-cancellation-and-child-results) | Include grandchild usage in the run budget and propagate cancellation to every descendant. |
-| 6a | Background agent result delivery | Cancel collection before a child finishes. Keep its result available until the parent receives it. |
+| 5c | [Nested agent budgets and cancellation](#2-workflow-cancellation-and-child-results) | **Implemented.** Descendants share the run's agent and token limits and cancellation deadline. Each receipt counts once. |
+| 6a | [Background agent result delivery](#2-workflow-cancellation-and-child-results) | Cancel collection before a child finishes. Keep its result available until the parent receives it. |
 | 6b | [Review input](#built-in-review-evidence) | Give all four reviewers the requested diff and identify omissions. |
 | 6c | [Review synthesis](#built-in-review-evidence) | Preserve a finding and citation beyond the 280-byte display summary. Report any truncation. |
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
@@ -232,10 +232,12 @@ record the evidence.
   now check one five-second deadline across multiple children after user
   stop, parent cancellation or sibling failure. They also cover a late
   result, an exit during the grace period and a stuck verifier.
-- **5c.** Check [nested job ownership](../internal/jobs/manager.go). A child can
-  spawn work outside the workflow's budget and cancellation scope. Use a
-  parent, child and grandchild to verify that descendant usage counts
-  toward the same limit and stopping the run reaches the grandchild.
+- **5c. Implemented.** The [jobs manager](../internal/jobs/workflow.go)
+  assigns descendants to the same run as their parent. [Nested workflow
+  tests](../internal/workflow/nested_test.go) verify a 35-token boundary
+  across three generations with and without waiting for results. A stop
+  reaches a grandchild even after its parent finishes. Stuck descendants
+  share the five-second deadline and unrelated jobs stay active.
 - **6a.** Acknowledge a collected result only after the parent receives it. Cancel
   collection before releasing a child and verify its result remains available
   for the next authorized collection. Keep job visibility rules intact.

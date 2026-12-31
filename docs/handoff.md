@@ -47,12 +47,20 @@ failure. A job that exits in time is accounted for immediately. The run
 lists outstanding job IDs alongside the original error and starts no more
 work. A late result stays available in the jobs manager.
 
-**Next up is [P1 item 5c, nested agent budgets and cancellation](backlog.md#2-workflow-cancellation-and-child-results).**
+**[P1 item 5c, nested budgets and cancellation](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+At `c1ccb9a`, the [three-generation test](../internal/workflow/nested_test.go)
+started another step after spending its 35-token budget. A separate run
+completed while a grandchild was still working. The engine now waits for
+descendants without collecting their results. The run records each receipt
+before a tool can spawn another job. Cancelling the run reaches every
+generation and reports outstanding job IDs after five seconds.
+
+**Next up is [P1 item 6a, background agent result delivery](backlog.md#2-workflow-cancellation-and-child-results).**
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
-Check that a grandchild's usage counts against the workflow budget and
-that stopping the run reaches it. The local fixture for lost citations
-during review synthesis remains open under 6c.
+Cancel a collection while a child is running, then let it finish. Verify
+that the next authorized collection can still deliver its result. The
+local fixture for lost citations during review synthesis remains open under 6c.
 
 ## December 17 Savant review follow-up
 

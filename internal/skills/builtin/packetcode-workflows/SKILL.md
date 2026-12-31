@@ -134,9 +134,12 @@ cannot be raised by model output or nested work. Outside pipelines,
 verification failures can trigger automatic retries. Operational work
 failures fail the step immediately.
 
-Every work agent and verifier counts against the per-run 16-agent guard, the
-global job limits, and `workflow_token_budget`. An in-flight parallel fan-out may
-finish above the boundary; no later work starts once it is exhausted.
+Every work agent, verifier and nested agent counts against the per-run
+16-agent guard, global job limits and `workflow_token_budget`. Jobs already
+running may finish over the boundary. The workflow waits for descendants
+before advancing, even when the parent uses `spawn_agent` with `wait=false`.
+A stop request gives the whole run five seconds to drain. Check `/agents`
+for any jobs whose exit remains unconfirmed before repeating work.
 
 ## Commands
 

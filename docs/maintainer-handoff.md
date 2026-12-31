@@ -596,14 +596,15 @@ Follow the [P1 order](backlog.md#agreed-implementation-order).
 [ACP usage reporting](backlog.md#1-session-ownership-and-accounting),
 [workflow workspace identity](../internal/workflow/workspace_test.go),
 [first workflow failure reporting](../internal/workflow/engine_test.go),
-[bounded cancellation](../internal/workflow/cancellation_test.go) and
+[bounded cancellation](../internal/workflow/cancellation_test.go),
+[nested workflow limits](../internal/workflow/nested_test.go) and
 [parser cancellation checks](backlog.md#3-provider-reliability) are complete.
-Start with [nested agent budgets and cancellation](backlog.md#2-workflow-cancellation-and-child-results)
-(5c). Have a workflow agent spawn another job. Check that descendant usage
-counts exactly once and that stopping the run reaches every descendant.
-Keep the shared five-second cancellation deadline and report outstanding
-job IDs in `RunSnapshot.UnconfirmedJobIDs`. Test result delivery and review
-evidence separately (6a–6c).
+Start with [background agent result delivery](backlog.md#2-workflow-cancellation-and-child-results)
+(6a). Cancel the [collection tool](../internal/tools/collect_agent_results.go)
+before a child finishes. Check when the [jobs adapter](../internal/jobs/spawner_adapter.go)
+marks the result consumed. The next authorized collection should receive it
+exactly once. Keep parent and descendant visibility checks intact. Test
+review input and synthesis separately (6b–6c).
 Finish 7, 9 and 10 before [v0.10.0](backlog.md#release-v0100).
 Correct the offline manual's pipeline guidance during release preparation.
 

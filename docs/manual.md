@@ -1241,8 +1241,8 @@ can show `completed` while a later phase is still running. After a restart,
 use `/agents` to inspect the saved jobs from each phase. The workflow run
 view only lists runs started in the current process.
 
-After `/workflows stop`, the workflow waits up to five seconds for its
-direct jobs to finish. If the run reports an unconfirmed exit, the listed
+After `/workflows stop`, the workflow waits up to five seconds in total for
+its jobs and their descendants. If the run reports an unconfirmed exit, the listed
 job may still be running. Check `/agents` before repeating the work.
 
 A built-in `review` workflow is available immediately. User definitions live in `~/.packetcode/workflows/*.toml`; local project definitions live in `.packetcode/workflows/*.toml` and take precedence. Remote sessions load built-ins plus local user definitions; remote project workflow discovery is deferred so workflow loading does not block the TUI on SFTP.
@@ -1308,8 +1308,9 @@ max = 2
 ```
 
 Missing or malformed verdicts fail; they never count as success. A step with
-no verifier is shown as **unverified**, not passed. Every verifier and retry
-counts toward the workflow's agent and token budgets. See
+no verifier is shown as **unverified**, not passed. Every verifier, retry
+and nested agent counts toward the workflow's agent and token budgets.
+The step waits for nested agents even when their parent finishes first. See
 [Workflows](workflows.md) for the complete schema and verdict contract.
 
 ### Repeating work with loops

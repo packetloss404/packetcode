@@ -104,8 +104,9 @@ that step. The step and run report the job that triggered cancellation and
 its error. The job list stays in `fan_out` order.
 
 After a stop request, failure or timeout, the workflow waits up to five
-seconds in total for its direct jobs to finish. If any exit is unconfirmed,
-the run ends and lists those job IDs. No retry or later step starts, even
+seconds in total for all its jobs, including nested agents, to finish.
+If any exit is unconfirmed, the run ends and lists those job IDs.
+No retry or later step starts, even
 with `continue_on_error`. Those jobs may still be running. Check `/agents`
 for their latest state before starting replacement work.
 
@@ -230,12 +231,16 @@ absent `[retry]` block means no retries. A failed verifier's reason
 is appended to the next work prompt. The cap cannot be extended by model
 output or nested work.
 
-Every work agent and verifier counts toward the per-run 16-agent guard and the
-global job limits. Their input and output usage also counts toward the
-aggregate workflow token budget. Packetcode checks the boundary before each
-new attempt and before each verifier. A parallel fan-out already in flight may
-finish over the boundary, but no later work is spawned once exhaustion is
-observed.
+Work agents, verifiers and every job they spawn share the per-run 16-agent
+limit and the configured workflow token budget. The global job limits
+still apply. Each provider receipt counts once, whether the parent waits
+for a result or collects it later. Packetcode checks the budget before
+starting a nested job, another attempt or a verifier. Jobs already running
+may finish over the boundary.
+
+With `spawn_agent` and `wait = false`, the parent can continue working.
+The workflow waits for its descendants before advancing to verification
+or the next step. This wait leaves their results available for collection.
 
 In workflows without stages, operational work failures fail the step
 immediately and verification failures can trigger automatic retries.

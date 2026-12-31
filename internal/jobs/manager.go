@@ -143,8 +143,9 @@ type Config struct {
 // describe the spawning context; AllowWrite opts the new job into
 // destructive tools (write_file/patch_file/execute_command).
 type SpawnRequest struct {
-	Summarized   bool // a workflow will report successful results together
-	RequireUsage bool // aggregate workflow budget requires receipts even without a job budget
+	Workflow     *WorkflowGroup // only for direct workflow jobs, descendants inherit from the parent
+	Summarized   bool           // a workflow will report successful results together
+	RequireUsage bool           // aggregate workflow budget requires receipts even without a job budget
 	Prompt       string
 	ParentJobID  string
 	ParentDepth  int
@@ -1125,6 +1126,15 @@ func (m *Manager) spawn(req SpawnRequest, resubmitOf string) (Snapshot, *SpawnEr
 		return Snapshot{}, perr
 	}
 
+	group, perr := m.workflowForSpawnLocked(req)
+	if perr != nil {
+		m.mu.Unlock()
+		return Snapshot{}, perr
+	}
+	if group != nil && group.tokenBudget > 0 {
+		req.RequireUsage = true
+	}
+
 	previous, claim, perr := m.claimResubmitLocked(resubmitOf, workspace)
 	if perr != nil {
 		m.mu.Unlock()
@@ -1192,6 +1202,10 @@ func (m *Manager) spawn(req SpawnRequest, resubmitOf string) (Snapshot, *SpawnEr
 	// acquired the semaphore).
 	jobCtx, cancel := context.WithCancel(m.baseCtx)
 	m.jobs[id] = job
+	if group != nil {
+		job.workflow = group
+		group.addLocked(job)
+	}
 	if hasVerifyRoot {
 		m.verifyRoots[id] = verifyRoot
 	}
@@ -1445,6 +1459,9 @@ func (m *Manager) markTerminalCause(j *Job, newState State, cause AbandonCause, 
 		return
 	}
 	j.State = newState
+	if j.workflow != nil {
+		j.workflow.finishLocked()
+	}
 	if j.LastActivity == "cancelling" {
 		j.LastMessage = ""
 	}

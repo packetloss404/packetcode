@@ -182,6 +182,7 @@ func normalizeResultStatus(s ResultStatus) ResultStatus {
 // Manager owns the canonical Job; UI/test code should consume Snapshots
 // to avoid sharing mutable state.
 type Job struct {
+	workflow      *WorkflowGroup // runtime only, inherited by nested jobs
 	summarized    bool
 	boundProvider provider.Provider // runtime only, never persisted
 	ownerLease    string            // identity of the per-job lock file

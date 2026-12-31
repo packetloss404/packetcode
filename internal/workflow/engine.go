@@ -108,7 +108,7 @@ type Run struct {
 	approved     chan struct{}
 	cancel       context.CancelFunc
 	cancelled    bool
-	children     map[string]struct{}
+	group        *jobs.WorkflowGroup
 }
 
 // Start validates wf, registers a new run, and launches its driver goroutine
@@ -136,6 +136,9 @@ func (e *Engine) StartWithOptions(ctx context.Context, wf Workflow, opts RunOpti
 		ctx = context.Background()
 	}
 	driverCtx, cancel := context.WithCancel(ctx)
+	e.mu.Lock()
+	group := e.jobs.NewWorkflowGroup(driverCtx, e.maxAgents, e.tokenBudget)
+	e.mu.Unlock()
 
 	run := &Run{
 		ID:        newRunID(),
@@ -146,7 +149,7 @@ func (e *Engine) StartWithOptions(ctx context.Context, wf Workflow, opts RunOpti
 		StartedAt: time.Now().UTC(),
 		state:     RunPending,
 		cancel:    cancel,
-		children:  make(map[string]struct{}),
+		group:     group,
 	}
 	if len(wf.Stages) > 0 {
 		wf = freezePipeline(wf)
@@ -203,23 +206,17 @@ func (e *Engine) drive(ctx context.Context, run *Run, wf Workflow) {
 		e.emit(run)
 	}
 
-	e.mu.Lock()
-	maxAgents := e.maxAgents
-	tokenBudget := e.tokenBudget
-	e.mu.Unlock()
-
 	steps := map[string]string{} // bound step summaries for templating
-	spawned := 0
-	var firstErr error // first step error seen (fail-fast trigger and run error)
+	var firstErr error           // first step error seen (fail-fast trigger and run error)
 
 outer:
 	for pi, ph := range wf.Phases {
 		if len(run.stages) != 0 && pi == run.stages[run.stage-1].FirstPhase {
 			if pi > 0 {
-				if firstErr = workflowBudgetError(run, tokenBudget); firstErr != nil {
+				if firstErr = run.group.BudgetError(); firstErr != nil {
 					break
 				}
-				if spawned >= maxAgents {
+				if run.group.RemainingAgents() == 0 {
 					firstErr = fmt.Errorf("workflow agent cap reached before stage %d", run.stage)
 					break
 				}
@@ -231,7 +228,7 @@ outer:
 			}
 		}
 		for si, st := range ph.Steps {
-			if err := workflowBudgetError(run, tokenBudget); err != nil {
+			if err := run.group.BudgetError(); err != nil {
 				// Guarded like the ctx.Err() check below it. In a
 				// ContinueOnError phase firstErr may already hold the failure
 				// the user actually needs to see; overwriting it reports
@@ -248,7 +245,7 @@ outer:
 				}
 				break outer
 			}
-			sr := e.runStep(ctx, run, pi, si, st, wf.Inputs, steps, &spawned, maxAgents, tokenBudget)
+			sr := e.runStep(ctx, run, pi, si, st, wf.Inputs, steps)
 
 			// Expose this step's summaries to later steps.
 			steps[st.BindKey()] = summariesOf(sr)
@@ -289,30 +286,8 @@ outer:
 	e.emit(run)
 }
 
-// workflowTokens sums the input+output tokens every agent in the run has
-// reported so far, across every attempt and verifier.
 func workflowTokens(run *Run) int {
-	run.mu.Lock()
-	defer run.mu.Unlock()
-	total := 0
-	for _, phase := range run.phases {
-		for _, step := range phase.Steps {
-			if len(step.Attempts) == 0 {
-				for _, result := range step.Agents {
-					total += result.InputTokens + result.OutputTokens
-				}
-				continue
-			}
-			for _, attempt := range step.Attempts {
-				for _, result := range attempt.Agents {
-					total += result.InputTokens + result.OutputTokens
-				}
-				if attempt.Verifier != nil {
-					total += attempt.Verifier.InputTokens + attempt.Verifier.OutputTokens
-				}
-			}
-		}
-	}
+	total, _ := run.group.Usage()
 	return total
 }
 
@@ -324,8 +299,6 @@ func (e *Engine) runStep(
 	pi, si int,
 	st Step,
 	inputs, steps map[string]string,
-	spawned *int,
-	maxAgents, tokenBudget int,
 ) StepResult {
 	mode := normalizeMode(st.Mode)
 	verification := VerificationUnverified
@@ -340,7 +313,7 @@ func (e *Engine) runStep(
 	staged := len(run.stages) != 0
 	verifierOnly := false
 	for attemptNumber := 1; attemptNumber <= maxAttempts; attemptNumber++ {
-		if err := workflowBudgetError(run, tokenBudget); err != nil {
+		if err := run.group.BudgetError(); err != nil {
 			sr.Err = err
 			if st.Verify != nil {
 				sr.Verification = VerificationFailed
@@ -363,7 +336,7 @@ func (e *Engine) runStep(
 		if !verifierOnly {
 			attempt = e.runWorkAttempt(
 				ctx, run, st, inputs, steps, attemptNumber, lastVerifyReason,
-				spawned, maxAgents, tokenBudget > 0, progress,
+				progress,
 			)
 			sr.Agents = append([]jobs.Result(nil), attempt.Agents...)
 			sr.JobIDs = append([]string(nil), attempt.JobIDs...)
@@ -377,7 +350,7 @@ func (e *Engine) runStep(
 			}
 			publish()
 			if staged && attemptNumber < maxAttempts && recoverableReadFailure(st, attempt) {
-				sr.Err = e.waitForRecovery(ctx, run, st, attemptNumber+1, maxAgents-*spawned, tokenBudget, sr.VerifyReason, false)
+				sr.Err = e.waitForRecovery(ctx, run, st, attemptNumber+1, sr.VerifyReason, false)
 				if sr.Err == nil {
 					sr.Verification = VerificationPending
 					lastVerifyReason = ""
@@ -396,7 +369,7 @@ func (e *Engine) runStep(
 
 		// Work usage is now known. Refuse to launch a verifier when the work
 		// attempt already exhausted the approved aggregate budget.
-		if err := workflowBudgetError(run, tokenBudget); err != nil {
+		if err := run.group.BudgetError(); err != nil {
 			sr.Err = err
 			sr.Verification = VerificationFailed
 			sr.VerifyReason = err.Error()
@@ -410,7 +383,6 @@ func (e *Engine) runStep(
 		}
 		verifierResult, verifierID, verifierErr := e.runVerifier(
 			ctx, run, st, inputs, steps, workEvidence, workspaceForVerifier(sr.Agents), attemptNumber,
-			spawned, maxAgents, tokenBudget > 0,
 			func(id string) {
 				sr.Attempts[len(sr.Attempts)-1].VerifierJobID = id
 				publish()
@@ -450,8 +422,8 @@ func (e *Engine) runStep(
 			return sr
 		}
 		publish()
-		if verifierResult.UsageUnconfirmed && tokenBudget > 0 {
-			sr.Err = fmt.Errorf("step %q: verifier usage unconfirmed, stopping budgeted workflow", st.Name)
+		if _, usageErr := run.group.Usage(); usageErr != nil {
+			sr.Err = fmt.Errorf("step %q: verifier: %w", st.Name, usageErr)
 			publish()
 			return sr
 		}
@@ -468,7 +440,7 @@ func (e *Engine) runStep(
 				publish()
 				return sr
 			}
-			if err := e.waitForRecovery(ctx, run, st, attemptNumber+1, maxAgents-*spawned, tokenBudget, lastVerifyReason, verifierOnly); err != nil {
+			if err := e.waitForRecovery(ctx, run, st, attemptNumber+1, lastVerifyReason, verifierOnly); err != nil {
 				sr.Err = err
 				publish()
 				return sr
@@ -503,9 +475,6 @@ func (e *Engine) runWorkAttempt(
 	inputs, steps map[string]string,
 	attemptNumber int,
 	previousVerifyReason string,
-	spawned *int,
-	maxAgents int,
-	requireUsage bool,
 	onProgress func(AttemptResult),
 ) AttemptResult {
 	mode := normalizeMode(st.Mode)
@@ -521,10 +490,10 @@ func (e *Engine) runWorkAttempt(
 	} else {
 		items = []string{""}
 	}
-	if *spawned+len(items) > maxAgents {
+	if remaining := run.group.RemainingAgents(); len(items) > remaining {
 		attempt.Err = fmt.Errorf(
-			"workflow agent cap reached: step %q attempt %d would spawn %d agents, exceeding the limit of %d",
-			st.Name, attemptNumber, len(items), maxAgents,
+			"workflow agent cap reached: step %q attempt %d would spawn %d agents with %d remaining",
+			st.Name, attemptNumber, len(items), remaining,
 		)
 		return attempt
 	}
@@ -532,7 +501,7 @@ func (e *Engine) runWorkAttempt(
 	ids := make([]string, 0, len(items))
 	finish := func(cause error) AttemptResult {
 		attempt.JobIDs = ids
-		attempt.Agents, attempt.Err = e.waitAll(ctx, ids, cause, func(result jobs.Result) error {
+		attempt.Agents, attempt.Err = e.waitAll(ctx, run.group, ids, cause, func(result jobs.Result) error {
 			return e.agentOutcomeError(st.Name, "agent "+result.JobID, result)
 		})
 		return attempt
@@ -552,7 +521,6 @@ func (e *Engine) runWorkAttempt(
 			)
 		}
 		snap, spawnErr := e.spawn(run, jobs.SpawnRequest{
-			RequireUsage: requireUsage,
 			Summarized:   st.Agent.summarized,
 			Prompt:       prompt,
 			Provider:     st.Agent.Provider,
@@ -564,11 +532,7 @@ func (e *Engine) runWorkAttempt(
 			return finish(fmt.Errorf("step %q: spawn failed: %w", st.Name, spawnErr))
 		}
 		ids = append(ids, snap.ID)
-		(*spawned)++
 		attempt.JobIDs = append([]string(nil), ids...)
-		if run.registerChild(snap.ID) {
-			return finish(context.Canceled)
-		}
 		if onProgress != nil {
 			onProgress(attempt)
 		}
@@ -589,9 +553,6 @@ func (e *Engine) runVerifier(
 	workSummary string,
 	workspace verifierWorkspace,
 	attemptNumber int,
-	spawned *int,
-	maxAgents int,
-	requireUsage bool,
 	onStarted func(string),
 ) (jobs.Result, string, error) {
 	if err := ctx.Err(); err != nil {
@@ -600,11 +561,8 @@ func (e *Engine) runVerifier(
 	if st.Verify == nil {
 		return jobs.Result{}, "", fmt.Errorf("step %q: verifier is not configured", st.Name)
 	}
-	if *spawned+1 > maxAgents {
-		return jobs.Result{}, "", fmt.Errorf(
-			"workflow agent cap reached: verifier for step %q attempt %d would exceed the limit of %d",
-			st.Name, attemptNumber, maxAgents,
-		)
+	if run.group.RemainingAgents() == 0 {
+		return jobs.Result{}, "", fmt.Errorf("workflow agent cap reached before verifier for step %q attempt %d", st.Name, attemptNumber)
 	}
 	prompt, err := renderVerifyPrompt(st.Verify.Prompt, inputs, steps, workSummary, attemptNumber)
 	if err != nil {
@@ -613,7 +571,6 @@ func (e *Engine) runVerifier(
 	prompt += fmt.Sprintf("\n\nCompleted work for attempt %d:\n%s\n\n%s%s",
 		attemptNumber, workSummary, workspace.Framing, verifierContractInstruction(st.Verify.PassContract))
 	snap, spawnErr := e.spawn(run, jobs.SpawnRequest{
-		RequireUsage: requireUsage,
 		Prompt:       prompt,
 		Provider:     st.Verify.Provider,
 		Model:        st.Verify.Model,
@@ -628,14 +585,10 @@ func (e *Engine) runVerifier(
 	if spawnErr != nil {
 		return jobs.Result{}, "", fmt.Errorf("step %q: verifier spawn failed: %w", st.Name, spawnErr)
 	}
-	(*spawned)++
-	var cause error
-	if run.registerChild(snap.ID) {
-		cause = context.Canceled
-	} else if onStarted != nil {
+	if onStarted != nil {
 		onStarted(snap.ID)
 	}
-	results, err := e.waitAll(ctx, []string{snap.ID}, cause, func(result jobs.Result) error {
+	results, err := e.waitAll(ctx, run.group, []string{snap.ID}, nil, func(result jobs.Result) error {
 		return e.agentOutcomeError(st.Name, "verifier", result)
 	})
 	if len(results) == 0 {
@@ -692,17 +645,6 @@ func (e *Engine) verifierOutput(result jobs.Result) string {
 	return result.Summary
 }
 
-func workflowBudgetError(run *Run, tokenBudget int) error {
-	if tokenBudget <= 0 {
-		return nil
-	}
-	used := workflowTokens(run)
-	if used < tokenBudget {
-		return nil
-	}
-	return fmt.Errorf("workflow token budget exhausted: used %d tokens (budget %d)", used, tokenBudget)
-}
-
 func (e *Engine) publishStep(run *Run, pi, si int, sr StepResult) {
 	run.setStep(pi, si, cloneStepResult(sr))
 	e.emit(run)
@@ -750,7 +692,7 @@ func (err *unconfirmedExitError) Error() string {
 // waitAll joins children in declaration order. An initial error (such as a
 // partial spawn), the first failed result, a timeout or a stop request starts
 // one shared cancellation deadline. Later child results cannot replace the cause.
-func (e *Engine) waitAll(ctx context.Context, ids []string, cause error, outcome func(jobs.Result) error) ([]jobs.Result, error) {
+func (e *Engine) waitAll(ctx context.Context, group *jobs.WorkflowGroup, ids []string, cause error, outcome func(jobs.Result) error) ([]jobs.Result, error) {
 	if len(ids) == 0 {
 		return nil, cause
 	}
@@ -780,15 +722,20 @@ func (e *Engine) waitAll(ctx context.Context, ids []string, cause error, outcome
 	defer timer.Stop()
 	stop := ctx.Done()
 	draining := false
+	// Direct results belong to the workflow. A nested result belongs to
+	// its parent, so wait only for the group's terminal notification.
+	idle := group.Idle()
 collect:
-	for remaining := len(ids); remaining > 0; {
+	for remaining := len(ids); remaining > 0 || idle != nil; {
 		if cause != nil && !draining {
 			draining = true
 			stop = nil
 			timer.Reset(terminalDrainTimeout)
-			e.cancelJobs(ids)
+			group.CancelActive()
 		}
 		select {
+		case <-idle:
+			idle = nil
 		case r := <-reported:
 			remaining--
 			if r.ok {
@@ -824,8 +771,12 @@ collect:
 			missing = append(missing, id)
 		}
 	}
+	missing = append(missing, group.ActiveDescendants()...)
 	if len(missing) != 0 {
 		return results, &unconfirmedExitError{ids: missing, cause: cause}
+	}
+	if cause == nil {
+		_, cause = group.Usage()
 	}
 	return results, cause
 }
@@ -848,13 +799,12 @@ func (e *Engine) Cancel(id string) bool {
 	}
 	run.cancelled = true
 	cancel := run.cancel
-	ids := run.childIDsLocked()
 	run.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
 	}
-	e.cancelJobs(ids)
+	run.group.CancelActive()
 	e.emit(run)
 	return true
 }
@@ -1035,6 +985,7 @@ func (r *Run) setStep(pi, si int, sr StepResult) {
 
 func (e *Engine) spawn(run *Run, req jobs.SpawnRequest) (jobs.Snapshot, *jobs.SpawnError) {
 	req.Computer = run.Computer
+	req.Workflow = run.group
 	req.ExpectedWorkspace = &run.workspace
 	return e.jobs.Spawn(req)
 }
@@ -1042,30 +993,6 @@ func (e *Engine) spawn(run *Run, req jobs.SpawnRequest) (jobs.Snapshot, *jobs.Sp
 func workspaceFailure(err error) bool {
 	var spawnErr *jobs.SpawnError
 	return errors.As(err, &spawnErr) && (spawnErr.Code == "workspace_identity_mismatch" || spawnErr.Code == "workspace_unavailable")
-}
-
-// childIDsLocked returns every registered child. Caller holds r.mu.
-func (r *Run) childIDsLocked() []string {
-	ids := make([]string, 0, len(r.children))
-	for id := range r.children {
-		ids = append(ids, id)
-	}
-	return ids
-}
-
-// registerChild returns true when the run was already cancelled. Holding the
-// run lock closes the race with Cancel taking its child snapshot.
-func (r *Run) registerChild(id string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.children[id] = struct{}{}
-	return r.cancelled
-}
-
-func (e *Engine) cancelJobs(ids []string) {
-	for _, id := range ids {
-		e.jobs.Cancel(id)
-	}
 }
 
 func normalizeMode(m StepMode) StepMode {

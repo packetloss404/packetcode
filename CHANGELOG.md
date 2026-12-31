@@ -7,9 +7,11 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
-- A stuck job no longer holds a workflow open until its normal timeout after
-  cancellation. The workflow waits up to five seconds for its direct jobs
-  and lists any whose exit it could not confirm.
+- Nested agents now share the workflow's token and agent limits. The
+  workflow waits for them before advancing, even if their parent has finished.
+- Stopping a workflow reaches all its jobs, including nested agents. The
+  workflow waits up to five seconds in total and lists any jobs whose exit
+  it could not confirm.
 - When a parallel workflow job fails, the step and run now identify that job
   and show its error even if a cancelled sibling appears first in the list.
 - Changing a computer registration can no longer redirect a running

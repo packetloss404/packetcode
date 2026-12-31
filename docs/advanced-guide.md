@@ -340,7 +340,7 @@ workflow_token_budget = 0
 - `background_max_total` caps jobs created in one process run.
 - Empty background provider/model values inherit the active foreground pair.
 - `background_token_budget` is checked at completed provider/tool boundaries; `0` disables it.
-- `workflow_token_budget` prevents later steps from starting after the aggregate boundary. An already-running parallel step may finish above it.
+- `workflow_token_budget` includes work agents, verifiers and all their descendants. Once exhausted, it blocks new nested jobs, steps, retries and verifiers. Jobs already running may finish above it.
 
 A missing usage report stops a budgeted job or workflow before another
 generation, verifier or retry. A parent waiting for `spawn_agent` or
