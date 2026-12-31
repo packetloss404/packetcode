@@ -161,9 +161,13 @@ type SessionRenamer interface {
 // session/prompt results under "_packetcode".usage. Fields are additive;
 // clients must tolerate new ones.
 type SessionUsage struct {
-	// ContextTokens is the live context-window occupancy after the most
-	// recent turn (prompt + completion), not a cumulative total.
-	ContextTokens int `json:"contextTokens"`
+	// ContextTokens is current context occupancy. ContextEstimated is true
+	// when a local estimate contributes to that size.
+	ContextTokens    int  `json:"contextTokens"`
+	ContextEstimated bool `json:"contextEstimated"`
+	// UnconfirmedRequests counts requests without a final usage receipt
+	// across the session, including those with no local estimate.
+	UnconfirmedRequests int `json:"unconfirmedRequests"`
 	// TotalInput and TotalOutput are cumulative across the whole session.
 	TotalInput   int     `json:"totalInput"`
 	TotalOutput  int     `json:"totalOutput"`

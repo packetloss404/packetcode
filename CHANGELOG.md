@@ -7,6 +7,9 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Editors can now distinguish a measured zero from a missing usage report.
+  [ACP usage queries and prompt results](docs/advanced-guide.md#acp-server-surface)
+  flag estimated context and count requests without confirmed usage.
 - Approvals no longer open while you are typing, when the next `y`, `a` or
   `n` of a message could answer them. They wait behind an unsent draft with a
   notice above the composer. Press `Tab` to review them and keep the draft.
@@ -44,6 +47,11 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Added
 
+- The TUI checks for new releases automatically at most once a day. Use `/update check`,
+  `/update notes`, `/update` or `packetcode update` to check, read release
+  notes or install a signed update. The TUI can resume the saved chat
+  without replaying a prompt. Users on v0.9.1 or earlier need to run the
+  installer once more to get the [updater](docs/releases.md#self-updates).
 - Native undo backups have a configurable 128 MiB budget per session.
   Over-budget edits stop before changing files and preserve undo history.
 - The foreground `doctor` tool reports sanitized startup settings without

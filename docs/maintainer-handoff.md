@@ -1,6 +1,6 @@
 # Packetcode Maintainer Handoff
 
-Updated 2026-12-17
+Updated 2026-12-30
 
 ## December 2026 state
 
@@ -19,8 +19,14 @@ adds three fixes in [`b51e824`](https://github.com/packetloss404/packetcode/comm
 Failed saves no longer publish the affected session, tally or registry
 changes. A unique literal patch match wins over a different normalized
 location. Invalid image and plan drafts stay queued for review.
-The next issue is **ACP renames reverting on autosave**. Cross-process
-write conflicts also remain open.
+
+Open ACP chats now rename through their active manager (`bd24d9e`).
+Concurrent chat writers detect conflicts and retain unsent drafts
+(`4d00af7`, `8c97857`). Shared saves preserve other windows' cost records,
+settings, skill approvals and computer registrations (`d9bde2b`).
+The [signed updater](releases.md#self-updates) is implemented (`17cdd57`,
+`b872ad9`). Native update and rollback checks remain part of
+[v0.10.0 preparation](backlog.md#release-v0100).
 
 ### PacketCode v0.9.1
 
@@ -81,12 +87,13 @@ adapter. Keep the custom gateway path independent.
 
 **December 17 live evidence.** On the [pilot route](research/subq-tooling.md#live-subq-dispatch),
 authenticated discovery and smaller generations succeeded over HTTP/2.
-The native adapter forces HTTP/1 to prevent transparent retries. Delivery
+The native adapter then forced HTTP/1 to prevent transparent retries. Delivery
 of its generation requests was uncertain on that route. The separate
 HTTP/2 [component review](research/subq-tooling.md#completed-coverage)
 returned 52 usage receipts with zero cached input. Those results leave
-native transport reliability, cache hits, billed cost, quota and effective
-capacity near 4M open. Preserve the no-replay rule when testing negotiation.
+live delivery, cache hits, billed cost, quota and effective capacity near 4M
+open. [The subsequent fix](backlog.md#subq-delivery-and-multiline-input)
+negotiates HTTP/2 and HTTP/1.1 with offline no-replay coverage.
 Use offline fixtures unless a new live run is explicitly authorized.
 
 [v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)
@@ -578,16 +585,22 @@ documented count and `TestEmbeddedCatalogBoundaries`. Review the affected adapte
 The session estimate may be partial. Statusline JSON exposes `cost.unpriced`,
 ACP session summaries and usage expose `costUnpriced`, and a waited job's
 tool metadata exposes `cost_unpriced`. Each flag qualifies the adjacent USD
-amount. Missing usage reports are tracked separately from missing rates.
+amount. [ACP usage queries and prompt results](advanced-guide.md#acp-server-surface)
+also report `contextEstimated` for the current context and
+`unconfirmedRequests` for the whole session. Missing receipts are independent
+of missing rates.
 
 ## Recommended Next Work
 
-Follow the [P1 order](backlog.md#p1-reliability-and-correctness).
-Start with [ACP rename and usage](../cmd/packetcode/acp.go), concurrent
-session protection and shared cost and configuration writes in parallel.
-Complete workflow items 4–6, then tool and provider items 7–10 before
-[v0.10.0](backlog.md#release-v0100). See the [Savant checks](backlog.md#savant-review-follow-up)
-for regression cases. [P2](backlog.md#p2-product-improvements) starts with Zed.
+Follow the [P1 order](backlog.md#agreed-implementation-order).
+[ACP usage reporting](backlog.md#1-session-ownership-and-accounting) is
+implemented. Fix the [skipped parser test](backlog.md#3-provider-reliability)
+(8) next. Start [workflow work](backlog.md#2-workflow-cancellation-and-child-results)
+with workspace identity (4). Keep cancellation, budgets and result delivery
+separately testable (5a–6c). Finish 7, 9 and 10 before [v0.10.0](backlog.md#release-v0100).
+Correct the offline manual's pipeline guidance during release preparation.
+
+[P2](backlog.md#p2-product-improvements) starts with Zed.
 Evaluate [the browser proposal](backlog.md#p3-evaluations-and-design-decisions)
 alongside that test. Continue [v1 readiness](backlog.md#parallel-v1-work) in parallel.
 

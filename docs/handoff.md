@@ -1,16 +1,32 @@
 # Audit handoff
 
-**December 17 update.** The [ACP input review](audit/acp-stdio-2026-12-17.md)
-answers U1 and F-09 for the current PacketBench desktop path. PacketBench
-retired the ACP client. An external ACP launcher must keep stdin private.
+## December 30 backlog review
+
+**[P1 item 1, ACP usage](backlog.md#1-session-ownership-and-accounting) is implemented.**
+At `d9bde2b`, a measured zero and a missing provider receipt produced identical
+ACP usage. `TestACPUsageDistinguishesMeasuredZeroFromMissingReceipt` now
+checks both cases. A three-turn macOS test of the CLI with a local provider
+confirmed that the prompt result and the usage query agreed. When the middle
+turn lacked a receipt, the estimate stayed out of the totals. The last turn
+cleared the estimate flag and kept the count of one unconfirmed request.
+
+Open-session rename (`bd24d9e`), concurrent chat protection and shared saves
+are on main. The [signed updater](releases.md#self-updates) is implemented.
+Keep native updater checks and the offline manual correction in
+[release preparation](backlog.md#release-v0100).
+
+**Next up is [P1 item 8, the skipped parser test](backlog.md#3-provider-reliability).**
+Then follow the [implementation order](backlog.md#agreed-implementation-order)
+and [maintainer handoff](maintainer-handoff.md#recommended-next-work)
+for the [workflow checks](backlog.md#2-workflow-cancellation-and-child-results).
+Local fixtures reproduced a changed target between stages, a cancelled sibling
+hiding the first failure and lost citations during review synthesis.
 
 ## December 17 Savant review follow-up
 
-**Resume with [ACP session ownership](backlog.md#1-session-ownership-and-accounting).**
-Rename an open chat, submit a prompt, then reload it. The current rename
-uses a second manager, so the active owner's next save can restore the old
-name. The [maintainer handoff](maintainer-handoff.md#recommended-next-work)
-points to the same [ordered backlog](backlog.md#savant-review-follow-up).
+**December 17 update.** The [ACP input review](audit/acp-stdio-2026-12-17.md)
+answers U1 and F-09 for the current PacketBench desktop path. PacketBench
+retired the ACP client. An external ACP launcher must keep stdin private.
 
 **Completed on main.** [`b51e824`](https://github.com/packetloss404/packetcode/commit/b51e8241ce23f59220923be114efc83b0d92ffd9)
 covers failed-save publication, literal patch matching and retention of

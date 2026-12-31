@@ -676,6 +676,22 @@ skill index/tool path as the TUI runtime. User-invocable skills are not yet
 listed in `_packetcode/commands/list`; that catalogue currently contains
 Markdown prompt commands only.
 
+Editors can query `_packetcode/sessions/usage` or read `result._packetcode.usage`
+on a successful `session/prompt`. Both return the same saved session counters.
+
+- `contextTokens` is the current context size. `contextEstimated` is true if
+  any part of that size comes from a local estimate. Estimates never increase
+  `totalInput`, `totalOutput` or `costUsd`.
+- `unconfirmedRequests` counts requests without a confirmed usage report
+  across the session. A measured zero leaves the count unchanged. A missing
+  report increases it even when no estimate is available. A later measured
+  turn can clear `contextEstimated` while the count stays positive.
+- `costUnpriced` indicates missing price information. Check it separately
+  from missing usage.
+
+The server sends `contextEstimated` and `unconfirmedRequests` even when they
+are `false` and `0`. Older servers can omit both fields.
+
 ## 12. Hooks and Statusline
 
 Hooks and custom statusline commands run as your user in the project root: PowerShell on Windows and `sh -c` elsewhere. Treat their configuration as executable code.

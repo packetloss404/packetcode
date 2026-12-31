@@ -540,9 +540,20 @@ func (r *staticUsageReader) sessions() []string {
 	return append([]string(nil), r.seen...)
 }
 
+func TestSessionUsageReportsZeroQualifiers(t *testing.T) {
+	// Older servers omit these fields entirely.
+	data, err := json.Marshal(SessionUsage{})
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	assert.Equal(t, "false", string(fields["contextEstimated"]))
+	assert.Equal(t, "0", string(fields["unconfirmedRequests"]))
+}
+
 func TestServerSessionsUsageExtension(t *testing.T) {
 	reader := &staticUsageReader{usage: SessionUsage{
 		ContextTokens: 41234, TotalInput: 82000, TotalOutput: 12000, CostUSD: 1.84,
+		ContextEstimated: true, UnconfirmedRequests: 2,
 	}}
 	client := newTestClientConfigured(t, blockingFactory{}, func(s *Server) { s.SetUsageReader(reader) })
 	defer client.close()
@@ -563,6 +574,8 @@ func TestServerSessionsUsageExtension(t *testing.T) {
 	reply := client.receiveID(2)
 	usage := object(t, reply["result"])
 	assert.Equal(t, json.Number("41234"), usage["contextTokens"])
+	assert.Equal(t, true, usage["contextEstimated"])
+	assert.Equal(t, json.Number("2"), usage["unconfirmedRequests"])
 	assert.Equal(t, json.Number("82000"), usage["totalInput"])
 	assert.Equal(t, json.Number("12000"), usage["totalOutput"])
 	assert.Equal(t, json.Number("1.84"), usage["costUsd"])
@@ -627,6 +640,7 @@ func TestServerPromptResultCarriesUsage(t *testing.T) {
 	workspace := t.TempDir()
 	reader := &staticUsageReader{usage: SessionUsage{
 		ContextTokens: 500, TotalInput: 900, TotalOutput: 100, CostUSD: 0.25,
+		ContextEstimated: true, UnconfirmedRequests: 1,
 	}}
 	factory := &nativeTestFactory{dir: t.TempDir(), provider: &scriptedProvider{}}
 	client := newTestClientConfigured(t, factory, func(s *Server) { s.SetUsageReader(reader) })
@@ -665,6 +679,8 @@ func TestServerPromptResultCarriesUsage(t *testing.T) {
 	assert.Equal(t, "end_turn", result["stopReason"])
 	usage := object(t, object(t, result["_packetcode"])["usage"])
 	assert.Equal(t, json.Number("500"), usage["contextTokens"])
+	assert.Equal(t, true, usage["contextEstimated"])
+	assert.Equal(t, json.Number("1"), usage["unconfirmedRequests"])
 	assert.Equal(t, json.Number("900"), usage["totalInput"])
 	assert.Equal(t, json.Number("100"), usage["totalOutput"])
 	assert.Equal(t, json.Number("0.25"), usage["costUsd"])

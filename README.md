@@ -1035,6 +1035,9 @@ are not all under the same terms as packetcode.
 
 ## MCP, Hooks, Themes, and Statusline
 
+- Connect an editor with [`packetcode acp`](docs/advanced-guide.md#acp-server-surface).
+  Usage queries and prompt results flag estimated context and count requests
+  without confirmed usage.
 - Configure a local stdio server under `[mcp.<name>]` or use the complete
   [Streamable HTTP example](docs/mcp.md#streamable-http) under
   `[mcp.<name>.http]`. Both expose `<server>__<tool>` aliases.

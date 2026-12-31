@@ -2,13 +2,14 @@
 
 Updated 2026-12-30 after [v0.9.1](../CHANGELOG.md#091---2026-12-17).
 The [previous 19 items and SSH fix](#shipped-in-v090) shipped in v0.9.0.
-The [ten earlier P2s and shared saves](#implemented-since-v091), [Savant fixes](#savant-fixes-on-main),
-[terminal changes](supported-terminals.md#geometry) and [SubQ and composer fixes](#subq-delivery-and-multiline-input)
-are on main awaiting release.
+The [ten earlier P2s, shared saves and signed updater](#implemented-since-v091),
+[Savant fixes](#savant-fixes-on-main), [terminal changes](supported-terminals.md#geometry)
+and [SubQ and composer fixes](#subq-delivery-and-multiline-input) are on main awaiting release.
 
 ## Agreed implementation order
 
-P1 items 2 and 3 are on main. Finish item 1, then take 4–6, then 7–11.
+P1 items 1–3 and 11 are implemented. Fix the skipped parser test (8)
+next, then take workflow items 4–6, followed by 7, 9 and 10.
 Target **v0.10.0** after the P1 checks pass. Continue with [P2](#p2-product-improvements)
 and [P3](#p3-evaluations-and-design-decisions). Run [v1 readiness work](#parallel-v1-work)
 alongside these batches.
@@ -19,26 +20,36 @@ The [Savant review](#savant-review-follow-up) records what was reproduced
 and how to verify each fix. For findings based on source inspection, reproduce
 the issue locally before changing behavior.
 
-| Order | Work | Acceptance check |
+| ID | Work | Acceptance check |
 | --- | --- | --- |
-| 1 | [ACP session usage](#1-session-ownership-and-accounting) | The rename fix is on main. Distinguish estimated usage, missing receipts and measured zero. |
+| 1 | [ACP session usage](#1-session-ownership-and-accounting) | **Implemented.** Open chats retain renames. Usage queries and prompt results distinguish estimated context, missing receipts and measured zero. |
 | 2 | Concurrent session protection | **Done on main.** Two writers must preserve both messages or report a conflict while retaining the unsaved draft. |
 | 3 | Shared cost and configuration writes | **Done on main.** Serialize ledger updates and resets so concurrent writes cannot silently lose receipts. Sugar sign-in must leave a concurrent SubQ effort change intact. |
 | 4 | [Workflow workspace identity](#2-workflow-cancellation-and-child-results) | Changing a computer registration must never redirect a later step, retry or verifier. |
-| 5 | [Workflow cancellation and budgets](#2-workflow-cancellation-and-child-results) | Keep the first failure visible. Enforce the run's budget and cancellation across nested agents. Bound the wait for jobs to stop. |
-| 6 | Background agent result delivery and [review evidence](#built-in-review-evidence) | Keep results available until the parent receives them. Give reviewers the actual diff and preserve findings and citations through synthesis. |
+| 5a | [First workflow failure](#2-workflow-cancellation-and-child-results) | Report the failure that triggered cancellation even when a cancelled sibling appears first. |
+| 5b | Bounded cancellation | Stop waiting for a stuck child within a tested deadline and identify jobs whose exit is unconfirmed. |
+| 5c | Nested agent budgets and cancellation | Include grandchild usage in the run budget and propagate cancellation to every descendant. |
+| 6a | Background agent result delivery | Cancel collection before a child finishes. Keep its result available until the parent receives it. |
+| 6b | [Review input](#built-in-review-evidence) | Give all four reviewers the requested diff and identify omissions. |
+| 6c | [Review synthesis](#built-in-review-evidence) | Preserve a finding and citation beyond the 280-byte display summary. Report any truncation. |
 | 7 | [Attachment and approval enforcement](#4-tool-boundaries-and-mcp) | Check the resolved file before attaching it. Recheck the final arguments after an approval edit and block any denied command. |
 | 8 | [Stream cancellation](#3-provider-reliability) | Make the skipped parser test deterministic and prove the parser exits when the consumer stops reading. [SubQ transport is complete](#subq-delivery-and-multiline-input). |
 | 9 | Reasoning history on provider switches | Replay reasoning only when its origin is known and the destination supports it. |
-| 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | Accept editor-supplied stdio definitions, discover tools beyond page one, bound repeated cursors and verify process cleanup. |
-| 11 | Signed self-updater for v0.10.0 | Check GitHub Releases in the background at most daily. Show a quiet notification, support `/update`, `/update check`, `/update notes` and `packetcode update`. Verify signed downloads, preserve the previous executable on failure and restart into the same saved chat without replaying a prompt. |
+| 10 | [MCP reliability and ACP compatibility](#4-tool-boundaries-and-mcp) | Accept stdio definitions with an omitted transport type. Follow stdio tool pages, bound repeated cursors and verify process cleanup. |
+| 11 | [Signed self-updater](releases.md#self-updates) | **Implemented on main.** Native installation, rollback and restart checks remain part of [release verification](#release-v0100). |
 
 ### Release v0.10.0
 
-Include the unreleased work above and the P1 fixes. Apply the
-[P0 publication gate](testing.md#publication-gate) to this and every release.
-Run native checks locally on Windows, macOS and Linux at the same clean
-commit, then verify the signed downloads and installers.
+- Correct the [offline manual](packetcode-manual.html) before release. Its
+  workflow prose and feature table still call [pipeline stages](workflows.md#pipeline-stages)
+  unshipped despite documenting `[[stages]]` and `/workflows confirm`.
+- Apply the [P0 publication gate](testing.md#publication-gate) to this and every
+  release. Run native checks on Windows, macOS and Linux at the same clean
+  commit, then verify the signed downloads and installers.
+- Exercise the [updater](releases.md#self-updates) on each platform. Verify
+  rollback on failure and saved-chat restart without replaying a prompt.
+  Check that session restrictions survive or automatic restart is withheld.
+  Users on v0.9.1 and earlier need one more installer run.
 
 ## P2 product improvements
 
@@ -61,7 +72,7 @@ follow the session, workflow and provider visibility improvements.
 | 11 | [MCP resources and diagnostics](#mcp-and-extensions) | Bound untrusted resource content and surface timeouts, crashes and reconnects consistently. |
 | 12 | [Skill arguments and ACP discovery](#skill-ecosystem-gaps--found-2026-08-30) | Support indexed arguments and expose invocable skills through the ACP command catalog. |
 | 13 | Declarative extension packs | Install, list and enable packs of commands, MCP servers, hooks, themes and workflows. |
-| 14 | [Workflow templates and documentation](#agents-loops-and-workflows) | Correct the offline manual's conflicting pipeline guidance and expand the library of versioned examples. |
+| 14 | [Workflow templates](#agents-loops-and-workflows) | Expand the library of versioned workflow examples. |
 | 15 | [SSH reuse and shared worktrees](#packet-computers) | Reuse connections without replaying writes or commands. Define how workflow steps share changes. |
 | 16 | [Provider verification](#providers-and-local-models) and [native token counts](#context-and-cost-efficiency) | Check OpenRouter metadata on the first request. Verify SubQ usage, caching and billing with authorization. Extend preflight only where the count matches the request. |
 | 17 | Model controls and provider diagnostics | Add MiniMax reasoning controls, verify LM Studio tool use and explain Sugar runtime fallback. |
@@ -153,6 +164,10 @@ follow the session, workflow and provider visibility improvements.
     chat reports a conflict. The others change what is on disk, not the copy
     each process loaded. Tests cover independent writers, resets, revoked
     skills, failed saves and settings changed during Sugar sign-in.
+12. **[Signed self-updates](releases.md#self-updates).** `17cdd57` and
+    `b872ad9` added daily checks, release notes and installation from the
+    TUI and CLI. Local tests cover signature checks, failed replacement,
+    repeated updates and saved-chat restart with permission limits.
 
 ### Savant fixes on main
 
@@ -184,31 +199,38 @@ remains open.
 ## Savant review follow-up
 
 These checks support the [P1 queue](#p1-reliability-and-correctness).
-Follow the order in that table. The [December 17 handoff](handoff.md#december-17-savant-review-follow-up),
+Follow the [implementation order](#agreed-implementation-order). The [December 17 handoff](handoff.md#december-17-savant-review-follow-up),
 [pilot](research/subq-tooling.md#fixes-to-prioritize) and
 [component review](research/subq-tooling.md#checks-reproduced-on-the-pinned-revision)
 record the evidence.
 
 ### 1. Session ownership and accounting
 
-- Carry estimated context and unconfirmed request counts through ACP usage
-  and prompt results. Compare a measured zero with a missing receipt.
+- [ACP usage](advanced-guide.md#acp-server-surface) now includes
+  `contextEstimated` and `unconfirmedRequests`. The [saved-session test](../cmd/packetcode/acp_test.go)
+  compares measured zero, missing usage with and without an estimate, and a
+  later confirmed zero. The [protocol tests](../internal/acp/server_test.go)
+  check both the usage query and the prompt result.
 - ACP rename, concurrent chats and shared cost and settings writes are
   [on main](#implemented-since-v091).
 
 ### 2. Workflow cancellation and child results
 
-- Bind the workspace identity at run start and check every step, retry and
+- **4.** Bind the workspace identity at run start and check every step, retry and
   verifier against it. Changing a computer registration between stages must
-  never redirect a later job.
-- Preserve the failure that triggered sibling cancellation regardless of
-  display order. Test a middle child failing first. Add a stuck-child test
-  to bound the wait after cancellation and report any unconfirmed outcome.
-- Check [nested job ownership](../internal/jobs/manager.go). A child can
+  never redirect a later job. In a local fixture at `d9bde2b`, stage two
+  ran on the replacement while the run still displayed the original target.
+- **5a.** Preserve the failure that triggered sibling cancellation. The
+  [fan-out test](../internal/workflow/engine_test.go) already fails the middle
+  child. Assert the reported cause too. It named the first cancelled sibling
+  in the local fixture.
+- **5b.** Add a stuck-child test to bound the wait after cancellation and
+  report any unconfirmed outcome.
+- **5c.** Check [nested job ownership](../internal/jobs/manager.go). A child can
   spawn work outside the workflow's budget and cancellation scope. Use a
   parent, child and grandchild to verify that descendant usage counts
   toward the same limit and stopping the run reaches the grandchild.
-- Acknowledge a collected result only after the parent receives it. Cancel
+- **6a.** Acknowledge a collected result only after the parent receives it. Cancel
   collection before releasing a child and verify its result remains available
   for the next authorized collection. Keep job visibility rules intact.
 
@@ -217,21 +239,25 @@ record the evidence.
 Two gaps affect P1 item 6. Fix these in the existing four-agent review
 before evaluating the separate [Repository Review proposal](#5-product-proposals).
 
-- [`/workflows run review`](../internal/workflow/loader.go) can give
+- **6b.** [`/workflows run review`](../internal/workflow/loader.go) can give
   read-only reviewers a label such as “the staged diff” without the patch
   or a Git command tool. Reuse [`/review`'s bounded diff](../internal/app/slashcmd_review.go).
   In a checkout with staged and unstaged changes, verify all four reviewers
   receive the requested changes and can identify omitted content.
-- Both paths pass [job summaries](../internal/jobs/worker.go) capped at
+- **6c.** Both paths pass [job summaries](../internal/jobs/worker.go) capped at
   280 bytes per reviewer to synthesis. Keep the short display summary and
   supply bounded review evidence separately. Place a finding and a file
   citation beyond byte 280 and verify both reach synthesis. Report truncation.
+  In both local fixtures all four early findings arrived and all four late
+  citations were missing.
 
 ### 3. Provider reliability
 
-- Make [the parser cancellation test](../internal/provider/openaicompat/cancel_leak_test.go)
-  observe a running parser deterministically. Fail if the fixture cannot
-  establish that condition. Verify the parser exits when the consumer stops.
+- [The parser cancellation test](../internal/provider/openaicompat/cancel_leak_test.go)
+  looks for `openaicompat.parseSSE` in the stack. The method is now
+  `openaicompat.(*Client).parseSSE`. Correcting the name in a temporary test
+  overlay passed ten times on macOS. Make the fixture observe a blocked send
+  deterministically, fail if setup fails and verify exit without draining.
 - Keep the [SubQ no-replay checks](#subq-delivery-and-multiline-input) in
   the offline suite. The parser cancellation check above remains independent.
 - Test provider switches using synthetic history. Only replay stored
@@ -243,9 +269,8 @@ before evaluating the separate [Repository Review proposal](#5-product-proposals
   allowed-looking alias cannot attach a protected file. Run configured
   pre-tool checks on the final approved arguments and verify an edited
   denied command never executes.
-- A local executable test found that the [ACP parser](../internal/acp/server.go)
-  rejected editor-supplied stdio MCP definitions. Before the Zed test,
-  cover an omitted transport type and explicit `stdio`. Preserve command
+- The [ACP parser](../internal/acp/server.go) accepts explicit `stdio` but
+  rejects an omitted transport type. Cover both before the Zed test. Preserve command
   and environment validation, reject unsupported transports and distinguish
   an absent server list from an explicitly empty one.
 - A two-page fixture exposed only page one in [stdio MCP discovery](../internal/mcp/client.go).
@@ -355,12 +380,8 @@ commands and [usage tracking](manual.md#cost) for accounting limits.
 
 ## Agents, Loops, and Workflows
 
-- Reconcile the [offline manual](packetcode-manual.html) with the
-  [pipeline guide](workflows.md#pipeline-stages). The manual explains
-  `[[stages]]` and `/workflows confirm` but also calls stages unshipped.
-  Correct both the workflow prose and feature table. Keep the broader
-  example library listed as future work.
-- Add a broader versioned example workflow library.
+- Expand the versioned workflow example library. The offline manual correction
+  is part of [v0.10.0 preparation](#release-v0100).
 - **Ruled 2026-08-14: packetcode does not resume jobs across a restart.** Durable
   execution after the originating app closes belongs to PacketAgent, so PCMP9 is
   cut rather than deferred. An interrupted job can be explicitly re-run via

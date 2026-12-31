@@ -382,11 +382,13 @@ func (r *packetUsageReader) ReadUsage(sessionID string) (acp.SessionUsage, error
 		return acp.SessionUsage{}, err
 	}
 	return acp.SessionUsage{
-		ContextTokens: loaded.TokenUsage.ContextTokens,
-		TotalInput:    loaded.TokenUsage.TotalInput,
-		TotalOutput:   loaded.TokenUsage.TotalOutput,
-		CostUSD:       loaded.Cost.TotalUSD,
-		CostUnpriced:  loaded.Cost.Unpriced,
+		ContextTokens:       loaded.TokenUsage.ContextTokens,
+		ContextEstimated:    loaded.TokenUsage.ContextEstimated,
+		UnconfirmedRequests: loaded.TokenUsage.UnconfirmedRequests,
+		TotalInput:          loaded.TokenUsage.TotalInput,
+		TotalOutput:         loaded.TokenUsage.TotalOutput,
+		CostUSD:             loaded.Cost.TotalUSD,
+		CostUnpriced:        loaded.Cost.Unpriced,
 	}, nil
 }
 

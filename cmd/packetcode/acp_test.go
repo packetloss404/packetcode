@@ -114,6 +114,36 @@ func TestServerUsageReaderReadsPersistedSession(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestACPUsageDistinguishesMeasuredZeroFromMissingReceipt(t *testing.T) {
+	dir := t.TempDir()
+	manager := session.NewManager(dir)
+	chat, err := manager.New("subq", "subq-savant-1.4")
+	require.NoError(t, err)
+	reader := &packetUsageReader{dir: dir}
+	read := func() acp.SessionUsage {
+		t.Helper()
+		usage, err := reader.ReadUsage(chat.ID)
+		require.NoError(t, err)
+		return usage
+	}
+
+	require.NoError(t, manager.UpdateRequestUsage(provider.Usage{}, 1, 1,
+		session.RequestContext{Measured: true, EstimatedInput: 42}))
+	require.Equal(t, acp.SessionUsage{}, read())
+
+	require.NoError(t, manager.RecordEstimatedContext(session.RequestContext{Unconfirmed: true}))
+	require.Equal(t, acp.SessionUsage{UnconfirmedRequests: 1}, read())
+
+	require.NoError(t, manager.RecordEstimatedContext(session.RequestContext{
+		Unconfirmed: true, EstimatedInput: 42, EstimatedOutput: 3,
+	}))
+	require.Equal(t, acp.SessionUsage{ContextTokens: 45, ContextEstimated: true, UnconfirmedRequests: 2}, read())
+
+	// A later receipt replaces the estimate but cannot confirm earlier requests.
+	require.NoError(t, manager.UpdateRequestUsage(provider.Usage{}, 1, 1, session.RequestContext{Measured: true}))
+	require.Equal(t, acp.SessionUsage{UnconfirmedRequests: 2}, read())
+}
+
 func TestServerModelCatalogEnumeratesConfiguredProviders(t *testing.T) {
 	cfg := config.Default()
 	cfg.Providers = map[string]config.ProviderConfig{
