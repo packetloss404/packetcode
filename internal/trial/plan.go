@@ -191,7 +191,10 @@ func Preview(ctx context.Context, root string, cfg *config.Config, opts Options,
 	fmt.Fprintf(out, "Base       %s\nCandidate  %s\nRun twice  %s\n", p.base.Commit, p.candidate.Commit, p.command)
 	fmt.Fprintf(out, "%s %s/%s · %ds per side · policy %s · sandbox %s · module downloads off\n", p.goVersion, runtime.GOOS, runtime.GOARCH, opts.Timeout, p.decision.Decision, p.profile)
 	fmt.Fprintf(out, "Go executable SHA256 %s\n", p.goDigest)
-	fmt.Fprintf(out, "%d matching test and fixture files · %d guards · expected baseline phrase %t\n", len(p.inputs), len(opts.Guards), opts.Expect != "")
+	fmt.Fprintf(out, "Matching test and fixture files · %d\nGuard tests · %d\n", len(p.inputs), len(opts.Guards))
+	if opts.Expect != "" {
+		fmt.Fprintln(out, "The baseline failure must contain the supplied phrase.")
+	}
 	fmt.Fprintf(out, "Runs code from both commits and configured hooks (%d pre, %d post). Only confirm trusted code. Detached snapshots alone provide no sandbox.\n", len(cfg.HookSettings().PreToolUse), len(cfg.HookSettings().PostToolUse))
 	fmt.Fprintf(out, "Repeat these flags with trial run --confirm %s\n", p.id)
 	return nil

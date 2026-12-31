@@ -68,6 +68,9 @@ func TestTrialObservedTransition(t *testing.T) {
 	require.NoError(t, Preview(t.Context(), root, cfg, opts, &out))
 	fields := strings.Fields(out.String())
 	require.Contains(t, out.String(), "go test -json -count=1 -run '^(TestRepair|TestGuard)$' .")
+	require.Contains(t, out.String(), "Matching test and fixture files · 2\nGuard tests · 1")
+	require.Contains(t, out.String(), "must contain the supplied phrase")
+	require.NotContains(t, out.String(), opts.Expect)
 	id := fields[len(fields)-1]
 	out.Reset()
 	err := Run(t.Context(), root, cfg, opts, id, true, &out)
