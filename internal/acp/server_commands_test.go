@@ -352,9 +352,29 @@ func TestServerProjectFilesWithoutIndexIsMethodNotFound(t *testing.T) {
 
 type skillTestCatalog struct{ staticCommandCatalog }
 
-func (*skillTestCatalog) ListCommandsWithSkills(string) ([]CommandInfo, error) {
-	return []CommandInfo{{Name: "demo", Source: "builtin", Kind: "skill", Body: "private $ARGUMENTS", Expand: func(arg string) string { return "framed " + arg }}}, nil
+func (c *skillTestCatalog) ListCommandsWithSkills(cwd string) ([]CommandInfo, error) {
+	commands, err := c.ListCommands(cwd)
+	skill := CommandInfo{Name: "demo", Source: "builtin", Kind: "skill", Body: "private $ARGUMENTS", Expand: func(arg string) string { return "framed " + arg }}
+	return append([]CommandInfo{skill}, commands...), err
 }
+
+func TestSlashCompletionPrefersExactCase(t *testing.T) {
+	server := NewServer(strings.NewReader(""), io.Discard, io.Discard, blockingFactory{}, "test")
+	cat := &skillTestCatalog{}
+	cat.commands = []CommandInfo{{Name: "Demo", Source: "user", Body: "Markdown $ARGUMENTS"}}
+	server.SetCommandCatalog(cat)
+	legacy, err := server.commandList("", false)
+	require.NoError(t, err)
+	require.Len(t, legacy, 1)
+	require.Equal(t, "Markdown value", server.expandSlashCommand("/"+legacy[0].Name+" value", ""))
+	all, err := server.commandList("", true)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	require.Equal(t, "framed value", server.expandSlashCommand("/demo value", ""))
+	require.Equal(t, "Markdown value", server.expandSlashCommand("/Demo value", ""))
+	require.Equal(t, "Markdown value", server.expandSlashCommand("/DEMO value", ""))
+}
+
 func TestOptInSkillCommands(t *testing.T) {
 	cat := &skillTestCatalog{}
 	var server *Server

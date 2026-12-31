@@ -902,25 +902,36 @@ func (s *Server) expandSlashCommand(prompt, cwd string) string {
 		fmt.Fprintf(s.log, "packetcode acp: slash expansion skipped: %v\n", err)
 		return prompt
 	}
-	for _, cmd := range commands {
-		if !strings.EqualFold(cmd.Name, name) || cmd.Body == "" {
+	// The catalog may contain distinct /Build and /build entries. Exact
+	// spelling selects the clicked entry, even when a case-folded skill
+	// appears first. Keep legacy folded Markdown lookup as the fallback.
+	var cmd CommandInfo
+	for _, row := range commands {
+		if row.Body == "" {
 			continue
 		}
-		if cmd.Expand != nil {
-			return cmd.Expand(args)
+		if row.Name == name {
+			cmd = row
+			break
 		}
-		if strings.Contains(cmd.Body, "$ARGUMENTS") {
-			return strings.ReplaceAll(cmd.Body, "$ARGUMENTS", args)
+		if strings.EqualFold(row.Name, name) && (cmd.Body == "" || cmd.Kind == "skill" && row.Kind != "skill") {
+			cmd = row
 		}
-		// No placeholder: the arguments must still reach the model. Dropping
-		// them silently deletes half of what the user asked for while the
-		// client still shows them their whole sentence.
-		if args == "" {
-			return cmd.Body
-		}
-		return cmd.Body + "\n\n" + args
 	}
-	return prompt
+	if cmd.Body == "" {
+		return prompt
+	}
+	if cmd.Expand != nil {
+		return cmd.Expand(args)
+	}
+	if strings.Contains(cmd.Body, "$ARGUMENTS") {
+		return strings.ReplaceAll(cmd.Body, "$ARGUMENTS", args)
+	}
+	// A command without a placeholder still receives the user's arguments.
+	if args == "" {
+		return cmd.Body
+	}
+	return cmd.Body + "\n\n" + args
 }
 
 // splitSlashInvocation parses "/name rest" out of a single-line prompt. It
