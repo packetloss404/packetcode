@@ -47,18 +47,11 @@ type Provider struct {
 	httpClient *http.Client
 
 	mu         sync.RWMutex
-	pricing    map[string]priceEntry
-	contexts   map[string]int
-	tools      map[string]bool
+	models     map[string]provider.Model
 	loaded     bool
 	attempted  bool
 	loading    chan struct{}
 	retryAfter time.Time
-}
-
-type priceEntry struct {
-	Input  float64
-	Output float64
 }
 
 func New(apiKey string) *Provider {
@@ -69,9 +62,6 @@ func NewWithBaseURL(baseURL, apiKey string) *Provider {
 	p := &Provider{
 		client:     openaicompat.NewClient(baseURL, apiKey),
 		httpClient: &http.Client{},
-		pricing:    map[string]priceEntry{},
-		contexts:   map[string]int{},
-		tools:      map[string]bool{},
 	}
 	p.client.RequireOfferedTools = true
 	p.client.ExtraHeaders = func(req *http.Request) {
@@ -136,37 +126,28 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 
 	out := make([]provider.Model, 0, len(parsed.Data))
-	pricing := map[string]priceEntry{}
-	contexts := map[string]int{}
-	tools := map[string]bool{}
-
+	catalog := make(map[string]provider.Model, len(parsed.Data))
 	for _, m := range parsed.Data {
-		inPer1M := per1MFromPerToken(m.Pricing.Prompt)
-		outPer1M := per1MFromPerToken(m.Pricing.Completion)
-		supportsTools := containsString(m.SupportedParameters, "tools")
-
-		pricing[m.ID] = priceEntry{Input: inPer1M, Output: outPer1M}
-		if m.ContextLength > 0 && m.ContextLength <= 1<<30 {
-			contexts[m.ID] = m.ContextLength
-		}
-		tools[m.ID] = supportsTools
-
-		out = append(out, provider.Model{
+		model := provider.Model{
 			ID:            m.ID,
 			DisplayName:   m.Name,
-			ContextWindow: contexts[m.ID],
-			SupportsTools: supportsTools,
-			InputPer1M:    inPer1M,
-			OutputPer1M:   outPer1M,
-		})
+			SupportsTools: containsString(m.SupportedParameters, "tools"),
+			InputPer1M:    per1MFromPerToken(m.Pricing.Prompt),
+			OutputPer1M:   per1MFromPerToken(m.Pricing.Completion),
+		}
+		if m.ContextLength > 0 && m.ContextLength <= 1<<30 {
+			model.ContextWindow = m.ContextLength
+			model.Catalog.ContextReported = true
+		}
+		model.Catalog.ToolsReported = m.SupportedParameters != nil
+		catalog[m.ID] = model
+		out = append(out, model)
 	}
 
 	p.mu.Lock()
 	p.loaded = len(out) > 0
 	p.attempted = true
-	p.pricing = pricing
-	p.contexts = contexts
-	p.tools = tools
+	p.models = catalog
 	p.mu.Unlock()
 
 	return out, nil
@@ -184,19 +165,13 @@ func (p *Provider) ChatCompletion(ctx context.Context, req provider.ChatRequest)
 }
 
 func (p *Provider) Pricing(modelID string) (float64, float64) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	if entry, ok := p.pricing[modelID]; ok {
-		return entry.Input, entry.Output
-	}
-	return 0, 0
+	m := p.CachedModel(modelID)
+	return m.InputPer1M, m.OutputPer1M
 }
 
 func (p *Provider) ContextWindow(modelID string) int {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	if ctxWindow, ok := p.contexts[modelID]; ok {
-		return ctxWindow
+	if m := p.CachedModel(modelID); m.Catalog.ContextReported {
+		return m.ContextWindow
 	}
 	return 128_000
 }
@@ -204,8 +179,8 @@ func (p *Provider) ContextWindow(modelID string) int {
 func (p *Provider) SupportsTools(modelID string) bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if supports, ok := p.tools[modelID]; ok {
-		return supports
+	if m, ok := p.models[modelID]; ok {
+		return m.SupportsTools
 	}
 	// Keep the old display fallback until discovery. A missing catalog
 	// entry after lookup must not authorize sending tool definitions.
@@ -219,10 +194,10 @@ func (p *Provider) NeedsModelPreparation() bool {
 	return !p.loaded && !time.Now().Before(p.retryAfter)
 }
 
-func (p *Provider) ModelMetadataKnown(model string) bool {
+func (p *Provider) CachedModel(model string) provider.Model {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.contexts[model] > 0
+	return p.models[model]
 }
 
 // Join a single bounded, unauthenticated catalog request for concurrent

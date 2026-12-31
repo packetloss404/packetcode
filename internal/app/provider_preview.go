@@ -37,13 +37,26 @@ func (a *App) providerPreview(args []string) string {
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Preview · %s/%s · local estimate %d tokens", terminaltext.Clean(p.Slug()), terminaltext.Clean(id), v.InputTokens)
-	if w := p.ContextWindow(id); w > 0 {
-		fmt.Fprintf(&out, " / %d", w)
+	var window int
+	var tools, toolsKnown bool
+	if prep, ok := p.(provider.ModelMetadataReporter); ok {
+		model := prep.CachedModel(id)
+		tools, toolsKnown = model.SupportsTools, model.Catalog.ToolsReported
+		if model.Catalog.ContextReported {
+			window = model.ContextWindow
+		}
+	} else {
+		window, tools, toolsKnown = p.ContextWindow(id), p.SupportsTools(id), true
+	}
+	if window > 0 {
+		fmt.Fprintf(&out, " / %d", window)
+	} else {
+		out.WriteString(" · window unconfirmed")
 	}
 	fmt.Fprintf(&out, "\nEligible history · %d messages including %d tool results · reasoning blocks %d eligible, %d omitted", v.Messages, v.ToolResults, v.ReasoningKept, v.ReasoningOmitted)
-	if prep, ok := p.(provider.ModelMetadataReporter); ok && !prep.ModelMetadataKnown(id) {
-		out.WriteString("\nTool support and window unconfirmed. The estimate uses local defaults.")
-	} else if p.SupportsTools(id) {
+	if !toolsKnown {
+		out.WriteString("\nTool support unconfirmed. The estimate uses local defaults.")
+	} else if tools {
 		fmt.Fprintf(&out, "\nTools · %d available under current policy", v.Tools)
 	} else {
 		out.WriteString("\nTools · unavailable on this model")

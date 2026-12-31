@@ -51,10 +51,11 @@ type ModelPreparer interface {
 	PrepareModel(context.Context, string)
 }
 
-// ModelMetadataReporter distinguishes cached catalog data from display
-// defaults without starting discovery or sending the current prompt.
+// ModelMetadataReporter returns one local snapshot without starting discovery.
+// Check Catalog.ContextReported and Catalog.ToolsReported independently.
+// A missing row returns the zero value.
 type ModelMetadataReporter interface {
-	ModelMetadataKnown(model string) bool
+	CachedModel(model string) Model
 }
 
 // WindowPreparer runs before an interactive compaction decision. No prompt

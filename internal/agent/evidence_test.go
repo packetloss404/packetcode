@@ -58,14 +58,23 @@ func TestEvidencePersistsOnlyOnToolContinuation(t *testing.T) {
 
 type unknownSourceWindow struct{ *limitedSourceProvider }
 
-func (*unknownSourceWindow) NeedsModelPreparation() bool    { return true }
-func (*unknownSourceWindow) ModelMetadataKnown(string) bool { return false }
+func (*unknownSourceWindow) NeedsModelPreparation() bool { return true }
+func (*unknownSourceWindow) CachedModel(string) provider.Model {
+	return provider.Model{ContextWindow: 128_000, Catalog: provider.CatalogInfo{ToolsReported: true}}
+}
 
 func TestSourceRejectsUnconfirmedFallbackWindow(t *testing.T) {
-	p := &unknownSourceWindow{&limitedSourceProvider{&scriptedProvider{}, 128_000}}
-	a, _, _ := newAgentRig(t, p)
-	a.pinnedReview = true
-	err := errorFrom(collect(a.Run(t.Context(), "tiny source")))
-	require.ErrorContains(t, err, "unconfirmed model limits")
-	require.Zero(t, p.chatCount)
+	for _, job := range []bool{true, false} {
+		p := &unknownSourceWindow{&limitedSourceProvider{&scriptedProvider{}, 128_000}}
+		a, sm, _ := newAgentRig(t, p)
+		a.pinnedReview = job
+		ctx := t.Context()
+		if !job {
+			src := &tools.SourcePreview{Excerpts: []tools.SourceExcerpt{{Text: "tiny source"}}}
+			ctx = WithEvidence(ctx, &EvidenceTurn{Provider: p, Session: sm.Current().ID, Model: "scripted-model", Source: src})
+		}
+		err := errorFrom(collect(a.Run(ctx, "tiny source")))
+		require.ErrorContains(t, err, "unconfirmed model limits")
+		require.Zero(t, p.chatCount)
+	}
 }

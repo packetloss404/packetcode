@@ -1,6 +1,9 @@
 package app
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -67,6 +70,36 @@ func TestColdSugarPreviewDoesNotClaimToolSupport(t *testing.T) {
 	p := sugar.New("fixture")
 	r.reg.Register(p)
 	report := r.app.providerPreview([]string{p.Slug(), "sugar/conduit"})
-	require.Contains(t, report, "Tool support and window unconfirmed")
+	require.Contains(t, report, "Tool support unconfirmed")
+	require.Contains(t, report, "window unconfirmed")
 	require.NotContains(t, report, "available under current policy")
+}
+
+func TestPartialSugarPreviewReportsFieldsIndependently(t *testing.T) {
+	t.Setenv("SUGAR_TASK_API_ROOT", "")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"data":[
+			{"id":"sugar/window","context_window":8192},
+			{"id":"sugar/text","capabilities":{"tools":false}},
+			{"id":"sugar/complete","context_window":4096,"capabilities":{"tools":true}}
+		]}`)
+	}))
+	t.Cleanup(server.Close)
+	r, _ := preflightRig(t)
+	p := sugar.NewWithBaseURL(server.URL, "fixture")
+	r.reg.Register(p)
+	_, err := p.ListModels(t.Context())
+	require.NoError(t, err)
+	server.Close() // Preview must rely on the cached fields.
+
+	window := r.app.providerPreview([]string{p.Slug(), "sugar/window"})
+	require.Contains(t, window, " / 8192")
+	require.Contains(t, window, "Tool support unconfirmed")
+	require.NotContains(t, window, "available under current policy")
+	text := r.app.providerPreview([]string{p.Slug(), "sugar/text"})
+	require.Contains(t, text, "window unconfirmed")
+	require.Contains(t, text, "unavailable on this model")
+	complete := r.app.providerPreview([]string{p.Slug(), "sugar/complete"})
+	require.NotContains(t, complete, "unconfirmed")
+	require.Contains(t, complete, "available under current policy")
 }

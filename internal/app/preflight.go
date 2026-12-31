@@ -134,7 +134,7 @@ func (a *App) handlePreflightDone(msg preflightDoneMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if turn.metadataOnly {
-		if p, ok := prov.(provider.WindowPreparer); ok && !p.ModelMetadataKnown(model) {
+		if p, ok := prov.(provider.WindowPreparer); ok && !p.CachedModel(model).Catalog.ContextReported {
 			a.conversation.AppendSystem("Model limits unavailable. Using the fallback context estimate and offering tools only when listed.")
 		}
 		return a.continueTurn(turn.opt, turn.text, turn.attached, a.shouldAutoCompact(turn.text, turn.opt.imageParts()...))

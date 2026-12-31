@@ -64,7 +64,7 @@ func TestFirstRequestModelPreparation(t *testing.T) {
 			if mode == "limited" || mode == "with-tools" {
 				require.Equal(t, 4096, p.ContextWindow("model"))
 			} else {
-				require.False(t, p.ModelMetadataKnown("model"))
+				require.False(t, p.CachedModel("model").Catalog.ContextReported)
 			}
 		})
 	}
@@ -90,6 +90,9 @@ func TestConcurrentPreparationCoalescesAndRespectsCancellation(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, int32(1), calls.Load())
 	require.Equal(t, 4096, p.ContextWindow("model"))
+	require.True(t, p.CachedModel("model").Catalog.ContextReported)
+	require.False(t, p.CachedModel("model").Catalog.ToolsReported)
+	require.False(t, p.SupportsTools("model"))
 }
 
 func TestCancelledLookupCannotGrantToolsToOtherWaiters(t *testing.T) {
