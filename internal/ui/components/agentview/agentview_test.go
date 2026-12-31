@@ -561,3 +561,14 @@ func TestAgentView_DistinguishesQuestionFromApproval(t *testing.T) {
 	// Both still wait in the same section: either way a human is the blocker.
 	assert.Contains(t, out, "Needs input")
 }
+
+func TestAgentViewMCPHealthPreservesViewport(t *testing.T) {
+	m := New()
+	m.Resize(80, 24)
+	m.Show([]Job{})
+	before := m.View()
+	m.SetMCPHealth("MCP docs exited · /mcp status docs")
+	after := m.View()
+	require.Contains(t, after, "/mcp status docs")
+	require.Equal(t, strings.Count(before, "\n"), strings.Count(after, "\n"))
+}

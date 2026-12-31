@@ -15,6 +15,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/diaglog"
 	"github.com/packetcode/packetcode/internal/procrun"
+	"github.com/packetcode/packetcode/internal/redact"
 )
 
 // defaultInitTimeoutSec is the fall-back timeout applied to initialize,
@@ -39,6 +40,7 @@ type ServerTool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+	resource    string
 }
 
 // toolsListResult mirrors the MCP `tools/list` response.
@@ -84,10 +86,12 @@ type Client struct {
 	death atomic.Pointer[clientDeath]
 	// reaped is closed once the child has been waited on and the authoritative
 	// exit reason stored, or when the reader finishes for a pipe-only client.
-	reaped      chan struct{}
-	serverInfo  ServerInfo
-	tools       []ServerTool
-	callTimeout time.Duration
+	reaped         chan struct{}
+	serverInfo     ServerInfo
+	tools          []ServerTool
+	callTimeout    time.Duration
+	resourceFilter *redact.Filter
+	timedOut       atomic.Bool
 }
 
 // NewClient spawns the configured server, performs the MCP handshake
@@ -116,6 +120,14 @@ func NewClient(ctx context.Context, cfg ServerConfig, logDir string, info Client
 		diaglog.L().Warn("mcp.spawn", "server", cfg.Name, "command", cfg.Command, "pid", cmd.Process.Pid, "error", err.Error())
 		return nil, err
 	}
+	var secrets []string
+	for _, value := range cfg.Env {
+		secrets = append(secrets, value)
+	}
+	for _, value := range selectedEnv(os.Environ(), cfg.EnvFrom) {
+		secrets = append(secrets, value)
+	}
+	c.resourceFilter = redact.New(secrets...)
 	diaglog.L().Info("mcp.spawn", "server", cfg.Name, "command", cfg.Command, "pid", c.PID(),
 		"tools", len(c.tools), "server_name", c.serverInfo.Name, "server_version", c.serverInfo.Version)
 	return c, nil
@@ -178,7 +190,10 @@ func (c *Client) handshake(ctx context.Context, timeout time.Duration, info Clie
 	if err := json.Unmarshal(raw, &ir); err != nil {
 		return fmt.Errorf("decode initialize result: %w", err)
 	}
-	if _, ok := ir.Capabilities["tools"]; !ok {
+	_, hasTools := ir.Capabilities["tools"]
+	var resources map[string]json.RawMessage
+	hasResources := json.Unmarshal(ir.Capabilities["resources"], &resources) == nil && resources != nil
+	if !hasTools && !hasResources {
 		return fmt.Errorf("server does not expose tools")
 	}
 	if ir.ProtocolVersion != ProtocolVersion {
@@ -193,7 +208,15 @@ func (c *Client) handshake(ctx context.Context, timeout time.Duration, info Clie
 
 	listCtx, cancelList := context.WithTimeout(ctx, timeout)
 	defer cancelList()
-	return c.stdioCatalog(listCtx)
+	if hasTools {
+		if err := c.stdioCatalog(listCtx); err != nil {
+			return err
+		}
+	}
+	if hasResources {
+		return c.addResourceTools()
+	}
+	return nil
 }
 
 // Name returns the configured server name.
@@ -305,6 +328,7 @@ func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage
 	raw, err := c.callTimed(callCtx, "tools/call", params)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+			c.timedOut.Store(true)
 			return ToolCallResult{}, fmt.Errorf("%w after %s", ErrToolCallTimeout, timeout)
 		}
 		return ToolCallResult{}, err
@@ -313,6 +337,7 @@ func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return ToolCallResult{}, fmt.Errorf("decode tools/call result: %w", err)
 	}
+	c.timedOut.Store(false)
 	return res, nil
 }
 

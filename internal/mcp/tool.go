@@ -20,6 +20,7 @@ type McpTool struct {
 	client     *Client
 	serverName string
 	toolName   string
+	resource   string
 	safeName   string
 	desc       string
 	schema     json.RawMessage
@@ -49,6 +50,7 @@ func NewMcpTool(c *Client, t ServerTool) *McpTool {
 		client:     c,
 		serverName: c.Name(),
 		toolName:   t.Name,
+		resource:   t.resource,
 		safeName:   ToolAlias(c.Name(), t.Name),
 		desc:       t.Description,
 		schema:     schema,
@@ -110,6 +112,10 @@ func (t *McpTool) Schema() json.RawMessage { return t.schema }
 // enforces the remote policy even in a locally trusted workspace.
 func (t *McpTool) RequiresApproval() bool { return true }
 
+func (t *McpTool) exited() tools.ToolResult {
+	return tools.ToolResult{IsError: true, Content: fmt.Sprintf("MCP server %q has exited — run /mcp restart %s to reconnect", t.serverName, t.serverName)}
+}
+
 // Execute forwards the call to the underlying client and flattens the
 // content array into a tools.ToolResult.
 func (t *McpTool) Execute(ctx context.Context, params json.RawMessage) (tools.ToolResult, error) {
@@ -125,10 +131,7 @@ func (t *McpTool) Execute(ctx context.Context, params json.RawMessage) (tools.To
 		return t.client.remote.bound.ToolResult(message, true), nil
 	}
 	if !t.client.IsAlive() {
-		return tools.ToolResult{
-			IsError: true,
-			Content: fmt.Sprintf("MCP server %q has exited — run /mcp restart %s to reconnect", t.serverName, t.serverName),
-		}, nil
+		return t.exited(), nil
 	}
 
 	args := params
@@ -143,18 +146,18 @@ func (t *McpTool) Execute(ctx context.Context, params json.RawMessage) (tools.To
 		}, nil
 	}
 
+	if t.resource != "" {
+		return t.executeResource(ctx, args)
+	}
 	res, err := t.client.CallTool(ctx, t.toolName, args)
 	if err != nil {
 		if errors.Is(err, ErrServerExited) {
-			return tools.ToolResult{
-				IsError: true,
-				Content: fmt.Sprintf("MCP server %q has exited — run /mcp restart %s to reconnect", t.serverName, t.serverName),
-			}, nil
+			return t.exited(), nil
 		}
 		if errors.Is(err, ErrToolCallTimeout) {
 			return tools.ToolResult{
 				IsError: true,
-				Content: fmt.Sprintf("%s.%s: %s", t.serverName, t.toolName, err),
+				Content: fmt.Sprintf("%s.%s: %s. Check /mcp status %s", t.serverName, t.toolName, err, t.serverName),
 			}, nil
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

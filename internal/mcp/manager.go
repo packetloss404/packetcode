@@ -240,6 +240,7 @@ func (m *Manager) Restart(ctx context.Context, name string) (StartupReport, *Cli
 		return report, nil, previous, fmt.Errorf("mcp restart %s: %w", report.Name, err)
 	}
 	report := startupReportFor(*server, "running", client, nil)
+	report.Reconnected = true
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -297,12 +298,20 @@ func (m *Manager) replaceReport(report StartupReport) {
 // Reports returns the cached StartupReport slice from Start, adjusted
 // for clients that have exited since startup. Returns a defensive copy.
 func (m *Manager) Reports() []StartupReport {
+	return m.reportsSnapshot(true)
+}
+
+func (m *Manager) reportsSnapshot(wait bool) []StartupReport {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]StartupReport, len(m.reports))
 	for i, r := range m.reports {
+		r.Reconnecting = m.restarting[r.Name]
 		if r.Status == "running" {
 			c := m.clients[r.Name]
+			if c != nil {
+				r.TimedOut = c.timedOut.Load() || errors.Is(c.DeathReason(), ErrToolCallTimeout)
+			}
 			if c == nil || !c.IsAlive() {
 				r.Status = "exited"
 				if r.RemoteOrigin == "" {
@@ -311,7 +320,7 @@ func (m *Manager) Reports() []StartupReport {
 				// Waited, not sampled: this is the line a human reads to find
 				// out why a server died, and asking before the child is reaped
 				// reported "exited: EOF" for one that exited 7.
-				if c != nil {
+				if wait && c != nil {
 					if reason := c.DeathReasonWithin(DeathReasonWait); reason != nil {
 						r.Err = reason.Error()
 					}
@@ -321,6 +330,55 @@ func (m *Manager) Reports() []StartupReport {
 		out[i] = r
 	}
 	return out
+}
+
+// HealthSummary is a nonblocking one-line diagnostic for Agent View.
+// Leave server output and configuration details out of the status line.
+func (m *Manager) HealthSummary() string {
+	var issue, recovered string
+	count := 0
+	for _, r := range m.reportsSnapshot(false) {
+		name := r.Name
+		if !safeServerNameRE.MatchString(name) {
+			name = "(invalid name)"
+		}
+		state := r.Health()
+		switch state {
+		case "":
+			continue
+		case "reconnected":
+			recovered = "MCP " + name + " reconnected"
+		default:
+			count++
+			if issue == "" {
+				issue = "MCP " + name + " " + state + " · /mcp status " + name
+			}
+		}
+	}
+	if count > 1 {
+		return fmt.Sprintf("%s (+%d more)", issue, count-1)
+	}
+	if count == 1 {
+		return issue
+	}
+	return recovered
+}
+
+// Health describes the last transport event. Successful calls clear timeouts.
+func (r StartupReport) Health() string {
+	switch {
+	case r.Reconnecting:
+		return "reconnecting"
+	case r.TimedOut && r.Status == "exited":
+		return "timed out and disconnected"
+	case r.Status == "exited" || r.Status == "failed":
+		return r.Status
+	case r.TimedOut:
+		return "timed out"
+	case r.Reconnected:
+		return "reconnected"
+	}
+	return ""
 }
 
 func renderServerCommand(sc ServerConfig) string {
