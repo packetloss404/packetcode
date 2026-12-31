@@ -71,10 +71,12 @@ func (cm *ContextManager) EstimateRequest(systemPrompt string, messages []provid
 
 // EstimateProviderRequest includes provider-specific assistant history
 // that the neutral estimate intentionally leaves out.
-func (cm *ContextManager) EstimateProviderRequest(p provider.Provider, system string, history []provider.Message, tools []provider.ToolDefinition) RequestTokens {
+func (cm *ContextManager) EstimateProviderRequest(p provider.Provider, modelID, system string, history []provider.Message, tools []provider.ToolDefinition) RequestTokens {
 	est := cm.EstimateRequest(system, history, tools)
-	if replay, ok := p.(interface{ ReasoningReplayBytes([]provider.Message) int }); ok {
-		added := estimateChars(replay.ReasoningReplayBytes(history))
+	if replay, ok := p.(interface {
+		ReasoningReplayBytes(string, []provider.Message) int
+	}); ok {
+		added := estimateChars(replay.ReasoningReplayBytes(modelID, history))
 		est.Transcript += added
 		est.Total += added
 	}
@@ -83,14 +85,14 @@ func (cm *ContextManager) EstimateProviderRequest(p provider.Provider, system st
 
 // Estimate only missing counts on a completed turn. The assembled request
 // already includes system messages, projected results and the active schemas.
-func estimateMissingCounts(req provider.ChatRequest, reply provider.Message, usage *provider.Usage) session.RequestContext {
+func estimateMissingCounts(prov provider.Provider, req provider.ChatRequest, reply provider.Message, usage *provider.Usage) session.RequestContext {
 	var cm ContextManager
 	var counts session.RequestContext
 	if usage == nil || usage.InputTokens == 0 {
-		counts.EstimatedInput = cm.EstimateRequest("", req.Messages, req.Tools).Total
+		counts.EstimatedInput = cm.EstimateProviderRequest(prov, req.Model, "", req.Messages, req.Tools).Total
 	}
-	if (usage == nil || usage.OutputTokens == 0) && (reply.Content != "" || len(reply.ToolCalls) > 0) {
-		counts.EstimatedOutput = cm.EstimateTokens([]provider.Message{reply})
+	if (usage == nil || usage.OutputTokens == 0) && (reply.Content != "" || len(reply.ToolCalls) > 0 || reply.ReasoningOrigin != "") {
+		counts.EstimatedOutput = cm.EstimateProviderRequest(prov, req.Model, "", []provider.Message{reply}, nil).Total
 	}
 	return counts
 }

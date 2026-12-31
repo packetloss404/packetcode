@@ -789,6 +789,7 @@ action = "ask"</code></pre>
           </table>
         </div>
         <p>The request estimate includes the system prompt, transcript, tool arguments/results, tool schemas, and pending additions such as expanded <code>@file</code> context. Unknown model windows cannot show a meaningful percentage.</p>
+        <p>When you switch providers, visible answers and tool results stay in the conversation. Supported MiniMax models can replay their own reasoning on the same endpoint. The history estimate counts only reasoning eligible for replay. Provider summaries and reasoning without a recorded origin stay local.</p>
 
         <h3 id="compaction">Compact long conversations</h3>
         <pre><code>/context

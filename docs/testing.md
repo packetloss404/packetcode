@@ -253,6 +253,19 @@ separate samples and a final occupancy of 4,000,000 tokens. Cache reads
 and writes are included in input. Reported reasoning is part of output.
 Neither subset adds tokens to occupancy.
 
+Run the [reasoning replay checks](../internal/agent/reasoning_replay_test.go)
+with synthetic history and local HTTP servers.
+
+```bash
+go test -race -count=1 -run 'ReasoningReplay|ReasoningOrigin|TestContextOnlyCountsReasoning|TestToWireMessages' ./internal/agent ./internal/provider/minimax ./internal/provider/openaicompat ./internal/app
+```
+
+Check the MiniMax tool follow-up, switch to SubQ, reload the session and
+switch back. The same MiniMax model and endpoint should receive only their
+own reasoning. Check preflight, request JSON and local estimates for
+unknown origins, model changes and endpoint changes. Keep visible answers
+and tool results intact.
+
 To inspect the latest sample, read `context_samples[-1]` in the local
 session JSON. Add `input_tokens` and `output_tokens` for the request size.
 The optional `window` is the active model's limit when known. An

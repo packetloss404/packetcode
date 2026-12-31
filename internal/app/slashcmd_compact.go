@@ -63,7 +63,7 @@ func (a *App) handleCompactCommand(args []string) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem("compact: nothing to summarize with this tail size. No request sent.")
 		return a, nil
 	}
-	beforeTok := a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, before, a.activeToolDefinitions()).Total
+	beforeTok := a.contextMgr.EstimateProviderRequest(prov, modelID, a.deps.SystemPrompt, before, a.activeToolDefinitions()).Total
 	if preview {
 		if _, err := session.PrepareCompaction(cur.ID, before); err != nil {
 			a.conversation.AppendSystem("compact: " + err.Error() + ". No request sent.")
@@ -168,8 +168,8 @@ func (a *App) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		a.pauseQueuedInputs()
 		return a, nil
 	}
-	prov, _ := a.deps.Registry.Active()
-	afterTok := a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, saved.Messages, a.activeToolDefinitions()).Total
+	prov, modelID := a.deps.Registry.Active()
+	afterTok := a.contextMgr.EstimateProviderRequest(prov, modelID, a.deps.SystemPrompt, saved.Messages, a.activeToolDefinitions()).Total
 	if usageErr := a.deps.Sessions.SetContextTokens(afterTok); usageErr != nil {
 		a.conversation.AppendSystem("compact: context update failed: " + usageErr.Error())
 	}

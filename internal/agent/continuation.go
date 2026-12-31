@@ -149,7 +149,7 @@ func (a *Agent) continuationTokens(prov provider.Provider, model string, cur *se
 			return n
 		}
 	}
-	return a.contextMgr.EstimateProviderRequest(prov, "", req.Messages, req.Tools).Total
+	return a.contextMgr.EstimateProviderRequest(prov, model, "", req.Messages, req.Tools).Total
 }
 
 type goalBudgetKey struct{}

@@ -914,7 +914,9 @@ jobs, SSH, headless runs and ACP do not inherit the approval.
 ```
 
 `/context` estimates system instructions, saved history and tool schemas
-locally. The history estimate includes reasoning replayed by MiniMax.
+locally. The history estimate includes only [reasoning eligible for replay](providers.md#reasoning-history-when-switching-models)
+on the selected MiniMax model and endpoint. Reasoning from other providers,
+summaries and older reasoning without a recorded origin stay local.
 Compare these with the last recorded request. Cached tokens and
 reasoning are subsets of those counts. `/compact --preview` shows the actual
 cut without a model call, including any complete tool groups crossing it.

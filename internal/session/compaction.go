@@ -64,7 +64,7 @@ type PreparedCompaction struct {
 func PrepareCompaction(id string, before []provider.Message) (*PreparedCompaction, error) {
 	total := 0
 	for _, msg := range before {
-		total += len(msg.Content) + len(msg.ModelContent) + len(msg.Reasoning)
+		total += len(msg.Content) + len(msg.ModelContent) + len(msg.Reasoning) + len(msg.ReasoningOrigin)
 		if total > maxRecoveryBytes {
 			return nil, errors.New("history exceeds 64 MiB recovery limit")
 		}

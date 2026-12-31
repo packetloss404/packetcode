@@ -52,6 +52,16 @@ type OutputLimiter interface {
 	OutputTokenLimit(modelID string) int
 }
 
+// ReasoningOrigin identifies a compatible replay route. The adapter opts
+// in per model. A provider slug or the current session settings alone
+// cannot establish where an earlier message came from.
+func ReasoningOrigin(p Provider, modelID string) string {
+	if replay, ok := p.(interface{ ReasoningOrigin(string) string }); ok {
+		return replay.ReasoningOrigin(modelID)
+	}
+	return ""
+}
+
 // ReasoningEffortController is an optional provider capability. The App uses
 // it for /effort without widening the base Provider contract for backends that
 // do not expose reasoning controls.

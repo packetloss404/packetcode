@@ -97,8 +97,17 @@ the hook saw only the proposal and the recording tool ran the blocked edit
 once. The hook now sees the edit after permission checks. A refusal leaves
 one tool result in the chat and skips execution and post-tool hooks.
 
-**Next up is [P1 item 9, reasoning history on provider switches](backlog.md#3-provider-reliability).**
-Use synthetic history to check compatible, incompatible and unknown origins.
+**[P1 item 9, reasoning history on provider switches](backlog.md#3-provider-reliability) is implemented.**
+At `302ebb1`, the [loopback test](../internal/agent/reasoning_replay_test.go)
+found both SubQ reasoning and reasoning of unknown origin in a MiniMax
+request. Returning to MiniMax after a reload now restores only that
+model's own reasoning from the same endpoint. A tool follow-up keeps
+its `<think>` block and call ID. The [wire checks](../internal/provider/openaicompat/think_test.go)
+also verify that the replay byte count matches what the adapter sends.
+
+**Next up is [P1 item 10, MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp).**
+Start with omitted and explicit `stdio` transport types in ACP. Then
+check paginated tool discovery, repeated cursors and child process cleanup.
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
 

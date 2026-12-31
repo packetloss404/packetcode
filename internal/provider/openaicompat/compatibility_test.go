@@ -23,7 +23,7 @@ func TestProviderFieldsKeepSchemasAndPrivateMetadataSeparate(t *testing.T) {
 	}
 	standard, err := MarshalChatRequest(req)
 	require.NoError(t, err)
-	body, err := marshalChatRequest(chatBody(req), map[string]any{"reasoning_effort": "high"})
+	body, err := marshalChatRequest(chatBody(req, ""), map[string]any{"reasoning_effort": "high"})
 	require.NoError(t, err)
 	assert.Contains(t, string(body), "9007199254740993")
 	assert.NotContains(t, string(body), "private-")
@@ -32,7 +32,7 @@ func TestProviderFieldsKeepSchemasAndPrivateMetadataSeparate(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &extra))
 	delete(extra, "reasoning_effort")
 	assert.Equal(t, base, extra)
-	_, err = marshalChatRequest(chatBody(req), map[string]any{"model": "different"})
+	_, err = marshalChatRequest(chatBody(req, ""), map[string]any{"model": "different"})
 	require.ErrorContains(t, err, "conflicts")
 }
 

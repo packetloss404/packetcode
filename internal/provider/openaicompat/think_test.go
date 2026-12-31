@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/packetcode/packetcode/internal/provider"
 )
 
@@ -172,14 +174,15 @@ func TestToWireMessagesEchoesReasoningWhenEnabled(t *testing.T) {
 	msgs := []provider.Message{
 		{Role: provider.RoleUser, Content: "list the files"},
 		{
-			Role:      provider.RoleAssistant,
-			Reasoning: "I should call list_directory",
-			ToolCalls: []provider.ToolCall{{ID: "call_1", Name: "list_directory", Arguments: "{}"}},
+			Role:            provider.RoleAssistant,
+			Reasoning:       "I should call list_directory",
+			ReasoningOrigin: "fixture",
+			ToolCalls:       []provider.ToolCall{{ID: "call_1", Name: "list_directory", Arguments: "{}"}},
 		},
 		{Role: provider.RoleTool, ToolCallID: "call_1", Content: "a.go"},
 	}
 
-	got := toWireMessages(msgs, true)
+	got := toWireMessages(msgs, "fixture")
 	want := "<think>I should call list_directory</think>"
 	if got[1].Content != want {
 		t.Errorf("assistant content = %q, want %q", got[1].Content, want)
@@ -188,11 +191,11 @@ func TestToWireMessagesEchoesReasoningWhenEnabled(t *testing.T) {
 		t.Fatalf("tool calls = %d, want 1", len(got[1].ToolCalls))
 	}
 
-	// Without the flag the reasoning must never leave the session: a provider
+	// Without a matching origin the reasoning must never leave the session: a provider
 	// switch would otherwise ship MiniMax's chain to a backend that rejects it.
-	off := toWireMessages(msgs, false)
+	off := toWireMessages(msgs, "")
 	if off[1].Content != "" {
-		t.Errorf("assistant content = %q, want empty when SendReasoning is off", off[1].Content)
+		t.Errorf("assistant content = %q, want empty when replay is off", off[1].Content)
 	}
 }
 
@@ -200,12 +203,43 @@ func TestToWireMessagesEchoesReasoningWhenEnabled(t *testing.T) {
 // that both thinks and speaks replays in the original order.
 func TestToWireMessagesPrependsReasoningToContent(t *testing.T) {
 	msgs := []provider.Message{
-		{Role: provider.RoleAssistant, Reasoning: "short thought", Content: "Here you go."},
+		{Role: provider.RoleAssistant, Reasoning: "short thought", ReasoningOrigin: "fixture", Content: "Here you go."},
 	}
-	got := toWireMessages(msgs, true)
+	got := toWireMessages(msgs, "fixture")
 	if want := "<think>short thought</think>Here you go."; got[0].Content != want {
 		t.Errorf("content = %q, want %q", got[0].Content, want)
 	}
+}
+
+func TestReasoningReplayMatchesWireAndByteCount(t *testing.T) {
+	// Exercise the adapter directly, without the agent's request projection.
+	const origin = "private-route"
+	req := provider.ChatRequest{Model: "supported", Messages: []provider.Message{
+		{Role: provider.RoleAssistant, Content: "old", Reasoning: "skip-unknown"},
+		{Role: provider.RoleAssistant, Content: "answer", Reasoning: "skip-foreign", ReasoningOrigin: "other"},
+		{Role: provider.RoleUser, Content: "prompt", Reasoning: "skip-user", ReasoningOrigin: origin},
+		{Role: provider.RoleAssistant, Content: "result", Reasoning: "own", ReasoningOrigin: origin},
+	}}
+	c := &Client{ReasoningOrigin: func(model string) string {
+		if model == "supported" {
+			return origin
+		}
+		return ""
+	}}
+	data, body, _, err := c.prepareChat(req)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "skip-")
+	require.NotContains(t, string(data), origin)
+	require.Equal(t, "<think>own</think>result", body.Messages[3].Content)
+	require.Equal(t, len("<think>own</think>"), c.ReasoningReplayBytes(req.Model, req.Messages))
+	plain, err := MarshalChatRequest(req)
+	require.NoError(t, err)
+	require.NotContains(t, string(plain), "own")
+	req.Model = "unsupported"
+	data, _, _, err = c.prepareChat(req)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "own")
+	require.Zero(t, c.ReasoningReplayBytes(req.Model, req.Messages))
 }
 
 // newSSEServer serves the given JSON frames as an SSE stream, then [DONE].

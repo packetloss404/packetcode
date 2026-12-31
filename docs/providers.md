@@ -31,6 +31,19 @@ headers show as unreported. The command makes no provider request and
 cannot determine an account balance. [Local budgets and usage history](manual.md#cost)
 depend on recorded usage and available prices.
 
+## Reasoning history when switching models
+
+Switching providers keeps the conversation, including visible answers
+and tool results. Packetcode stores reasoning separately. The built-in
+MiniMax adapter can send earlier `<think>` blocks back to the same
+[supported M2 or M3 model](../internal/provider/minimax/pricing.go) on
+the same endpoint. Switching away leaves those blocks in the saved chat.
+Switching back can restore them, including after a restart.
+
+Provider summaries, SubQ reasoning and older reasoning with no recorded
+origin stay out of subsequent model requests. The `/reasoning` and
+`/verbose` display settings have no effect on replay.
+
 ## LM Studio
 
 Start the local server and load a text model in LM Studio. Enable discovery

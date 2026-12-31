@@ -77,13 +77,17 @@ type Message struct {
 	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID   string     `json:"tool_call_id,omitempty"`
 	Name         string     `json:"name,omitempty"`
-	// Reasoning holds an assistant turn's thinking chain, stripped out of
-	// Content so it never renders as ordinary text. Interleaved-thinking
-	// models require it to be fed back on the next request or multi-turn tool
-	// use degrades; providers that only expose reasoning *summaries* (Codex)
-	// record it for display and never echo it. Each provider decides whether
-	// and how to send it back — see openaicompat.Client.SendReasoning.
-	Reasoning string `json:"reasoning,omitempty"`
+	// Reasoning stays separate from visible assistant content. Only a
+	// replay-capable adapter can label its own reasoning for a later turn.
+	// Summaries and older sessions without an origin stay local.
+	Reasoning       string `json:"reasoning,omitempty"`
+	ReasoningOrigin string `json:"reasoning_origin,omitempty"`
+}
+
+// CanReplayReasoning is shared by request projection, wire encoding and
+// context estimates. Two unknown origins must never count as a match.
+func (m Message) CanReplayReasoning(origin string) bool {
+	return origin != "" && m.ReasoningOrigin == origin && m.Role == RoleAssistant && m.Reasoning != ""
 }
 
 // ToolDefinition is sent to the LLM to declare an available tool. Parameters

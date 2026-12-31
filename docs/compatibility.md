@@ -152,6 +152,14 @@ The optional `context_samples` history and `token_usage.context_estimated`
 flag are additive. Older files load without a history. Older binaries may
 discard these fields on save. Billing totals are independent of both fields.
 
+The optional `reasoning_origin` field on assistant messages identifies
+the adapter format, model and a fingerprint of the endpoint for
+[reasoning replay](providers.md#reasoning-history-when-switching-models).
+Missing origins disable replay. Packetcode never infers them from the
+session's current provider. Older builds can drop this field when saving
+and can send unrelated reasoning to MiniMax. Use the updated build when
+resuming chats across providers.
+
 The optional `mcp_policy` field saves per-chat tool selection and the
 estimated schema budget. Missing settings select all registered MCP tools
 with no cap. Older builds can ignore and discard these preferences, which

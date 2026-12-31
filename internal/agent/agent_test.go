@@ -1144,6 +1144,10 @@ func TestAgent_BuildMessagesNormalizesSplitToolCallGroups(t *testing.T) {
 	}
 }
 
+type replayProvider struct{ *scriptedProvider }
+
+func (replayProvider) ReasoningOrigin(modelID string) string { return "fixture/" + modelID }
+
 // Interleaved-thinking models (MiniMax M2.x/M3) reason between tool calls and
 // require their own chain to be replayed on the next request; stripping it
 // degrades multi-turn tool use. The visible content of a tool-calling turn is
@@ -1165,13 +1169,14 @@ func TestAgent_PersistsReasoningAcrossToolCall(t *testing.T) {
 		},
 	}}
 	rt := &recordingTool{name: "do_thing", approval: false}
-	a, sm, _ := newAgentRig(t, prov, rt)
+	a, sm, _ := newAgentRig(t, replayProvider{prov}, rt)
 
 	collect(a.Run(context.Background(), "do the thing"))
 
 	cur := sm.Current()
 	require.GreaterOrEqual(t, len(cur.Messages), 2)
 	assistant := cur.Messages[1]
+	require.Equal(t, "fixture/scripted-model", assistant.ReasoningOrigin)
 	require.Equal(t, provider.RoleAssistant, assistant.Role)
 	require.Len(t, assistant.ToolCalls, 1)
 	assert.Equal(t, "I need to run the tool", assistant.Reasoning,

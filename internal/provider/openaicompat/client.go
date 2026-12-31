@@ -56,17 +56,14 @@ type Client struct {
 	// InterleavedThinking enables <think>-block handling for backends whose
 	// models stream their reasoning chain inline in `content` (MiniMax M2.x/M3).
 	// When set, reasoning is split out of the visible transcript and reported as
-	// EventReasoningDelta, and SendReasoning governs echoing it back.
+	// EventReasoningDelta. ReasoningOrigin governs replay.
 	//
 	// Off by default: OpenAI and OpenRouter do not use this convention, and a
 	// literal "<think>" in ordinary prose must stay visible for them.
 	InterleavedThinking bool
-	// SendReasoning re-wraps Message.Reasoning in <think> tags on outbound
-	// assistant messages, which is how the OpenAI-native format preserves an
-	// interleaved-thinking chain across tool calls. Kept separate from
-	// InterleavedThinking so a session that switches providers never ships
-	// one backend's reasoning to another that would reject it.
-	SendReasoning bool
+	// ReasoningOrigin opts a model into replay of its own <think> blocks.
+	// A nil function or empty result disables replay.
+	ReasoningOrigin func(modelID string) string
 }
 
 // NewClient returns a Client with a sensible default HTTP client. A nil
@@ -248,10 +245,10 @@ type wireToolSchema struct {
 	Parameters  json.RawMessage `json:"parameters"`
 }
 
-func chatBody(req provider.ChatRequest) chatRequestBody {
+func chatBody(req provider.ChatRequest, origin string) chatRequestBody {
 	return chatRequestBody{
 		Model:         req.Model,
-		Messages:      toWireMessages(req.Messages, false),
+		Messages:      toWireMessages(req.Messages, origin),
 		Tools:         toWireTools(req.Tools),
 		Stream:        true,
 		StreamOptions: &wireStreamOpts{IncludeUsage: true},
@@ -266,33 +263,38 @@ func MarshalChatRequest(req provider.ChatRequest) ([]byte, error) {
 	if req.HasImages() {
 		return nil, provider.ErrUnsupportedImages
 	}
-	return marshalChatRequest(chatBody(req), nil)
+	return marshalChatRequest(chatBody(req, ""), nil)
+}
+
+func (c *Client) reasoningOrigin(modelID string) string {
+	if c.ReasoningOrigin == nil {
+		return ""
+	}
+	return c.ReasoningOrigin(modelID)
 }
 
 // ReasoningReplayBytes measures only the added content on transports that
 // re-send assistant reasoning. Display-only summaries contribute nothing.
-func (c *Client) ReasoningReplayBytes(messages []provider.Message) int {
-	if !c.SendReasoning {
+func (c *Client) ReasoningReplayBytes(modelID string, messages []provider.Message) int {
+	origin := c.reasoningOrigin(modelID)
+	if origin == "" {
 		return 0
 	}
 	total := 0
 	for _, m := range messages {
-		if m.Role == provider.RoleAssistant && m.Reasoning != "" {
+		if m.CanReplayReasoning(origin) {
 			total += len(openTag) + len(m.Reasoning) + len(closeTag)
 		}
 	}
 	return total
 }
 
-// toWireMessages converts unified messages to the wire format. When
-// sendReasoning is set, an assistant turn's stored reasoning is re-wrapped in
-// <think> tags and prepended to its content, reconstructing the exact shape the
-// model emitted so the reasoning chain stays intact across tool calls.
-func toWireMessages(msgs []provider.Message, sendReasoning bool) []wireMessage {
+// toWireMessages restores <think> blocks only for the originating route.
+func toWireMessages(msgs []provider.Message, origin string) []wireMessage {
 	out := make([]wireMessage, 0, len(msgs))
 	for _, m := range msgs {
 		content := m.Content
-		if sendReasoning && m.Role == provider.RoleAssistant && m.Reasoning != "" {
+		if m.CanReplayReasoning(origin) {
 			content = openTag + m.Reasoning + closeTag + content
 		}
 		wm := wireMessage{
@@ -369,10 +371,7 @@ func (c *Client) prepareChat(req provider.ChatRequest) ([]byte, chatRequestBody,
 	if err := provider.ValidateImages(req, c.VisionFor); err != nil {
 		return nil, chatRequestBody{}, nil, err
 	}
-	body := chatBody(req)
-	if c.SendReasoning {
-		body.Messages = toWireMessages(req.Messages, true)
-	}
+	body := chatBody(req, c.reasoningOrigin(req.Model))
 	var extraFields map[string]any
 	var err error
 	if c.ExtraChatFields != nil {

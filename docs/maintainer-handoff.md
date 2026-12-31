@@ -601,8 +601,10 @@ Follow the [P1 order](backlog.md#agreed-implementation-order).
 [background agent result delivery](../internal/jobs/collection_test.go),
 [review input](../internal/app/workflow_review_test.go),
 [review synthesis](../internal/app/review_synthesis_test.go),
-[attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp) and
-[parser cancellation checks](backlog.md#3-provider-reliability) are complete.
+[attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp),
+[parser cancellation checks](backlog.md#3-provider-reliability) and
+[reasoning history on provider switches](../internal/agent/reasoning_replay_test.go)
+are complete.
 For 6a, the [jobs adapter](../internal/jobs/spawner_adapter.go) shares
 result reservations with Agent View injection. The [parent session save](../internal/agent/collection_test.go)
 determines delivery, including for a failed child or a partial reply.
@@ -622,11 +624,17 @@ The [agent tests](../internal/agent/approval_hooks_test.go) use a scripted
 approver and real hooks to check the final arguments. Matching hooks run
 once when the approver echoes the original arguments or returns no edits.
 
-Start with [reasoning history on provider switches](backlog.md#3-provider-reliability)
-(9). Check the outbound request for synthetic history with known and
-unknown origins. Only a compatible destination should receive reasoning
-whose origin is known. Finish [MCP and ACP](backlog.md#4-tool-boundaries-and-mcp)
-(10) before [v0.10.0](backlog.md#release-v0100).
+For 9, [MiniMax](../internal/provider/minimax/minimax.go) opts in per model.
+The [agent](../internal/agent/agent.go) records the origin on eligible
+assistant messages and filters a copy for preflight and dispatch.
+Keep unknown origins local, including in older [session files](compatibility.md).
+The active session's provider can change between turns.
+
+Start with [MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp)
+(10). Test omitted and explicit `stdio` types while retaining command and
+environment validation. Cover multi-page discovery and repeated cursors
+separately from cancellation and shutdown. Then run the
+[v0.10.0 checks](backlog.md#release-v0100).
 Correct the offline manual's pipeline guidance during release preparation.
 
 [P2](backlog.md#p2-product-improvements) starts with Zed.

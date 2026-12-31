@@ -249,7 +249,7 @@ func (a *App) localInputTokens(text string, used int, history []provider.Message
 	}
 	messages := append([]provider.Message(nil), history...)
 	messages = append(messages, prompt)
-	return max(used, a.contextMgr.EstimateProviderRequest(prov, a.deps.SystemPrompt, messages, a.activeToolDefinitions()).Total)
+	return max(used, a.contextMgr.EstimateProviderRequest(prov, modelID, a.deps.SystemPrompt, messages, a.activeToolDefinitions()).Total)
 }
 
 func (a *App) queueInput(text string) {

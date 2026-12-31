@@ -20,7 +20,7 @@ func (a *App) handleContext() (tea.Model, tea.Cmd) {
 	var out strings.Builder
 	tools := a.activeToolDefinitions()
 	p, model := a.deps.Registry.Active()
-	est := a.contextMgr.EstimateProviderRequest(p, a.deps.SystemPrompt, cur.Messages, tools)
+	est := a.contextMgr.EstimateProviderRequest(p, model, a.deps.SystemPrompt, cur.Messages, tools)
 	fmt.Fprintf(&out, "Context · local estimate %d tokens", est.Total)
 	if p != nil {
 		if window := p.ContextWindow(model); window > 0 {
@@ -69,9 +69,9 @@ func (a *App) restoreCompact() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	tools := a.activeToolDefinitions()
-	p, _ := a.deps.Registry.Active()
+	p, model := a.deps.Registry.Active()
 	restored, err := a.deps.Sessions.RestoreCompaction(cur.ID, func(messages []provider.Message) int {
-		return a.contextMgr.EstimateProviderRequest(p, a.deps.SystemPrompt, messages, tools).Total
+		return a.contextMgr.EstimateProviderRequest(p, model, a.deps.SystemPrompt, messages, tools).Total
 	})
 	if err != nil {
 		a.conversation.AppendSystem("compact: restore failed: " + err.Error())

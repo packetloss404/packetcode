@@ -8,6 +8,8 @@ package minimax
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -42,15 +44,27 @@ func New(apiKey string) *Provider {
 func NewWithBaseURL(baseURL, apiKey string) *Provider {
 	client := openaicompat.NewClient(baseURL, apiKey)
 	client.InterleavedThinking = true
-	client.SendReasoning = true
-	return &Provider{client: client}
+	p := &Provider{client: client}
+	client.ReasoningOrigin = p.ReasoningOrigin
+	return p
 }
 
 func (p *Provider) Name() string { return displayName }
 func (p *Provider) Slug() string { return slug }
-func (p *Provider) ReasoningReplayBytes(messages []provider.Message) int {
-	return p.client.ReasoningReplayBytes(messages)
+
+// Only known interleaved-thinking models can replay their own history.
+// Bind the endpoint without putting its URL or API key in the session.
+func (p *Provider) ReasoningOrigin(modelID string) string {
+	if !pricingTable[modelID].ReplayThinking || p.client.BaseURL == "" {
+		return ""
+	}
+	return fmt.Sprintf("minimax/think/v1/%x/%s", sha256.Sum256([]byte(p.client.BaseURL)), modelID)
 }
+
+func (p *Provider) ReasoningReplayBytes(modelID string, messages []provider.Message) int {
+	return p.client.ReasoningReplayBytes(modelID, messages)
+}
+
 func (p *Provider) BrandColor() lipgloss.Color { return brandColor }
 
 func (p *Provider) ValidateKey(ctx context.Context, apiKey string) error {

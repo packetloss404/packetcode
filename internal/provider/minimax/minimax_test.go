@@ -19,6 +19,17 @@ func TestProvider_Identity(t *testing.T) {
 	assert.Equal(t, "MiniMax", p.Name())
 }
 
+func TestReasoningOriginRequiresSupportedModelAndEndpoint(t *testing.T) {
+	p := New("fixture")
+	require.NotEmpty(t, p.ReasoningOrigin(DefaultModel))
+	require.NotEmpty(t, p.ReasoningOrigin("MiniMax-M2.7-highspeed"))
+	require.NotEqual(t, p.ReasoningOrigin(DefaultModel), p.ReasoningOrigin("MiniMax-M2.7-highspeed"))
+	for _, model := range []string{"", "MiniMax-Text-01", "MiniMax-M3-unknown", "abab6.5s-chat"} {
+		require.Empty(t, p.ReasoningOrigin(model), model)
+	}
+	require.Empty(t, NewWithBaseURL("", "fixture").ReasoningOrigin(DefaultModel))
+}
+
 func TestMiniMaxTieredCacheReceipt(t *testing.T) {
 	// Synthetic OpenAI-style frames following MiniMax's cache field guide.
 	// https://platform.minimax.io/docs/api-reference/text-prompt-caching

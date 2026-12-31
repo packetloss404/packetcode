@@ -380,6 +380,15 @@ func (a *Agent) chatRequest(prov provider.Provider, modelID string, cur *session
 	opts := a.Generation(cur.ID, prov, modelID)
 	req := provider.ChatRequest{Model: modelID, Messages: a.messagesFor(cur), Stream: true,
 		MaxTokens: opts.MaxTokens, ReasoningEffort: opts.Effort}
+	// Filter the request copy before preflight or dispatch. Switching back
+	// can still use the original messages in the local session.
+	origin := provider.ReasoningOrigin(prov, modelID)
+	for i := range req.Messages {
+		m := &req.Messages[i]
+		if !m.CanReplayReasoning(origin) {
+			m.Reasoning, m.ReasoningOrigin = "", ""
+		}
+	}
 	if a.toolRegistry == nil {
 		return req, tools.MCPExposure{}
 	}
@@ -464,6 +473,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 
 	asm := newCallAssembler()
 	var fullText, fullReasoning strings.Builder
+	var hasSummary bool
 	var lastUsage *provider.Usage
 	var completed bool
 
@@ -479,6 +489,7 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 			// interleaved-thinking models can be handed their own chain back on
 			// the next request; providers that expose only reasoning summaries
 			// store it for display and never echo it.
+			hasSummary = hasSummary || ev.Summary
 			fullReasoning.WriteString(ev.TextDelta)
 			events <- AgentEvent{Type: EventReasoningDelta, Summary: ev.Summary, Text: ev.TextDelta}
 
@@ -518,9 +529,12 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		content = ""
 	}
 	assistantMsg := provider.Message{Role: provider.RoleAssistant, Content: content, Reasoning: fullReasoning.String(), ToolCalls: calls}
+	if assistantMsg.Reasoning != "" && !hasSummary {
+		assistantMsg.ReasoningOrigin = provider.ReasoningOrigin(prov, modelID)
+	}
 	request := session.RequestContext{}
 	if completed && ctx.Err() == nil && (!savant || lastUsage == nil) {
-		request = estimateMissingCounts(req, assistantMsg, lastUsage)
+		request = estimateMissingCounts(prov, req, assistantMsg, lastUsage)
 	}
 	request.Unconfirmed = lastUsage == nil
 	if err := a.recordTurnUsage(prov, modelID, req.SessionID, lastUsage, request, events); err != nil {

@@ -7,6 +7,10 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- Switching providers no longer sends another provider's stored reasoning
+  to MiniMax. Supported MiniMax models replay their own reasoning only
+  on the same endpoint and model. Summaries and reasoning without a
+  recorded origin stay local. `/context` counts only eligible reasoning.
 - `@file` mentions now skip symlinks to protected dotenv files, even
   when the target is inside the project.
 - When an approver changes tool arguments, Packetcode checks the edit

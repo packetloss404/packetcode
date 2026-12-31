@@ -46,10 +46,19 @@ func TestContextReportAndPreviewAreLocal(t *testing.T) {
 
 func TestContextOnlyCountsReasoningThatWillBeReplayed(t *testing.T) {
 	r := newTestApp(t)
-	history := []provider.Message{{Role: provider.RoleAssistant, Content: "answer", Reasoning: strings.Repeat("secret", 500)}}
-	local := r.app.contextMgr.EstimateProviderRequest(r.prov, "", history, nil)
-	replay := r.app.contextMgr.EstimateProviderRequest(minimax.New("fixture"), "", history, nil)
-	require.Equal(t, r.app.contextMgr.EstimateTokens(history), local.Total)
+	p := minimax.New("fixture")
+	const model = minimax.DefaultModel
+	history := []provider.Message{
+		{Role: provider.RoleAssistant, Content: "answer", Reasoning: strings.Repeat("secret", 500)},
+		{Role: provider.RoleAssistant, Content: "another", Reasoning: "display only", ReasoningOrigin: "other"},
+	}
+	cm := r.app.contextMgr
+	local := cm.EstimateRequest("", history, nil)
+	require.Equal(t, local, cm.EstimateProviderRequest(p, model, "", history, nil))
+	history[0].ReasoningOrigin = p.ReasoningOrigin(model)
+	require.Equal(t, local, cm.EstimateProviderRequest(r.prov, model, "", history, nil))
+	require.Equal(t, local, cm.EstimateProviderRequest(p, "MiniMax-M2.5", "", history, nil))
+	replay := cm.EstimateProviderRequest(p, model, "", history, nil)
 	require.Greater(t, replay.Total-local.Total, 1000)
 	require.Equal(t, replay.Total, replay.Transcript)
 }
