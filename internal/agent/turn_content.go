@@ -24,15 +24,34 @@ func (i *ImageTurn) Matches(p provider.Provider, model, session string) bool {
 		provider.SupportsVision(p, model)
 }
 
+// EvidenceTurn binds one reviewed payload to one chat and destination.
+// The prompt, hooks and stored conversation only see a descriptive marker.
+type EvidenceTurn struct {
+	Provider       provider.Provider
+	Model, Session string
+	Source         *tools.SourcePreview
+}
+
+func (e *EvidenceTurn) Matches(p provider.Provider, model, session string) bool {
+	return e != nil && e.Source != nil && p != nil && e.Provider == p && e.Model == model && e.Session == session
+}
+
+type evidenceKey struct{}
+
+func WithEvidence(ctx context.Context, e *EvidenceTurn) context.Context {
+	return context.WithValue(ctx, evidenceKey{}, e)
+}
+
 // Only the current agent goroutine owns these payloads. The session, forks,
 // export, compaction and history replay see just ordinary text and a
 // non-serialized identifier. Provider call IDs can repeat between turns.
 type turnContentKey struct{}
 type turnContent struct {
-	mcpOffer tools.MCPExposure
-	images   *ImageTurn
-	imageID  uint64
-	results  []searchResult
+	mcpOffer     tools.MCPExposure
+	images       *ImageTurn
+	evidence     *EvidenceTurn
+	attachmentID uint64
+	results      []searchResult
 }
 
 type searchResult struct {
@@ -59,8 +78,8 @@ func (c *turnContent) rememberSearch(text string) uint64 {
 }
 
 // project mutates only a private request copy. A steering message must
-// never inherit an earlier user message's images.
-func (c *turnContent) project(messages []provider.Message) (foundImage bool) {
+// never inherit an earlier user message's attachments.
+func (c *turnContent) project(messages []provider.Message) (foundAttachment bool) {
 	if c == nil {
 		return false
 	}
@@ -69,9 +88,15 @@ func (c *turnContent) project(messages []provider.Message) (foundImage bool) {
 		if m.TransientID == 0 {
 			continue
 		}
-		if m.Role == provider.RoleUser && m.TransientID == c.imageID && c.images != nil {
-			m.Images = c.images.Images
-			foundImage = true
+		if m.Role == provider.RoleUser && m.TransientID == c.attachmentID {
+			if c.images != nil {
+				m.Images = c.images.Images
+				foundAttachment = true
+			}
+			if c.evidence != nil {
+				m.Content += "\n\n" + c.evidence.Source.Payload()
+				foundAttachment = true
+			}
 		}
 		if m.Role == provider.RoleTool && m.Name == "web_search" {
 			for _, result := range c.results {
@@ -84,7 +109,7 @@ func (c *turnContent) project(messages []provider.Message) (foundImage bool) {
 		}
 		m.TransientID = 0
 	}
-	return foundImage
+	return foundAttachment
 }
 
 func (c *turnContent) prepareRequest(p provider.Provider, req *provider.ChatRequest) error {
@@ -94,7 +119,14 @@ func (c *turnContent) prepareRequest(p provider.Provider, req *provider.ChatRequ
 	if c.images != nil && !c.images.Matches(p, req.Model, req.SessionID) {
 		return errors.New("image destination changed or unavailable. Reattach the images before sending")
 	}
-	if !c.project(req.Messages) && c.images != nil {
+	if c.evidence != nil && !c.evidence.Matches(p, req.Model, req.SessionID) {
+		return errors.New("evidence destination changed. Preview again")
+	}
+	found := c.project(req.Messages)
+	if !found && c.evidence != nil {
+		return errors.New("evidence left the active context. Preview again")
+	}
+	if !found && c.images != nil {
 		return errors.New("original image prompt left the context. Reattach the images to continue")
 	}
 	return nil

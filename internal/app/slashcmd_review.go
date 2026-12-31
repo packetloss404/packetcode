@@ -23,6 +23,9 @@ const (
 )
 
 type reviewRequest struct {
+	source               *sourcePlan
+	question             string
+	confirm              bool
 	cancel               context.CancelFunc
 	session, slug, model string
 	scope                string
@@ -30,6 +33,7 @@ type reviewRequest struct {
 	workflow             *workflow.Workflow // nil for the /review shortcut
 }
 type reviewReady struct {
+	preview *tools.SourcePreview
 	request *reviewRequest
 	spec    workflow.Workflow
 	note    string
@@ -129,9 +133,16 @@ func (a *App) beginReview(r *reviewRequest) (tea.Model, tea.Cmd) {
 	if r.workflow == nil {
 		detail += " · " + r.slug + "/" + id
 	}
+	if r.source != nil {
+		detail = "local source scan · " + r.slug + "/" + id
+	}
 	a.conversation.AppendSystem("Preparing review · " + detail + " · Esc to cancel")
 	return a, func() tea.Msg {
 		defer cancel()
+		if plan := r.source; plan != nil {
+			preview, err := tools.BuildSourcePreview(ctx, dir, plan.scope, plan.terms, plan.pinned, filter)
+			return reviewReady{request: r, preview: preview, err: err}
+		}
 		return r.prepare(ctx, dir, filter)
 	}
 }
@@ -278,8 +289,16 @@ func (a *App) startReview(msg reviewReady) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem("review: " + a.deps.Config.OutputFilter().Text(msg.err.Error()))
 		return a, nil
 	}
-	if a.jobs != nil && a.jobs.RemainingJobs() < 5 {
-		a.conversation.AppendSystem("review: requires 5 available background jobs for four reviewers and synthesis. No jobs started.")
+	if r.source != nil {
+		return a.finishSourceReview(msg)
+	}
+	return a.dispatchReview(msg, 5)
+}
+
+func (a *App) dispatchReview(msg reviewReady, jobs int) (tea.Model, tea.Cmd) {
+	r := msg.request
+	if a.jobs != nil && a.jobs.RemainingJobs() < jobs {
+		a.conversation.AppendSystem(fmt.Sprintf("review: requires %d available background jobs for reviewers and synthesis. No jobs started.", jobs))
 		return a, nil
 	}
 	if msg.note != "" {
@@ -294,9 +313,9 @@ func (a *App) startReview(msg reviewReady) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if a.reviewRuns == nil {
-		a.reviewRuns = map[string]bool{}
+		a.reviewRuns = map[string]*tools.SourcePreview{}
 	}
-	a.reviewRuns[run.ID] = true
+	a.reviewRuns[run.ID] = msg.preview
 	a.conversation.AppendSystem("Review started · /workflows " + run.ID + " to inspect · /workflows stop " + run.ID + " to cancel")
 	return a, nil
 }

@@ -215,7 +215,9 @@ type App struct {
 	picker        picker.Model
 	patch         *patchPreview
 	review        *reviewRequest
-	reviewRuns    map[string]bool
+	sourcePlan    *sourcePlan
+	activeSource  *tools.SourcePreview
+	reviewRuns    map[string]*tools.SourcePreview
 	prompt        prompt.Model
 	spinner       spinner.Model
 	autocomplete  autocomplete.Model
@@ -758,6 +760,12 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.flushGoalText()
 		a.conversation.FinaliseAgent()
 		a.finishTurnProgress()
+		if a.activeSource != nil {
+			if !a.turnFailed {
+				a.conversation.AppendSystem(a.activeSource.CheckCitations(a.lastAgentText))
+			}
+			a.activeSource = nil
+		}
 		a.finishPlanTurn()
 		if !a.turnFailed && !a.conversation.Verbose() {
 			if summary := a.activity.summary(); summary != "" {

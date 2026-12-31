@@ -26,6 +26,7 @@ type turnOptions struct {
 	goal       *goalState
 	plan       *planPrompt
 	images     *agent.ImageTurn
+	evidence   *agent.EvidenceTurn
 	invocation string
 	// display is the transcript line; text is what the model receives.
 	display  string
@@ -54,6 +55,10 @@ type turnOptions struct {
 }
 
 func (a *App) startTurnWith(opt turnOptions) (tea.Model, tea.Cmd) {
+	if opt.evidence != nil && a.queuePaused {
+		a.conversation.AppendSystem("Resume the queue and preview the sources again.")
+		return a, nil
+	}
 	if a.queuePaused {
 		a.queueTurn(opt)
 		return a, nil
@@ -119,6 +124,15 @@ func (a *App) startTurnResolved(opt turnOptions) (tea.Model, tea.Cmd) {
 	if opt.emitUser && opt.sourceLoopID == "" {
 		a.input.Reset()
 	}
+	// A preview is single use. Do not park it in a queue or disclose its
+	// contents to a token-count endpoint. Count the whole payload locally.
+	if opt.evidence != nil {
+		if a.shouldAutoCompact(turnText + "\n\n" + opt.evidence.Source.Payload()) {
+			a.conversation.AppendSystem("Compact this chat and preview again before attaching evidence.")
+			return a, nil
+		}
+		return a.continueTurn(opt, turnText, attached, false)
+	}
 	if !opt.skipAutoCompact {
 		if cmd := a.startPreflight(opt, turnText, attached); cmd != nil {
 			return a, cmd
@@ -168,7 +182,7 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	a.setOperation("working")
 	// Retain the original invocation, never the expanded request or hook
 	// output. clearOperation releases it when the turn drains.
-	if draft := opt.queued(); !draft.generated() {
+	if draft := opt.queued(); opt.evidence == nil && !draft.generated() {
 		a.turnProgress.draft = &draft
 	}
 
@@ -184,6 +198,10 @@ func (a *App) continueTurn(opt turnOptions, turnText string, attached []string, 
 	a.cancelTurn = cancel
 	a.steering = &agent.Steering{}
 	ctx = a.withFileCheckpoints(ctx)
+	if opt.evidence != nil {
+		ctx = agent.WithEvidence(ctx, opt.evidence)
+		a.activeSource = opt.evidence.Source
+	}
 	stream := a.agent.RunWithAttachments(a.observeLimits(ctx), turnText, a.steering, opt.images)
 
 	cmds := []tea.Cmd{a.spinner.Start("Working…"), readAgentEvent(stream)}

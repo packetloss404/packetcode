@@ -159,3 +159,19 @@ func TestRunJob_PassesHooksToBackgroundAgent(t *testing.T) {
 
 // _ silences unused-import warnings if we prune helpers later.
 var _ = context.Canceled
+
+func TestRunJobPinnedReviewIsToolFree(t *testing.T) {
+	prov := &scriptedProvider{turns: scriptedHello()}
+	mgr, _ := newTestManager(t, prov, func(c *Config) {
+		c.Hooks = hooks.New(config.HooksConfig{UserPromptSubmit: []config.HookConfig{{Command: "echo live-hook", TimeoutSec: 2}}}, t.TempDir())
+	})
+	snap, err := mgr.Spawn(SpawnRequest{Prompt: "pinned excerpt", SystemPrompt: "Static review", EvidenceOnly: true})
+	require.Nil(t, err)
+	res, ok := mgr.WaitForJob(snap.ID, testwait.Timeout(3*time.Second))
+	require.True(t, ok)
+	require.Equal(t, StateCompleted, res.State)
+	reqs := prov.snapshotRequests()
+	require.Len(t, reqs, 1)
+	require.Empty(t, reqs[0].Tools)
+	require.Equal(t, "pinned excerpt", reqs[0].Messages[len(reqs[0].Messages)-1].Content)
+}

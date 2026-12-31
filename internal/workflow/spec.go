@@ -49,6 +49,7 @@ const (
 type AgentSpec struct {
 	// Bundled reviews print a single summary. User specs cannot hide output.
 	summarized   bool
+	evidenceOnly bool
 	Prompt       string
 	Provider     string
 	Model        string

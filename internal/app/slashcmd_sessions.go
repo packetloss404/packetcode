@@ -231,6 +231,7 @@ func (a *App) resetChatState(previous *session.Session, nextID string) {
 	a.input.Reset()
 	a.promptHistory, a.historyIdx, a.historyDraft = nil, 0, ""
 	a.lastAgentText = ""
+	a.sourcePlan = nil
 	a.marks = turnMarks{}
 	a.transfer = transferPreview{}
 	a.statusSeq++

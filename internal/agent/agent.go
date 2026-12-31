@@ -284,9 +284,9 @@ func (a *Agent) submitPrompt(ctx context.Context, userMessage string) error {
 	}
 
 	msg := provider.Message{Role: provider.RoleUser, Content: submittedMessage}
-	if data := contentFor(ctx); data != nil && data.images != nil && data.imageID == 0 {
-		data.imageID = nextPayloadID.Add(1)
-		msg.TransientID = data.imageID
+	if data := contentFor(ctx); data != nil && (data.images != nil || data.evidence != nil) && data.attachmentID == 0 {
+		data.attachmentID = nextPayloadID.Add(1)
+		msg.TransientID = data.attachmentID
 	}
 	if err := a.session.AddMessage(msg); err != nil {
 		return fmt.Errorf("save user message: %w", err)
@@ -297,7 +297,15 @@ func (a *Agent) submitPrompt(ctx context.Context, userMessage string) error {
 func (a *Agent) run(ctx context.Context, userMessage string, events chan<- AgentEvent, steering *Steering, images *ImageTurn) {
 	defer close(events)
 	defer steering.close()
-	data := &turnContent{images: images}
+	evidence, _ := ctx.Value(evidenceKey{}).(*EvidenceTurn)
+	data := &turnContent{images: images, evidence: evidence}
+	if evidence != nil {
+		p, model := a.registry.Active()
+		if !evidence.Matches(p, model, a.currentSessionID()) {
+			events <- AgentEvent{Type: EventError, Error: errors.New("evidence destination changed. Preview again")}
+			return
+		}
+	}
 	defer func() { *data = turnContent{} }()
 	ctx = context.WithValue(ctx, turnContentKey{}, data)
 	if images != nil {
@@ -314,7 +322,7 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 		return
 	}
 	var shadow *conduitShadowState
-	if a.conduitShadow.Enabled && images == nil {
+	if a.conduitShadow.Enabled && images == nil && evidence == nil {
 		shadow = newConduitShadowState(a.conduitShadow, a.session, userMessage)
 	}
 
@@ -458,6 +466,9 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		return false, err
 	}
 	shadow.start(ctx, prov, req)
+	if data := contentFor(ctx); data != nil && data.evidence != nil && a.currentPolicy().Decide(permissions.Request{ToolName: "read_file"}).Decision != permissions.DecisionAllow {
+		return false, errors.New("read policy changed. Preview again")
+	}
 	if err := contentFor(ctx).prepareRequest(prov, &req); err != nil {
 		return false, err
 	}

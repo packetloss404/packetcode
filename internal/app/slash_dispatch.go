@@ -21,7 +21,7 @@ func literalCommandInput(cmd string, args []string) bool {
 		}
 		cmd, args = strings.TrimPrefix(args[0], "/"), args[1:]
 	}
-	return cmd == "answer" || cmd == "image" ||
+	return cmd == "evidence" || cmd == "repo-review" || cmd == "answer" || cmd == "image" ||
 		(cmd == "ollama" && len(args) > 0 && (strings.EqualFold(args[0], "remove") || strings.EqualFold(args[0], "cancel"))) ||
 		((cmd == "workflows" || cmd == "workflow") && len(args) > 0 &&
 			(strings.EqualFold(args[0], "confirm") || strings.EqualFold(args[0], "recover"))) ||
@@ -71,6 +71,8 @@ func (a *App) handleSlashCommand(cmd string, args []string, original string) (te
 		return a, nil
 	case "diff":
 		return a.handleDiffCommand(args)
+	case "evidence", "repo-review":
+		return a.handleSourceCommand(cmd, args, original)
 	case "review":
 		return a.handleReviewCommand(args)
 	case "spawn":

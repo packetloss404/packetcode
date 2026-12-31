@@ -111,6 +111,8 @@ var (
 		{"/fork [--worktree] [id]", "Branch a conversation, optionally in a separate checkout"},
 		{goalUsage, "Pursue a bounded objective · /goal status or stop"},
 		{diffUsage, "Browse local Git changes and patches"},
+		{evidenceUsage, "Preview local excerpts, then ask with one-turn evidence"},
+		{repoReviewUsage, "Plan and run a tool-free review of pinned HEAD excerpts"},
 		{reviewUsage, "Run four read-only reviewers and summarize findings"},
 		{"/undo", "Undo the most recent file change"},
 		{"/rewind", "Restore earlier conversation and optional local edits"},

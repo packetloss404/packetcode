@@ -217,7 +217,7 @@ func walkMapNames(ctx context.Context, root *os.Root) ([]string, error) {
 				if err := visit(name); err != nil {
 					return err
 				}
-			} else if entry.Type().IsRegular() && isCodeIntelSource(name) {
+			} else if entry.Type().IsRegular() {
 				names = append(names, filepath.ToSlash(name))
 			}
 		}

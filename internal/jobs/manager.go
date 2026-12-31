@@ -143,6 +143,7 @@ type Config struct {
 // describe the spawning context; AllowWrite opts the new job into
 // destructive tools (write_file/patch_file/execute_command).
 type SpawnRequest struct {
+	EvidenceOnly bool           // bundled pinned review jobs have no live workspace access
 	Workflow     *WorkflowGroup // only for direct workflow jobs, descendants inherit from the parent
 	Summarized   bool           // a workflow will report successful results together
 	RequireUsage bool           // aggregate workflow budget requires receipts even without a job budget
