@@ -111,7 +111,7 @@ func (a *App) finishSourceReview(msg reviewReady) (tea.Model, tea.Cmd) {
 		return a.startTurnWith(turnOptions{display: r.question, text: text, authored: true, emitUser: true, evidence: &plan.target})
 	}
 	units := sourceUnits(src)
-	msg.spec = workflow.RepositoryReview(src.Commit, src.Coverage, units, r.slug, model)
+	msg.spec = workflow.RepositoryReview(src.Commit, src.Coverage, units, plan.target.Provider, model)
 	msg.note = "Reviewing HEAD " + src.Commit + " · " + src.Coverage
 	return a.dispatchReview(msg, len(units)+1)
 }

@@ -213,3 +213,27 @@ func TestRecoveredResubmittable_SkipsEmptyPrompt(t *testing.T) {
 	})
 	assert.Empty(t, mgr.RecoveredResubmittable())
 }
+
+func TestPinnedReviewCannotBeResubmittedAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	j := &Job{ID: "ab111111", SessionID: "main-job-ab111111", Prompt: "reviewed source", Provider: "scripted", Model: "scripted-model", State: StateRunning, CreatedAt: time.Now().UTC(), pinnedReview: true}
+	require.NoError(t, saveSnapshot(dir, j))
+	mgr, _ := newTestManager(t, &scriptedProvider{}, func(c *Config) { c.JobsDir = dir })
+	require.Empty(t, mgr.RecoveredResubmittable())
+	_, err := mgr.Resubmit(j.ID)
+	require.NotNil(t, err)
+	require.Equal(t, "pinned_review", err.Code)
+}
+
+func TestPinnedReviewKeepsProviderInstance(t *testing.T) {
+	first := &scriptedProvider{}
+	mgr, _ := newTestManager(t, first)
+	req := SpawnRequest{Provider: first.Slug(), Model: "scripted-model", ReviewProvider: first}
+	binding, err := mgr.resolveProviderModel(req)
+	require.Nil(t, err)
+	require.Same(t, first, binding.snapshot)
+	mgr.cfg.Registry.Register(&scriptedProvider{})
+	_, err = mgr.resolveProviderModel(req)
+	require.NotNil(t, err)
+	require.Equal(t, "review_destination", err.Code)
+}

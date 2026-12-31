@@ -108,6 +108,14 @@ func mapSourceNames(ctx context.Context, root *os.Root, dir string) ([]string, e
 	if real, err := filepath.EvalSymlinks(home); err == nil {
 		home = real
 	}
+	// Starting a chat inside a state directory must not turn saved jobs
+	// or chats into project sources. Managed checkouts are real projects.
+	if computers.LocalPathWithin(home, dir) {
+		trees := filepath.Join(home, "worktrees")
+		if dir == trees || !computers.LocalPathWithin(trees, dir) {
+			return nil, errors.New("cannot scan PacketCode state directories")
+		}
+	}
 	if computers.LocalPathWithin(dir, home) {
 		filtered := names[:0]
 		for _, name := range names {

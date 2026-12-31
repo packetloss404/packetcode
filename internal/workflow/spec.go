@@ -17,6 +17,7 @@ import (
 
 	"github.com/packetcode/packetcode/internal/compat"
 	"github.com/packetcode/packetcode/internal/jobs"
+	"github.com/packetcode/packetcode/internal/provider"
 )
 
 // StepMode selects how a Step is executed.
@@ -48,13 +49,13 @@ const (
 // overrides; empty values fall through to the jobs.Manager defaults.
 type AgentSpec struct {
 	// Bundled reviews print a single summary. User specs cannot hide output.
-	summarized   bool
-	evidenceOnly bool
-	Prompt       string
-	Provider     string
-	Model        string
-	SystemPrompt string
-	AllowWrite   bool
+	summarized     bool
+	reviewProvider provider.Provider
+	Prompt         string
+	Provider       string
+	Model          string
+	SystemPrompt   string
+	AllowWrite     bool
 }
 
 // VerifySpec declares the independent agent that decides whether a completed

@@ -144,3 +144,26 @@ func searchPreview(result tools.ToolResult) tools.ToolResult {
 	}
 	return result
 }
+
+// Check even a short chat where compaction cannot run. Metadata is now
+// prepared and the request includes hooks, tools and transient evidence.
+func (a *Agent) checkSourceWindow(p provider.Provider, req provider.ChatRequest) error {
+	window := p.ContextWindow(req.Model)
+	if window <= 0 {
+		return errors.New("unknown context window. Select a model with known limits and preview again")
+	}
+	n := a.contextMgr.EstimateProviderRequest(p, req.Model, "", req.Messages, req.Tools).Total
+	if estimator, ok := p.(interface {
+		EstimateInput(provider.ChatRequest) (int, error)
+	}); ok {
+		measured, err := estimator.EstimateInput(req)
+		if err != nil {
+			return errors.New("cannot size source request. Narrow the scope and preview again")
+		}
+		n = measured
+	}
+	if n >= window-req.MaxTokens {
+		return errors.New("reviewed source exceeds the estimated context window. Narrow the scope or compact and preview again")
+	}
+	return nil
+}

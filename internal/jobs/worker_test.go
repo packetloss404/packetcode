@@ -165,7 +165,7 @@ func TestRunJobPinnedReviewIsToolFree(t *testing.T) {
 	mgr, _ := newTestManager(t, prov, func(c *Config) {
 		c.Hooks = hooks.New(config.HooksConfig{UserPromptSubmit: []config.HookConfig{{Command: "echo live-hook", TimeoutSec: 2}}}, t.TempDir())
 	})
-	snap, err := mgr.Spawn(SpawnRequest{Prompt: "pinned excerpt", SystemPrompt: "Static review", EvidenceOnly: true})
+	snap, err := mgr.Spawn(SpawnRequest{Prompt: "pinned excerpt", SystemPrompt: "Static review", ReviewProvider: prov})
 	require.Nil(t, err)
 	res, ok := mgr.WaitForJob(snap.ID, testwait.Timeout(3*time.Second))
 	require.True(t, ok)

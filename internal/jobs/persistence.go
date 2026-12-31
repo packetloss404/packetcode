@@ -77,6 +77,7 @@ type persistedJob struct {
 	WorktreeNote      string            `json:"worktree_note,omitempty"`
 	Todos             []TodoItem        `json:"todos,omitempty"`
 	Recovered         bool              `json:"recovered,omitempty"`
+	PinnedReview      bool              `json:"pinned_review,omitempty"`
 	RequiresWorktree  bool              `json:"requires_worktree,omitempty"`
 	ResubmitOf        string            `json:"resubmit_of,omitempty"`
 	ResubmittedAs     string            `json:"resubmitted_as,omitempty"`
@@ -129,6 +130,7 @@ func toPersisted(j *Job) persistedJob {
 		Todos:             j.Todos(),
 		Recovered:         j.Recovered,
 		ResubmitOf:        j.ResubmitOf,
+		PinnedReview:      j.pinnedReview,
 		RequiresWorktree:  j.requiresWorktree,
 		ResubmittedAs:     j.ResubmittedAs,
 	}
@@ -225,6 +227,7 @@ func fromPersisted(p persistedJob) *Job {
 		WorktreeNote:      p.WorktreeNote,
 		Recovered:         p.Recovered,
 		ResubmitOf:        p.ResubmitOf,
+		pinnedReview:      p.PinnedReview,
 		requiresWorktree:  p.RequiresWorktree,
 		ResubmittedAs:     p.ResubmittedAs,
 		// Seeded rather than left nil: a recovered job's plan is evidence of

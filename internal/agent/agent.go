@@ -99,6 +99,7 @@ type Agent struct {
 	tokenBudget   int
 	contextMgr    *ContextManager
 	sugarCache    SugarCacheConfig
+	pinnedReview  bool
 	conduitShadow ConduitShadowConfig
 	loopDetection LoopDetectionConfig
 	toolOutput    ToolOutputStore
@@ -132,6 +133,7 @@ type Config struct {
 	AutoCompactThreshold int
 	TokenBudget          int // input+output tokens; zero disables the boundary check
 	SugarCache           SugarCacheConfig
+	PinnedReview         bool
 	ConduitShadow        ConduitShadowConfig
 	LoopDetection        LoopDetectionConfig // zero value enables detection with the defaults
 	// ToolOutput bounds oversized tool results at the one chokepoint every
@@ -172,6 +174,7 @@ func New(cfg Config) *Agent {
 		tokenBudget:   cfg.TokenBudget,
 		contextMgr:    NewContextManager(cfg.AutoCompactThreshold),
 		sugarCache:    cfg.SugarCache,
+		pinnedReview:  cfg.PinnedReview,
 		conduitShadow: cfg.ConduitShadow,
 		loopDetection: cfg.LoopDetection,
 		toolOutput:    cfg.ToolOutput,
@@ -322,7 +325,7 @@ func (a *Agent) run(ctx context.Context, userMessage string, events chan<- Agent
 		return
 	}
 	var shadow *conduitShadowState
-	if a.conduitShadow.Enabled && images == nil && evidence == nil {
+	if a.conduitShadow.Enabled && !a.pinnedReview && images == nil && evidence == nil {
 		shadow = newConduitShadowState(a.conduitShadow, a.session, userMessage)
 	}
 
@@ -473,6 +476,11 @@ func (a *Agent) oneTurn(ctx context.Context, events chan<- AgentEvent, shadow *c
 		return false, err
 	}
 
+	if data := contentFor(ctx); a.pinnedReview || (data != nil && data.evidence != nil) {
+		if err := a.checkSourceWindow(prov, req); err != nil {
+			return false, err
+		}
+	}
 	stream, err := prov.ChatCompletion(ctx, req)
 	if err != nil {
 		shadow.providerFailure(ctx, err)

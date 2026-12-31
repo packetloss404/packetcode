@@ -143,18 +143,18 @@ type Config struct {
 // describe the spawning context; AllowWrite opts the new job into
 // destructive tools (write_file/patch_file/execute_command).
 type SpawnRequest struct {
-	EvidenceOnly bool           // bundled pinned review jobs have no live workspace access
-	Workflow     *WorkflowGroup // only for direct workflow jobs, descendants inherit from the parent
-	Summarized   bool           // a workflow will report successful results together
-	RequireUsage bool           // aggregate workflow budget requires receipts even without a job budget
-	Prompt       string
-	ParentJobID  string
-	ParentDepth  int
-	Provider     string
-	Model        string
-	SystemPrompt string
-	AllowWrite   bool
-	Computer     string // optional registered computer name/id selector
+	ReviewProvider provider.Provider // confirmed provider instance for pinned, tool-free repository reviews
+	Workflow       *WorkflowGroup    // only for direct workflow jobs, descendants inherit from the parent
+	Summarized     bool              // a workflow will report successful results together
+	RequireUsage   bool              // aggregate workflow budget requires receipts even without a job budget
+	Prompt         string
+	ParentJobID    string
+	ParentDepth    int
+	Provider       string
+	Model          string
+	SystemPrompt   string
+	AllowWrite     bool
+	Computer       string // optional registered computer name/id selector
 	// ExpectedWorkspace constrains a workflow spawn. It can only veto the
 	// resolved target, never supply a backend, path or permission policy.
 	ExpectedWorkspace *Workspace
@@ -1148,6 +1148,7 @@ func (m *Manager) spawn(req SpawnRequest, resubmitOf string) (Snapshot, *SpawnEr
 		ownerLease:        token,
 		ResubmitOf:        resubmitOf,
 		requiresWorktree:  hasVerifyRoot,
+		pinnedReview:      req.ReviewProvider != nil,
 		SessionID:         subID,
 		ParentJobID:       req.ParentJobID,
 		summarized:        req.Summarized,
@@ -1299,10 +1300,20 @@ func (m *Manager) resolveProviderModel(req SpawnRequest) (modelBinding, *SpawnEr
 		return modelBinding{}, &SpawnError{Code: "no_provider", Reason: "no default (provider, model) pair available"}
 	}
 	binding := modelBinding{provider: provSlug}
+	if req.ReviewProvider != nil && (reg == nil || req.AllowWrite) {
+		return modelBinding{}, &SpawnError{Code: "review_destination", Reason: "pinned review requires a read-only job on the confirmed provider"}
+	}
 	if reg != nil {
 		prov, ok := reg.Get(provSlug)
 		if !ok {
 			return modelBinding{}, &SpawnError{Code: "unknown_provider", Reason: provSlug}
+		}
+		if req.ReviewProvider != nil {
+			if req.ReviewProvider != prov {
+				return modelBinding{}, &SpawnError{Code: "review_destination", Reason: "review provider changed. Make a fresh /repo-review plan"}
+			}
+			// Even a provider without ForJob must not be resolved again at dequeue.
+			binding.snapshot = prov
 		}
 		if modelID == "" {
 			m.mu.RLock()

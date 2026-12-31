@@ -43,6 +43,10 @@ func (m *Manager) Resubmit(id string) (Snapshot, *SpawnError) {
 			Reason: fmt.Sprintf("job %s was not abandoned by a previous app exit", id),
 		}
 	}
+	if old.pinnedReview {
+		m.mu.Unlock()
+		return Snapshot{}, &SpawnError{Code: "pinned_review", Reason: "create a fresh /repo-review plan to recheck this source"}
+	}
 	if old.requiresWorktree {
 		m.mu.Unlock()
 		return Snapshot{}, &SpawnError{Code: "verify_root_denied", Reason: "this job needs a previous workflow's live worktree"}
@@ -258,7 +262,7 @@ func (m *Manager) RecoveredResubmittable() []Snapshot {
 	defer m.mu.RUnlock()
 	var out []Snapshot
 	for _, j := range m.jobs {
-		if j.Recovered && !j.requiresWorktree && j.ResubmittedAs == "" && j.Prompt != "" && len(j.Prompt) <= MaxResubmitPromptBytes {
+		if j.Recovered && !j.pinnedReview && !j.requiresWorktree && j.ResubmittedAs == "" && j.Prompt != "" && len(j.Prompt) <= MaxResubmitPromptBytes {
 			out = append(out, snapshotOf(j))
 		}
 	}

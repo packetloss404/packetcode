@@ -229,7 +229,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 	}
 	extraTools = append(extraTools, tools.NewReadToolOutputTool(outputStore))
 	toolReg := m.buildJobToolRegistryForBackend(j.Depth, j.AllowWrite, j.ID, backups, extraTools, runtimeBackend, jobRoot)
-	if req.EvidenceOnly {
+	if req.ReviewProvider != nil {
 		toolReg = tools.NewRegistry()
 		hookRunner = nil
 	}
@@ -254,6 +254,7 @@ func (m *Manager) runJob(j *Job, req SpawnRequest, jobCtx context.Context) {
 		observeUsage = func(u *provider.Usage) { j.workflow.recordUsage(j.ID, u) }
 	}
 	a := agent.New(agent.Config{
+		PinnedReview:         req.ReviewProvider != nil,
 		ObserveUsage:         observeUsage,
 		RequireUsage:         req.RequireUsage,
 		AutoCompactThreshold: m.cfg.AutoCompactThreshold,

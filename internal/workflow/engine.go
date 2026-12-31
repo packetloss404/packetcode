@@ -550,7 +550,7 @@ func (e *Engine) runWorkAttempt(
 			prompt += fmt.Sprintf("\n\nYour read-only workspace is the isolated git worktree from job %s. Inspect the files directly.", shared.WorktreeJobID)
 		}
 		snap, spawnErr := e.spawn(run, jobs.SpawnRequest{
-			EvidenceOnly:     st.Agent.evidenceOnly,
+			ReviewProvider:   st.Agent.reviewProvider,
 			VerifyWorktreeOf: shared.WorktreeJobID,
 			Summarized:       st.Agent.summarized,
 			Prompt:           prompt,

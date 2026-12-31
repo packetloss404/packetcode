@@ -41,3 +41,14 @@ func TestSourcePreviewScopeSafetyRankingAndCitations(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestSourcePreviewRefusesStateDirectoryAsRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PACKETCODE_HOME", home)
+	writeTestFile(t, home, "sessions/saved.json", "saved chat")
+	_, err := BuildSourcePreview(t.Context(), filepath.Join(home, "sessions"), ".", "", false, nil)
+	require.ErrorContains(t, err, "state directories")
+	writeTestFile(t, home, "worktrees/job1/source.go", "package test")
+	_, err = BuildSourcePreview(t.Context(), filepath.Join(home, "worktrees", "job1"), ".", "", false, nil)
+	require.NoError(t, err)
+}
