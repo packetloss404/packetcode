@@ -51,6 +51,7 @@ type Provider struct {
 	contexts   map[string]int
 	tools      map[string]bool
 	loaded     bool
+	attempted  bool
 	loading    chan struct{}
 	retryAfter time.Time
 }
@@ -161,7 +162,8 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	}
 
 	p.mu.Lock()
-	p.loaded = true
+	p.loaded = len(out) > 0
+	p.attempted = true
 	p.pricing = pricing
 	p.contexts = contexts
 	p.tools = tools
@@ -207,7 +209,7 @@ func (p *Provider) SupportsTools(modelID string) bool {
 	}
 	// Keep the old display fallback until discovery. A missing catalog
 	// entry after lookup must not authorize sending tool definitions.
-	return !p.loaded && p.retryAfter.IsZero() && p.loading == nil
+	return !p.attempted
 }
 
 // NeedsModelPreparation is a local check used before compaction.
@@ -244,11 +246,12 @@ func (p *Provider) PrepareModel(ctx context.Context, _ string) {
 		}
 		return
 	}
+	p.attempted = true
 	p.loading = make(chan struct{})
 	p.mu.Unlock()
-	_, err := p.ListModels(wait)
+	models, err := p.ListModels(wait)
 	p.mu.Lock()
-	if err != nil && ctx.Err() == nil {
+	if (err != nil || len(models) == 0) && ctx.Err() == nil {
 		p.retryAfter = time.Now().Add(time.Minute)
 	}
 	close(p.loading)
