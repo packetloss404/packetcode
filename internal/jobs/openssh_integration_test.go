@@ -23,13 +23,16 @@ func TestOpenSSHWorkspace(t *testing.T) {
 	pin := os.Getenv("PACKETCODE_TEST_SSH_PIN")
 	require.NotEmpty(t, pin, "run scripts/test_openssh.py")
 	t.Setenv("SSH_AUTH_SOCK", "")
-	open := func(ctx context.Context, ws Workspace) (computers.RuntimeBackend, error) {
-		return computers.NewSSHBackend(ctx, computers.Computer{
+	computer := func(ws Workspace) computers.Computer {
+		return computers.Computer{
 			Kind: computers.KindSSH, ID: ws.ComputerID, Name: ws.ComputerName,
 			SSHHost: "127.0.0.1", SSHPort: 2222, SSHUser: "pcverify",
 			SSHIdentityFile: home + "/client", SSHHostFingerprint: pin,
 			ProjectRoots: []string{ws.WorkingDir},
-		})
+		}
+	}
+	open := func(ctx context.Context, ws Workspace) (computers.RuntimeBackend, error) {
+		return computers.NewSSHBackend(ctx, computer(ws))
 	}
 	workspace := testRemoteWorkspace("fixture", "pc_fixture", root)
 	manager := func(t *testing.T, ws Workspace) *Manager {
@@ -41,6 +44,34 @@ func TestOpenSSHWorkspace(t *testing.T) {
 		})
 		return mgr
 	}
+
+	t.Run("exclusive SSH lease and reuse", func(t *testing.T) {
+		pool := computers.NewSSHManager()
+		defer pool.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		lease := func() (computers.RuntimeBackend, string) {
+			b, err := pool.Open(ctx, computer(workspace), root)
+			require.NoError(t, err)
+			// OpenSSH supplies the same client address and port on every channel
+			// of a single transport. A second simultaneous connection must differ.
+			tuple, err := remoteCommandOutput(ctx, b, `printf '%s' "$SSH_CONNECTION"`)
+			require.NoError(t, err)
+			require.NotEmpty(t, tuple)
+			return b, tuple
+		}
+		first, id := lease()
+		other, otherID := lease()
+		require.NotEqual(t, id, otherID)
+		require.NoError(t, first.Close())
+		next, nextID := lease()
+		require.Equal(t, id, nextID)
+		data, err := next.ReadFile(ctx, "seed.txt")
+		require.NoError(t, err)
+		require.Equal(t, "seed\n", string(data))
+		require.NoError(t, other.Close())
+		require.NoError(t, next.Close())
+	})
 
 	t.Run("worktree and read-only verifier", func(t *testing.T) {
 		mgr := manager(t, workspace)

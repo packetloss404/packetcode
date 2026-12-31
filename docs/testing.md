@@ -216,14 +216,19 @@ scripted provider and a disposable repository. It checks that a write job
 creates a Git worktree from committed HEAD, a read-only verifier sees the
 candidate without editing it, and the primary checkout stays clean. It
 also checks refusal outside Git, file replacement with permissions preserved,
-and reuse of SSH and SFTP after command cancellation. The cancellation
+and reuse of SSH and SFTP after command cancellation. The lease test compares
+OpenSSH's connection addresses and ports. Concurrent workers must use
+different connections. A later worker must reuse the returned connection
+and read the expected file over SFTP. The cancellation
 fixture runs the production job watcher, waits for a child process to start,
 requires an acknowledged empty group and independently checks the child PID.
 The image needs `/usr/bin/python3`. Ordinary Go tests exclude this fixture.
 
-On 2026-12-16 all four scenarios passed with OpenSSH 9.2 and Git 2.39.5,
-including the supervised cancellation check. Site-specific SSH policies, network failures between
-machines and cleanup of detached processes still need separate checks.
+On 2026-12-16 the original four scenarios passed, including the supervised
+cancellation check. On 2026-12-31 all five scenarios passed three consecutive
+runs with OpenSSH 9.2 and Git 2.39.5 after fixing an intermittent SFTP
+shutdown error. Site-specific SSH policies, network failures between machines
+and cleanup of detached processes still need separate checks.
 
 ## SubQ Savant remediation
 

@@ -174,7 +174,11 @@ func (b *SSHBackend) Close() error {
 			first = b.client.Close()
 		}
 		if b.sftp != nil {
-			if err := b.sftp.Close(); first == nil {
+			// Closing SSH interrupts SFTP. Depending on which goroutine
+			// observed shutdown, SFTP can report either EOF or a closed socket.
+			err := b.sftp.Close()
+			interrupted := b.client != nil && (errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed))
+			if first == nil && !interrupted {
 				first = err
 			}
 		}
