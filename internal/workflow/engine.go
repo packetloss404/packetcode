@@ -435,6 +435,14 @@ func (e *Engine) runStep(
 				reason = parseErr.Error()
 			}
 		}
+		// A cancelled verifier produced no verdict. Preserve the typed cause,
+		// including any unconfirmed exits, without offering another attempt.
+		if errors.Is(verifierErr, context.Canceled) {
+			current.Err = verifierErr
+			sr.Err = verifierErr
+			publish()
+			return sr
+		}
 		current.Verdict = verdict
 		current.Reason = reason
 		sr.Verification = verdict
@@ -991,7 +999,7 @@ func firstStepFailure(st StepResult) string {
 			cause = attempt.Err
 			break
 		}
-		if attempt.Verdict == VerificationFailed && !errors.Is(st.Err, context.Canceled) {
+		if attempt.Verdict == VerificationFailed {
 			return fmt.Sprintf("attempt %d verification failed · %s", attempt.Number, firstNonEmpty(attempt.Reason, "verifier returned fail"))
 		}
 	}

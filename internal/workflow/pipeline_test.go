@@ -214,13 +214,15 @@ func TestPipelineStopsBeforeNextStage(t *testing.T) {
 }
 
 func TestPipelineCancelWhileWaitingOrRunning(t *testing.T) {
-	for _, when := range []string{"preview", "running", "recovery"} {
+	for _, when := range []string{"preview", "running", "verifying", "recovery"} {
 		t.Run(when, func(t *testing.T) {
 			mgr := newTestManager(t, &fakeProvider{})
 			e := NewEngine(mgr)
 			step := verifiedStep("VERIFY_FAIL", 1)
 			if when == "running" {
 				step.Agent.Prompt = "HOLD"
+			} else if when == "verifying" {
+				step.Verify.Prompt = "HOLD"
 			}
 			run, err := e.Start(t.Context(), pipeline(step))
 			require.NoError(t, err)
@@ -229,6 +231,8 @@ func TestPipelineCancelWhileWaitingOrRunning(t *testing.T) {
 				require.NoError(t, e.Confirm(run.ID, 1))
 				if when == "running" {
 					testwait.For(t, 10*time.Second, "work starts", func() bool { return mgr.ActiveCount() > 0 })
+				} else if when == "verifying" {
+					testwait.For(t, 10*time.Second, "verifier starts", func() bool { return len(mgr.List()) == 2 && mgr.ActiveCount() > 0 })
 				} else {
 					s := waitRun(t, e, run.ID, RunWaiting, 10*time.Second)
 					code = s.Confirmation.RecoveryCode
@@ -238,6 +242,11 @@ func TestPipelineCancelWhileWaitingOrRunning(t *testing.T) {
 			require.True(t, e.Cancel(run.ID))
 			s := waitRun(t, e, run.ID, RunCancelled, 10*time.Second)
 			require.Nil(t, s.Confirmation)
+			if when == "recovery" {
+				require.Contains(t, s.FirstFailure, "attempt 1 verification failed · still wrong")
+			} else {
+				require.Empty(t, s.FirstFailure)
+			}
 			require.Error(t, e.Confirm(run.ID, 1))
 			require.Error(t, e.Recover(run.ID, code))
 			require.Empty(t, s.Phases[1].Steps[0].Agents)
