@@ -27,3 +27,16 @@ func TestClearKeepsOneAuthoritativeToolError(t *testing.T) {
 	a.finishTurnProgress()
 	require.Equal(t, 1, strings.Count(convText(a), "fixture-failure"), convText(a))
 }
+
+func TestSpawnNewlineWhileAutocompleteIsVisible(t *testing.T) {
+	a := newTestApp(t).app
+	a.resize(80, 24)
+	typeRunes(t, a, "/spawn")
+	require.True(t, a.autocomplete.Visible())
+	sendKey(t, a, tea.KeyCtrlJ)
+	a.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("    inspect\n\n    ✓ last"), Paste: true})
+	require.Equal(t, "/spawn\n    inspect\n\n    ✓ last", a.input.Value())
+	require.False(t, a.autocomplete.Visible())
+	require.Contains(t, a.input.View(), "/spawn")
+	require.Contains(t, a.input.View(), "last")
+}

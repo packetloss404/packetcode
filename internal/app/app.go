@@ -1151,6 +1151,10 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return a, a.acceptAutocomplete(verb)
 			}
 		case tea.KeyUp, tea.KeyDown, tea.KeyCtrlN, tea.KeyCtrlP, tea.KeyCtrlK, tea.KeyCtrlJ:
+			if msg.Type == tea.KeyCtrlJ && a.input.Value() == "/spawn" {
+				a.autocomplete.Close()
+				break
+			}
 			var cmd tea.Cmd
 			a.autocomplete, cmd = a.autocomplete.Update(msg)
 			return a, cmd

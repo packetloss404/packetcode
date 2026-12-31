@@ -231,6 +231,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		// Shift+Enter (reported as Ctrl+J by many terminals) and Alt+Enter
 		// insert a newline by falling through to the textarea keymap.
 	}
+	// Bubbles scrolls to the caret during Update. Reserve the expanded
+	// height first so inserting a newline cannot hide the earlier rows.
+	m.ta.SetHeight(m.rowLimit())
 	var cmd tea.Cmd
 	m.ta, cmd = m.ta.Update(msg)
 	m.syncHeight()
@@ -277,9 +280,10 @@ func (m *Model) syncHeight() {
 		}
 		rows += visualRows
 	}
-	if rows < 1 {
-		rows = 1
-	}
+	m.ta.SetHeight(min(max(1, rows), m.rowLimit()))
+}
+
+func (m *Model) rowLimit() int {
 	if m.maxRows <= 0 {
 		m.maxRows = 4
 	}
@@ -287,8 +291,5 @@ func (m *Model) syncHeight() {
 	if m.height > 0 && m.height < limit+2 {
 		limit = max(1, m.height-2)
 	}
-	if rows > limit {
-		rows = limit
-	}
-	m.ta.SetHeight(rows)
+	return limit
 }

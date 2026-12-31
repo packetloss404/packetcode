@@ -79,6 +79,17 @@ The Python PTY capture harness requires Linux, macOS or WSL. The separate
 pseudoconsole and checks the visible console cells. Test the user's emulator
 separately for font, clipboard and shortcut behavior.
 
+### P2 verification on macOS
+
+On 2026-12-31 a private tmux 3.7b server ran the development binary with
+a loopback provider. Typing `/spawn`, pressing `Ctrl+J` with completion open,
+and pasting an indented task with a blank line and `café · 中文 · 👩🏽‍💻`
+kept all four composer rows visible. Resizing from 100×30 to 72×24 before
+submission preserved the exact task in the saved job. Copy mode reached
+the original job and its result. The check used the tmux paste buffer and
+character cells. Native font rendering, OS clipboard and desktop shortcuts
+still need emulator checks.
+
 ## Terminal safety contract
 
 CI rejects raw PacketCode output that enables alternate-screen buffers, mouse
