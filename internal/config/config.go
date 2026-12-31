@@ -466,13 +466,15 @@ func (c *Config) HasPermissionSettings() bool {
 }
 
 type PermissionRule struct {
-	Tool            string   `toml:"tool,omitempty"`
-	Action          string   `toml:"action"`
-	Command         string   `toml:"command,omitempty"`
-	CommandPrefix   []string `toml:"command_prefix,omitempty"`
-	CommandContains string   `toml:"command_contains,omitempty"`
-	CommandRegex    string   `toml:"command_regex,omitempty"`
-	Reason          string   `toml:"reason,omitempty"`
+	Tool          string   `toml:"tool,omitempty"`
+	Action        string   `toml:"action"`
+	Command       string   `toml:"command,omitempty"`
+	CommandPrefix []string `toml:"command_prefix,omitempty"`
+	// Distinguish omitted selectors from explicit empty strings. Treating a
+	// malformed selector as absent could turn an allow into a blanket grant.
+	CommandContains *string `toml:"command_contains,omitempty"`
+	CommandRegex    *string `toml:"command_regex,omitempty"`
+	Reason          string  `toml:"reason,omitempty"`
 }
 
 // StatusLineConfig declares an optional command that renders the bottom

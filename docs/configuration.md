@@ -303,8 +303,8 @@ when a match is uncertain. See [permission rules](security.md#rules).
 For a partial text match, use `command_contains` (case-sensitive substring)
 or `command_regex` (Go regular expression) on an `execute_command` rule.
 These selectors inspect the submitted text, including quoted strings and
-compound commands, before the shell expands it. Use only one selector per
-rule. Partial matches can ask or deny. They cannot grant permission.
+compound commands, before the shell expands it. Use one selector per rule.
+An empty substring or regular expression is invalid. Partial matches can ask or deny. They cannot grant permission.
 A matching deny still wins over a later allow.
 
 ```toml
