@@ -39,12 +39,20 @@ job and show its provider error when it fails. When the user cancels the
 last job individually, both name that job even after all three are cancelled.
 Both tests passed 30 times each on macOS with `-race -count=10 -cpu=1,2,4`.
 
-**Next up is [P1 item 5b, bounded cancellation](backlog.md#2-workflow-cancellation-and-child-results).**
+**[P1 item 5b, bounded cancellation](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+At `6d90875`, two children received cancellation but held the workflow open
+past five seconds. The [virtual-time tests](../internal/workflow/cancellation_test.go)
+now check the deadline after a user stop, parent cancellation and sibling
+failure. A job that exits in time is accounted for immediately. The run
+lists outstanding job IDs alongside the original error and starts no more
+work. A late result stays available in the jobs manager.
+
+**Next up is [P1 item 5c, nested agent budgets and cancellation](backlog.md#2-workflow-cancellation-and-child-results).**
 Follow the [implementation order](backlog.md#agreed-implementation-order)
 and [maintainer handoff](maintainer-handoff.md#recommended-next-work).
-Test a child that ignores cancellation. Preserve the original error and
-identify any child whose exit remains unconfirmed. The local fixture for
-lost citations during review synthesis remains open under 6c.
+Check that a grandchild's usage counts against the workflow budget and
+that stopping the run reaches it. The local fixture for lost citations
+during review synthesis remains open under 6c.
 
 ## December 17 Savant review follow-up
 

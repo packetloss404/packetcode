@@ -268,6 +268,9 @@ type RunSnapshot struct {
 	ComputerID   string // resolved when the run starts
 	ComputerName string // friendly name at run start
 	WorkingDir   string // canonical resolved workspace root
+
+	// UnconfirmedJobIDs lists children still outstanding at the cancellation deadline.
+	UnconfirmedJobIDs []string
 }
 
 // TargetLabel returns a compact placement label, empty for a local run.

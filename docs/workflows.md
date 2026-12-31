@@ -103,6 +103,12 @@ If a parallel job fails, Packetcode cancels the other jobs still running in
 that step. The step and run report the job that triggered cancellation and
 its error. The job list stays in `fan_out` order.
 
+After a stop request, failure or timeout, the workflow waits up to five
+seconds in total for its direct jobs to finish. If any exit is unconfirmed,
+the run ends and lists those job IDs. No retry or later step starts, even
+with `continue_on_error`. Those jobs may still be running. Check `/agents`
+for their latest state before starting replacement work.
+
 Templates may reference:
 
 | Value | Meaning |

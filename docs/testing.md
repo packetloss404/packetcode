@@ -346,6 +346,11 @@ go test -race -count=1 ./internal/workflow ./internal/ui/components/workflowview
   Check that the run keeps its original target and queues no job on the
   replacement. Remove the registration during fan-out and check that the
   engine cancels an already queued sibling.
+- The [workflow cancellation tests](../internal/workflow/cancellation_test.go)
+  use a virtual clock and the real jobs manager. Hold two jobs open past a
+  stop request. Check that both IDs appear at five seconds, the original
+  failure survives and late results remain available. Check that an earlier
+  exit ends the wait immediately and a stuck verifier prevents a retry.
 - Press `f` on a running agent. Check that credentials split across
   chunks, reasoning and tool arguments stay out of this view and the
   foreground context. Complete the job while following and verify the

@@ -348,7 +348,11 @@ func (a *App) handleWorkflowUpdate(run workflow.RunSnapshot) (tea.Model, tea.Cmd
 	case workflow.RunFailed:
 		a.conversation.AppendSystem(fmt.Sprintf("[workflow:%s — %s failed: %s]", run.ID, run.Workflow, firstLine(run.Err)))
 	case workflow.RunCancelled:
-		a.conversation.AppendSystem(fmt.Sprintf("[workflow:%s — %s cancelled]", run.ID, run.Workflow))
+		detail := ""
+		if len(run.UnconfirmedJobIDs) > 0 {
+			detail = " · " + firstLine(run.Err)
+		}
+		a.conversation.AppendSystem(fmt.Sprintf("[workflow:%s — %s cancelled%s]", run.ID, run.Workflow, detail))
 	}
 	return a, nil
 }

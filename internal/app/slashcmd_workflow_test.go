@@ -45,6 +45,19 @@ system_prompt = "follow scoped instructions"
 prompt = "write {{.item}}"
 `
 
+func TestWorkflowStopReportsUnconfirmedJobs(t *testing.T) {
+	a := newTestApp(t).app
+	a.handleWorkflowUpdate(workflow.RunSnapshot{
+		ID: "wf-one", Workflow: "review", State: workflow.RunCancelled,
+		Err: "job exit unconfirmed for j1, j3", UnconfirmedJobIDs: []string{"j1", "j3"},
+	})
+	convContains(t, a, "review cancelled · job exit unconfirmed for j1, j3")
+	a.handleWorkflowUpdate(workflow.RunSnapshot{
+		ID: "wf-two", Workflow: "check", State: workflow.RunCancelled, Err: "context canceled",
+	})
+	convContains(t, a, "check cancelled]")
+}
+
 func TestWorkflowDecisionShowsBoundComputerAndRoot(t *testing.T) {
 	r := newTestApp(t)
 	run := workflow.RunSnapshot{

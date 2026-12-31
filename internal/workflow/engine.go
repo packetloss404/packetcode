@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,14 +21,10 @@ import (
 // that would exceed it fails with a clear error before spawning.
 const DefaultWorkflowMaxAgents = 16
 
-// defaultJobWaitTimeout is the per-agent WaitForJob budget. Cancellation (via
-// Engine.Cancel → jobs.Cancel) makes a live child terminal, which unblocks the
-// wait well before this fires; the ceiling only bounds a genuinely stuck job.
+// defaultJobWaitTimeout bounds normal execution after all agents have spawned.
 const defaultJobWaitTimeout = 30 * time.Minute
 
-// terminalDrainTimeout bounds the second wait after a timed-out child has
-// been cancelled. Well-behaved workers transition immediately; the bound
-// prevents a provider that ignores context cancellation from hanging a run.
+// terminalDrainTimeout is shared by all children once cancellation starts.
 const terminalDrainTimeout = 5 * time.Second
 
 // Engine orchestrates workflow runs over a jobs.Manager. It owns no
@@ -257,12 +254,14 @@ outer:
 			steps[st.BindKey()] = summariesOf(sr)
 
 			if sr.Err != nil {
+				_, unconfirmed := errors.AsType[*unconfirmedExitError](sr.Err)
 				if firstErr == nil {
 					firstErr = sr.Err
+				} else if unconfirmed {
+					firstErr = fmt.Errorf("%w · earlier failure: %v", sr.Err, firstErr)
 				}
-				// A workspace error invalidates the entire run, even in
-				// a phase that tolerates individual step failures.
-				if !ph.ContinueOnError || workspaceFailure(sr.Err) {
+				// Never continue with a lost workspace or a job that may still be live.
+				if !ph.ContinueOnError || unconfirmed || workspaceFailure(sr.Err) {
 					break outer
 				}
 			}
@@ -419,7 +418,7 @@ func (e *Engine) runStep(
 		)
 		current := &sr.Attempts[len(sr.Attempts)-1]
 		current.VerifierJobID = verifierID
-		if verifierID != "" {
+		if verifierResult.JobID != "" {
 			resultCopy := verifierResult
 			current.Verifier = &resultCopy
 		}
@@ -443,8 +442,9 @@ func (e *Engine) runStep(
 		current.Reason = reason
 		sr.Verification = verdict
 		sr.VerifyReason = reason
-		// Retrying work cannot fix a lost workspace binding.
-		if workspaceFailure(verifierErr) {
+		// Never replay work while a verifier may still be running.
+		_, unconfirmed := errors.AsType[*unconfirmedExitError](verifierErr)
+		if unconfirmed || workspaceFailure(verifierErr) {
 			sr.Err = verifierErr
 			publish()
 			return sr
@@ -530,19 +530,20 @@ func (e *Engine) runWorkAttempt(
 	}
 
 	ids := make([]string, 0, len(items))
+	finish := func(cause error) AttemptResult {
+		attempt.JobIDs = ids
+		attempt.Agents, attempt.Err = e.waitAll(ctx, ids, cause, func(result jobs.Result) error {
+			return e.agentOutcomeError(st.Name, "agent "+result.JobID, result)
+		})
+		return attempt
+	}
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
-			attempt.JobIDs = append([]string(nil), ids...)
-			attempt.Agents = e.cancelAndDrain(ids)
-			attempt.Err = err
-			return attempt
+			return finish(err)
 		}
 		prompt, err := renderPrompt(st.Agent.Prompt, inputs, steps, item)
 		if err != nil {
-			attempt.JobIDs = append([]string(nil), ids...)
-			attempt.Agents = e.cancelAndDrain(ids)
-			attempt.Err = fmt.Errorf("step %q: render prompt: %w", st.Name, err)
-			return attempt
+			return finish(fmt.Errorf("step %q: render prompt: %w", st.Name, err))
 		}
 		if attemptNumber > 1 && previousVerifyReason != "" {
 			prompt += fmt.Sprintf(
@@ -560,32 +561,20 @@ func (e *Engine) runWorkAttempt(
 			AllowWrite:   st.Agent.AllowWrite,
 		})
 		if spawnErr != nil {
-			attempt.JobIDs = append([]string(nil), ids...)
-			attempt.Agents = e.cancelAndDrain(ids)
-			attempt.Err = fmt.Errorf("step %q: spawn failed: %w", st.Name, spawnErr)
-			return attempt
+			return finish(fmt.Errorf("step %q: spawn failed: %w", st.Name, spawnErr))
 		}
 		ids = append(ids, snap.ID)
 		(*spawned)++
 		attempt.JobIDs = append([]string(nil), ids...)
 		if run.registerChild(snap.ID) {
-			attempt.Agents = e.cancelAndDrain(ids)
-			attempt.Err = context.Canceled
-			return attempt
+			return finish(context.Canceled)
 		}
 		if onProgress != nil {
 			onProgress(attempt)
 		}
 	}
 
-	results, failure := e.waitAll(ctx, ids)
-	attempt.Agents = results
-	attempt.JobIDs = append([]string(nil), ids...)
-	if failure != nil {
-		attempt.Err = e.agentOutcomeError(st.Name, "agent "+failure.JobID, *failure)
-	} else if len(attempt.Agents) != len(ids) {
-		attempt.Err = fmt.Errorf("step %q: %d of %d agents did not report a result", st.Name, len(ids)-len(attempt.Agents), len(ids))
-	}
+	attempt = finish(nil)
 	if onProgress != nil {
 		onProgress(attempt)
 	}
@@ -640,22 +629,19 @@ func (e *Engine) runVerifier(
 		return jobs.Result{}, "", fmt.Errorf("step %q: verifier spawn failed: %w", st.Name, spawnErr)
 	}
 	(*spawned)++
+	var cause error
 	if run.registerChild(snap.ID) {
-		e.cancelAndDrain([]string{snap.ID})
-		return jobs.Result{}, snap.ID, context.Canceled
-	}
-	if onStarted != nil {
+		cause = context.Canceled
+	} else if onStarted != nil {
 		onStarted(snap.ID)
 	}
-	results, _ := e.waitAll(ctx, []string{snap.ID})
-	if len(results) != 1 {
-		return jobs.Result{}, snap.ID, fmt.Errorf("step %q: verifier did not report a result", st.Name)
+	results, err := e.waitAll(ctx, []string{snap.ID}, cause, func(result jobs.Result) error {
+		return e.agentOutcomeError(st.Name, "verifier", result)
+	})
+	if len(results) == 0 {
+		return jobs.Result{}, snap.ID, err
 	}
-	result := results[0]
-	if err := e.agentOutcomeError(st.Name, "verifier", result); err != nil {
-		return result, snap.ID, err
-	}
-	return result, snap.ID, nil
+	return results[0], snap.ID, err
 }
 
 // agentOutcomeError reports why a joined agent result is not a success, and
@@ -744,75 +730,104 @@ func cloneAttemptResult(attempt AttemptResult) AttemptResult {
 	return out
 }
 
-// waitAll returns reported results in the original job order and the first
-// non-success observed by the waiters, which may be later in that order.
-func (e *Engine) waitAll(ctx context.Context, ids []string) ([]jobs.Result, *jobs.Result) {
+// unconfirmedExitError records what was still outstanding at the deadline.
+// A late job result can update the job without rewriting the run's history.
+type unconfirmedExitError struct {
+	ids   []string
+	cause error
+}
+
+func (err *unconfirmedExitError) Unwrap() error { return err.cause }
+
+func (err *unconfirmedExitError) Error() string {
+	msg := "job exit unconfirmed for " + strings.Join(err.ids, ", ")
+	if err.cause != nil && !errors.Is(err.cause, context.Canceled) {
+		msg += " · " + err.cause.Error()
+	}
+	return msg
+}
+
+// waitAll joins children in declaration order. An initial error (such as a
+// partial spawn), the first failed result, a timeout or a stop request starts
+// one shared cancellation deadline. Later child results cannot replace the cause.
+func (e *Engine) waitAll(ctx context.Context, ids []string, cause error, outcome func(jobs.Result) error) ([]jobs.Result, error) {
+	if len(ids) == 0 {
+		return nil, cause
+	}
 	e.mu.Lock()
 	timeout := e.waitTimeout
 	e.mu.Unlock()
 
-	var mu sync.Mutex
-	got := make(map[string]jobs.Result, len(ids))
-	var firstFailure *jobs.Result
-	failed := make(chan struct{}, 1)
-	var wg sync.WaitGroup
-	wg.Add(len(ids))
+	// The workflow context signals when to request cancellation. Keep waiting
+	// for actual terminal results until the grace period ends.
+	waitCtx, stopWaiting := context.WithCancel(context.Background())
+	defer stopWaiting()
+	// Each waiter can finish even if the deadline wins the final select.
+	type report struct {
+		result jobs.Result
+		ok     bool
+	}
+	reported := make(chan report, len(ids))
 	for _, id := range ids {
-		id := id
 		go func() {
-			defer wg.Done()
-			// Keep waiting for the job's terminal transition after the workflow
-			// context is cancelled. The coordinator below cancels every child;
-			// this independent timeout makes the join a bounded terminal drain.
-			waitCtx, cancel := context.WithTimeout(context.Background(), timeout)
-			defer cancel()
-			res, ok := e.jobs.WaitForJobContext(waitCtx, id)
-			if !ok {
-				select {
-				case failed <- struct{}{}:
-				default:
-				}
-				e.jobs.Cancel(id)
-				drainCtx, drainCancel := context.WithTimeout(context.Background(), terminalDrainTimeout)
-				res, ok = e.jobs.WaitForJobContext(drainCtx, id)
-				drainCancel()
-				if !ok {
-					return
-				}
-			}
-			mu.Lock()
-			got[id] = res
-			// Save the trigger before cancelling siblings. Their cancellation
-			// results may come first in the ordered list returned below.
-			if !res.State.IsSuccess() && firstFailure == nil {
-				firstFailure = &res
-				select {
-				case failed <- struct{}{}:
-				default:
-				}
-			}
-			mu.Unlock()
+			result, ok := e.jobs.WaitForJobContext(waitCtx, id)
+			reported <- report{result, ok}
 		}()
 	}
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
-	select {
-	case <-failed:
-		e.cancelJobs(ids)
-		<-done
-	case <-ctx.Done():
-		e.cancelJobs(ids)
-		<-done
-	case <-done:
-	}
 
-	out := make([]jobs.Result, 0, len(ids))
-	for _, id := range ids {
-		if r, ok := got[id]; ok {
-			out = append(out, r)
+	got := make(map[string]jobs.Result, len(ids))
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	stop := ctx.Done()
+	draining := false
+collect:
+	for remaining := len(ids); remaining > 0; {
+		if cause != nil && !draining {
+			draining = true
+			stop = nil
+			timer.Reset(terminalDrainTimeout)
+			e.cancelJobs(ids)
+		}
+		select {
+		case r := <-reported:
+			remaining--
+			if r.ok {
+				got[r.result.JobID] = r.result
+			}
+			if draining {
+				continue
+			}
+			switch {
+			case !r.ok:
+				cause = errors.New("job did not report a result")
+			case r.result.State == jobs.StateCancelled && ctx.Err() != nil:
+				cause = ctx.Err()
+			default:
+				cause = outcome(r.result)
+			}
+		case <-stop:
+			cause = ctx.Err()
+		case <-timer.C:
+			if draining {
+				break collect
+			}
+			cause = errors.New("workflow timed out waiting for jobs")
 		}
 	}
-	return out, firstFailure
+
+	results := make([]jobs.Result, 0, len(got))
+	var missing []string
+	for _, id := range ids {
+		if result, ok := got[id]; ok {
+			results = append(results, result)
+		} else {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) != 0 {
+		return results, &unconfirmedExitError{ids: missing, cause: cause}
+	}
+	return results, cause
 }
 
 // Cancel marks the run cancelled, cancels its driver context, and cancels every
@@ -836,12 +851,10 @@ func (e *Engine) Cancel(id string) bool {
 	ids := run.childIDsLocked()
 	run.mu.Unlock()
 
-	for _, jid := range ids {
-		e.jobs.Cancel(jid)
-	}
 	if cancel != nil {
 		cancel()
 	}
+	e.cancelJobs(ids)
 	e.emit(run)
 	return true
 }
@@ -941,6 +954,9 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 	}
 	if run.err != nil {
 		rs.Err = run.err.Error()
+		if pending, ok := errors.AsType[*unconfirmedExitError](run.err); ok {
+			rs.UnconfirmedJobIDs = slices.Clone(pending.ids)
+		}
 	}
 	for _, ph := range run.phases {
 		ps := PhaseSnapshot{Name: ph.Name}
@@ -1050,39 +1066,6 @@ func (e *Engine) cancelJobs(ids []string) {
 	for _, id := range ids {
 		e.jobs.Cancel(id)
 	}
-}
-
-func (e *Engine) cancelAndDrain(ids []string) []jobs.Result {
-	if len(ids) == 0 {
-		return nil
-	}
-	e.cancelJobs(ids)
-	ctx, cancel := context.WithTimeout(context.Background(), terminalDrainTimeout)
-	defer cancel()
-
-	results := make([]jobs.Result, len(ids))
-	present := make([]bool, len(ids))
-	var wg sync.WaitGroup
-	for i, id := range ids {
-		i, id := i, id
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if result, ok := e.jobs.WaitForJobContext(ctx, id); ok {
-				results[i] = result
-				present[i] = true
-			}
-		}()
-	}
-	wg.Wait()
-
-	out := make([]jobs.Result, 0, len(ids))
-	for i := range results {
-		if present[i] {
-			out = append(out, results[i])
-		}
-	}
-	return out
 }
 
 func normalizeMode(m StepMode) StepMode {

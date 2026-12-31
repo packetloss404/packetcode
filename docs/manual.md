@@ -1241,6 +1241,10 @@ can show `completed` while a later phase is still running. After a restart,
 use `/agents` to inspect the saved jobs from each phase. The workflow run
 view only lists runs started in the current process.
 
+After `/workflows stop`, the workflow waits up to five seconds for its
+direct jobs to finish. If the run reports an unconfirmed exit, the listed
+job may still be running. Check `/agents` before repeating the work.
+
 A built-in `review` workflow is available immediately. User definitions live in `~/.packetcode/workflows/*.toml`; local project definitions live in `.packetcode/workflows/*.toml` and take precedence. Remote sessions load built-ins plus local user definitions; remote project workflow discovery is deferred so workflow loading does not block the TUI on SFTP.
 
 `--computer <name>` routes the whole workflow run to one registered computer.
