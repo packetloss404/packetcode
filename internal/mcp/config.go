@@ -43,6 +43,9 @@ type StartupReport struct {
 	Command      string
 	Err          string
 	TimeoutSec   int
+	TimedOut     bool
+	Reconnecting bool
+	Reconnected  bool
 	Auth         string
 	Remote       bool   // true for HTTP, including rejected configurations
 	RemoteOrigin string // validated origin only, never the endpoint path

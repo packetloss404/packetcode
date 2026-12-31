@@ -1605,6 +1605,9 @@ func (a *App) View() string {
 		// Agent View budgets for a one-line composer with two borders.
 		// Fit extra draft lines without changing the navigation viewport.
 		agents := a.agentView
+		if a.mcp != nil {
+			agents.SetMCPHealth(a.mcp.HealthSummary())
+		}
 		extra := lipgloss.Height(in) - 3
 		if approvalHint != "" {
 			extra++

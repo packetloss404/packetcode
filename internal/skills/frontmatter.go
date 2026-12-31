@@ -13,6 +13,7 @@ import (
 // meant.
 type Frontmatter struct {
 	Description string
+	Arguments   []string
 	// DisableModelInvocation mirrors `disable-model-invocation: true`. The
 	// model may not select the skill, and it is kept out of the index so the
 	// model is not told about something it cannot use. This is what makes a
@@ -106,6 +107,9 @@ func ParseFrontmatterFields(raw string) (body string, fm Frontmatter) {
 		case "disable-model-invocation":
 			seen[name] = true
 			fm.DisableModelInvocation = fm.parseFlag(name, val, false)
+		case "arguments":
+			seen[name] = true
+			i += fm.parseArguments(val, lines[i+1:])
 		case "allowed-tools":
 			seen[name] = true
 			fm.AllowedTools = fm.parseAllowedTools(val)

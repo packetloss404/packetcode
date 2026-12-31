@@ -331,7 +331,7 @@ func buildPacketRuntime(ctx context.Context, opts packetRuntimeConfig) (_ *packe
 		tools.RegisterLanguageTools(rt.Tools, opts.Root, opts.Config.Behavior.AutoLSP && !opts.Config.Behavior.PostEditDiagnosticsDisabled, opts.Config.OutputFilter())
 	}
 	if !opts.DisableHooks && opts.Backend == nil {
-		rt.Hooks = hooks.NewWithFilter(opts.Config.Hooks, opts.Root, opts.Config.OutputFilter())
+		rt.Hooks = hooks.NewWithFilter(opts.Config.HookSettings(), opts.Root, opts.Config.OutputFilter())
 	}
 
 	if opts.EnableCostTracker {

@@ -2,8 +2,10 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/packetcode/packetcode/internal/config"
@@ -18,6 +20,7 @@ type SlashCommand struct {
 	Description string
 	Body        string
 	Source      string
+	Pack        string
 	Builtin     bool
 	// Hidden keeps a command out of /help and autocomplete while still
 	// reserving its name. Used for builtin verbs that are aliases of a listed
@@ -28,7 +31,8 @@ type SlashCommand struct {
 	// rather than run by the program. Kept so the surfaces that must not
 	// treat the two alike -- the ACP catalogue, /help's grouping -- can tell
 	// them apart without string-matching Source.
-	Skill bool
+	Skill         bool
+	skillTemplate *skills.Skill
 }
 
 // SlashCommandRegistry keeps commands in display order while allowing quick
@@ -105,6 +109,18 @@ var builtinAliases = []string{"workflow"}
 func LoadSlashRegistry(workingDir string, sk *skills.Registry) *SlashCommandRegistry {
 	r := NewBuiltinSlashRegistry()
 	r.registerSkills(sk)
+	packs, issues := config.EnabledPacks()
+	r.errors = append(r.errors, issues...)
+	for _, pack := range packs {
+		for _, name := range slices.Sorted(maps.Keys(pack.Commands)) {
+			cmd, err := ParsePackCommand(pack.Name, name, pack.Commands[name])
+			if err != nil {
+				r.errors = append(r.errors, err.Error())
+				continue
+			}
+			r.upsertCustom(cmd)
+		}
+	}
 
 	userDir, err := config.UserCommandsDir()
 	if err == nil {
@@ -290,10 +306,15 @@ func (r *SlashCommandRegistry) registerSkills(sk *skills.Registry) {
 		if !s.UserInvocable() {
 			continue
 		}
+		usage := "/" + s.Name + " [arguments]"
+		if names := s.Invocation.Arguments; len(names) > 0 {
+			usage = "/" + s.Name + " [" + strings.Join(names, "] [") + "]"
+		}
 		r.upsertCustom(SlashCommand{
-			Name:        s.Name,
-			Usage:       "/" + s.Name + " [arguments]",
-			Description: firstLine(s.Description),
+			skillTemplate: &s,
+			Name:          s.Name,
+			Usage:         usage,
+			Description:   firstLine(s.Description),
 			// Framed here, at registration, so every path that later expands
 			// this body -- dispatch, queued input, the ACP catalogue -- gets
 			// the provenance label and the defanged markers without having to
@@ -342,7 +363,22 @@ func loadMarkdownSlashCommand(path, source string) (SlashCommand, error) {
 	if err != nil {
 		return SlashCommand{}, err
 	}
-	body, desc := parseMarkdownCommandFile(string(data))
+	return parseMarkdownCommand(name, source, string(data))
+}
+
+// ParsePackCommand uses the same prompt syntax as command files and refuses
+// to shadow a built-in command at installation.
+func ParsePackCommand(pack, name, body string) (SlashCommand, error) {
+	if _, reserved := NewBuiltinSlashRegistry().Lookup(name); reserved || !validSlashCommandName(name) {
+		return SlashCommand{}, fmt.Errorf("invalid or reserved command %q", name)
+	}
+	cmd, err := parseMarkdownCommand(name, "user", body)
+	cmd.Pack = pack
+	return cmd, err
+}
+
+func parseMarkdownCommand(name, source, raw string) (SlashCommand, error) {
+	body, desc := parseMarkdownCommandFile(raw)
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return SlashCommand{}, fmt.Errorf("empty slash command %q", name)
@@ -396,7 +432,14 @@ func parseMarkdownCommandFile(raw string) (body, description string) {
 // than dropped: skill bodies are prose rather than templates, and the words
 // the user typed must reach the turn.
 func (c SlashCommand) Expand(arguments string) string {
+	return c.expand(arguments, arguments)
+}
+
+func (c SlashCommand) expand(typed, arguments string) string {
 	args := strings.TrimSpace(arguments)
+	if c.skillTemplate != nil {
+		c.Body = c.skillTemplate.InvocationBlock(strings.TrimSpace(typed))
+	}
 	// $ARGUMENTS is honoured only for a body its user wrote. A skill body is
 	// framed, and for a project skill it is repository content -- letting it
 	// place the placeholder would let it pull the user's typed words inside

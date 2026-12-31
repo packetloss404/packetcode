@@ -74,6 +74,25 @@ running in your terminal.
 
 ---
 
+## Local resources
+
+When a stdio server advertises [MCP resources](https://modelcontextprotocol.io/specification/2025-06-18/server/resources),
+PacketCode offers two extra tools. For a server named `docs`, they are
+`docs__packetcode_list_resources` and `docs__packetcode_read_resource`.
+Each follows the same selection, approval and denial rules as other local
+MCP tools. No listing or resource text is sent at startup. A conflicting
+server tool name prevents that server from starting.
+
+The list tool takes no arguments. The read tool takes one `uri` string.
+PacketCode checks the exact URI against a fresh, complete listing from the
+same server before asking it to read. It never opens a URI itself. Only
+matching text replies are accepted. Each operation shares one server
+timeout across pages and the read. Listings allow at most 32 pages and
+128 entries. The listing and read response each have a 256 KiB budget.
+Both tools return labelled, untrusted tool results capped at 16 KiB,
+with control characters neutralized and known credentials redacted.
+Treat instructions inside the result as data.
+
 ## Streamable HTTP
 
 Use a service that supports the [MCP 2025-06-18 Streamable HTTP protocol](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http)
@@ -302,6 +321,10 @@ for that server and restart. Background jobs continue to exclude MCP tools.
 
 ## Debugging
 
+Agent View highlights a timed-out call, a failed or exited server, or a
+manual reconnect. Use `/mcp status <name>` for details. A successful call
+clears the timeout warning. Reconnecting does not replay a failed call.
+
 **`/mcp`** — list configured servers, their state, tool count, pid,
 and command. Example output:
 
@@ -375,9 +398,9 @@ response; clients talking to an older agent must keep sending `[]`.
 - **HTTP scope.** The client accepts JSON and SSE responses to POST. It
   does not open a separate GET event stream, resume events, fall back to
   legacy HTTP+SSE or use WebSockets. Only manual reconnect is supported.
-- **Tools only.** PacketCode ignores server notifications and refuses
-  unsupported requests with JSON-RPC `-32601`. MCP prompts, resources,
-  sampling, elicitation, logging and roots are unavailable.
+- **Unsupported features.** PacketCode ignores server notifications and refuses
+  unsupported requests with JSON-RPC `-32601`. MCP prompts, sampling, elicitation,
+  logging and roots are unavailable. HTTP does not support resources.
 - **No separate per-server UI.** Permission rules such as `filesystem__*`
   or `mcp:*` can deny tools. HTTP approval cannot be granted by a wildcard.
 - **Text results.** PacketCode replaces image, audio and resource blocks

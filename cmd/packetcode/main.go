@@ -205,6 +205,12 @@ func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, t
 		if t, err := theme.Load(themePath); err != nil {
 			fmt.Fprintf(os.Stderr, "packetcode: failed to load theme: %v; falling back to defaults\n", err)
 		} else {
+			if t == nil && cfg.PackTheme() != "" {
+				t, err = theme.ParsePack(cfg.PackTheme())
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "packetcode: invalid pack theme")
+				}
+			}
 			theme.Apply(t)
 		}
 	}

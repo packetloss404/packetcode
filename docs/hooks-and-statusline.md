@@ -96,7 +96,7 @@ Hook fields:
 | Field | Meaning |
 | --- | --- |
 | `command` | Shell command to run. Required. |
-| `matcher` | Tool name for tool hooks. Empty or `*` matches all tools. |
+| `matcher` | Tool name or [permission pattern](configuration.md) such as `*_file`, `search_*` or `mcp:*`. Empty or `*` matches all tools. |
 | `enabled` | Optional; defaults to true. |
 | `timeout_sec` | Optional; defaults to 10 seconds. |
 

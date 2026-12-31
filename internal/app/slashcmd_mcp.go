@@ -232,6 +232,9 @@ func renderMCPStatus(name string, reports []mcp.StartupReport, clients []*mcp.Cl
 	var b strings.Builder
 	fmt.Fprintf(&b, "MCP server %s\n", name)
 	fmt.Fprintf(&b, "state: %s\n", status)
+	if health := report.Health(); health != "" && health != status {
+		fmt.Fprintf(&b, "connection: %s\n", health)
+	}
 	fmt.Fprintf(&b, "pid: %s\n", pidString(pid))
 	fmt.Fprintf(&b, "tools: %d\n", report.ToolCount)
 	fmt.Fprintf(&b, "timeout: %ds\n", report.TimeoutSec)

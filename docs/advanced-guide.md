@@ -693,9 +693,15 @@ session lifecycle and prompt stream, versioned `_packetcode/*` extensions expose
 provider/model overrides, saved-session list/load/rename, usage, permission
 mode, configured MCP tools, project file search, Markdown prompt-command
 discovery/expansion, and explicit session close. ACP agents receive the same
-skill index/tool path as the TUI runtime. User-invocable skills are not yet
-listed in `_packetcode/commands/list`; that catalogue currently contains
-Markdown prompt commands only.
+skill index/tool path as the TUI runtime. When the agent advertises
+`_packetcode.commandSkills`, pass `"includeSkills": true` to
+`_packetcode/commands/list` alongside `cwd` to include invocable skills.
+These rows have `kind: "skill"`, a `source` of `builtin`, `user` or
+`project`, and an `argumentHint`. Without the option, the list retains the
+Markdown-only menu. A single-line `/name arguments` prompt uses the same
+framing and indexed arguments as the TUI. Bodies stay server-side.
+Disabled, pending and shadowed skills are omitted. ACP expansion does
+not grant tool permissions.
 
 For `session/new` and `session/load`, omit `mcpServers` to use configured
 servers or send `[]` to disable them. A [client-supplied list](mcp.md#mcp-in-acp-sessions-packetcode-acp)

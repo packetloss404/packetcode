@@ -8,6 +8,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
@@ -42,6 +43,9 @@ type Config struct {
 	PacketComputers PacketComputersConfig      `toml:"packet_computers"`
 	Sugar           SugarConfig                `toml:"sugar"`
 	Conduit         ConduitConfig              `toml:"conduit"`
+
+	// Enabled packs contribute runtime settings only. Saving config never copies them.
+	packs []Pack
 
 	// dotEnv holds parsed .env values, attached by SetDotEnv. Unexported and
 	// untagged: it is not configuration, it is one more place a key may come
@@ -462,11 +466,13 @@ func (c *Config) HasPermissionSettings() bool {
 }
 
 type PermissionRule struct {
-	Tool          string   `toml:"tool,omitempty"`
-	Action        string   `toml:"action"`
-	Command       string   `toml:"command,omitempty"`
-	CommandPrefix []string `toml:"command_prefix,omitempty"`
-	Reason        string   `toml:"reason,omitempty"`
+	Tool            string   `toml:"tool,omitempty"`
+	Action          string   `toml:"action"`
+	Command         string   `toml:"command,omitempty"`
+	CommandPrefix   []string `toml:"command_prefix,omitempty"`
+	CommandContains string   `toml:"command_contains,omitempty"`
+	CommandRegex    string   `toml:"command_regex,omitempty"`
+	Reason          string   `toml:"reason,omitempty"`
 }
 
 // StatusLineConfig declares an optional command that renders the bottom
@@ -491,8 +497,7 @@ type HooksConfig struct {
 }
 
 // HookConfig describes one shell command hook. Matcher applies only to
-// tool hooks; empty or "*" matches every tool, otherwise it must equal the
-// tool name.
+// tool hooks. It uses the same name and prefix patterns as permission rules.
 type HookConfig struct {
 	Command    string `toml:"command"`
 	Matcher    string `toml:"matcher,omitempty"`
@@ -591,6 +596,11 @@ func LoadFrom(path string) (*Config, error) {
 			unknown = append(unknown, k)
 		}
 		cfg.compatProblems = configCompatProblems(path, cfg.SchemaVersion, unknown)
+	}
+	if home, err := ResolveHomeDir(); err == nil && filepath.Clean(path) == filepath.Join(home, "config.toml") {
+		packs, issues := EnabledPacks()
+		cfg.packs = packs
+		cfg.compatProblems = append(cfg.compatProblems, issues...)
 	}
 	if cfg.Providers == nil {
 		cfg.Providers = map[string]ProviderConfig{}

@@ -988,8 +988,8 @@ choosing it.)
 A body can refer to those files with `${CLAUDE_SKILL_DIR}`, which expands to
 the skill's own directory when the body is handed to the model. (Builtin skills
 are embedded in the binary and have no directory, so the variable is left alone
-there. `${CLAUDE_PLUGIN_ROOT}` is not substituted: it names a plugin bundle, and
-packetcode has no plugin bundles — see [docs/plugins.md](docs/plugins.md).)
+there. `${CLAUDE_PLUGIN_ROOT}` stays literal because local extension packs
+have no bundle directory.)
 
 A skill may carry resource files beside its body -- `references/`, `categories/`,
 `templates/` -- which is how larger published skills keep a method the body only
@@ -1008,12 +1008,20 @@ though it had worked:
   upstream ships a switch to disable it for the same reason. A body using it now
   carries a note beneath it saying nothing ran, so the model does not read
   ``PR diff: !`gh pr diff` `` as a diff it was handed.
-- Indexed `$1`/`$2` placeholders are **not substituted**, and are likewise
-  reported as unfilled. Plain `$ARGUMENTS` works. A skill's arguments always
-  land after the body rather than inside it, because a skill body is framed and
-  a project one is repository content.
-- `${CLAUDE_PLUGIN_ROOT}` is not substituted: it names a plugin bundle, and
-  packetcode has no plugin bundles.
+- User and builtin skills can reference `$0` through `$9` in prose.
+  For example, with `arguments: [source, target]` in the frontmatter,
+  `/copy "old file" new` fills `Copy $0 to $1` with `Copy old file to new`.
+  Names serve as menu hints. Single and double quotes group words without
+  shell evaluation. Code, money such as `$1.99`, and resources stay literal.
+  Missing slots and slots over the body budget carry a note. Project skills
+  always keep user input outside their block. The complete typed text follows
+  every skill, so extra arguments are preserved.
+- [Local extension packs](docs/plugins.md) combine commands, workflows, themes,
+  stdio MCP servers and hooks in one TOML file. Run
+  `packetcode plugin install ./pack.toml`, review the disabled copy, then
+  enable it with `packetcode plugin enable <name>`. Packs containing MCP
+  or hooks require explicit `--allow-exec`. Packs do not contain skills or
+  provide a `${CLAUDE_PLUGIN_ROOT}` directory.
 - `allowed-tools` narrowed to particular arguments works for the shell tool and
   nothing else. `Bash(gh:*)` becomes a command-prefix rule; `Read(src/**)` is a
   path glob, which packetcode's policy has no rule shaped like, so it is refused

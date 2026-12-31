@@ -55,6 +55,12 @@ func subcommands() []subcommand {
 			run:     func(a []string, o, e io.Writer) int { return runDoctorCommand(a, o, e) },
 		},
 		{
+			name:    "plugin",
+			args:    "<install|list|enable|disable>",
+			summary: "manage local declarative extension packs",
+			run:     runPluginCommand,
+		},
+		{
 			name:    "skills",
 			args:    "<list|install|remove|path>",
 			summary: "manage Agent Skills, including installing them from a git repository",

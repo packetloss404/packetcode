@@ -23,6 +23,7 @@ import (
 	"github.com/packetcode/packetcode/internal/permissions"
 	"github.com/packetcode/packetcode/internal/provider"
 	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/skills"
 	"github.com/packetcode/packetcode/internal/ui/terminaltext"
 )
 
@@ -416,62 +417,37 @@ func (l *packetMCPLister) ListMCPServers() ([]acp.MCPServerStatus, error) {
 	return out, nil
 }
 
-// packetCommandCatalog serves invocable slash commands to ACP clients via the
-// _packetcode/commands/list extension.
-//
-// It deliberately reports ONLY markdown commands discovered under
-// ~/.packetcode/commands and <cwd>/.packetcode/commands, never a built-in.
-// Every entry in app.SlashCommands is a TUI affordance: /model and /provider
-// open modal pickers, /clear and /transcript manipulate panes, /queue drives
-// the TUI's input queue, /exit quits the program. None of them exist on the
-// ACP surface, which speaks only initialize, session/*, and _packetcode/* —
-// there is no channel over which the server could honour them, and several
-// already have first-class ACP equivalents (_packetcode/models/list,
-// _packetcode/sessions/{list,rename,usage}, the session/new permissionMode
-// override) that a client should use instead of a text command. Advertising
-// them would hand clients a menu of commands that silently do nothing.
-//
-// Markdown commands are different: they are pure prompt templates, so the ACP
-// server can honour one by expanding it in session/prompt (see
-// acp.Server.expandSlashCommand), which is why CommandInfo.Body is carried.
-//
-// The wire vocabulary keeps "builtin" as a legal source so a later server that
-// grows a genuinely ACP-honourable built-in can add it without a schema break.
-//
-// Discovery is re-run per call rather than cached, so a command file added
-// mid-session shows up in the client's next menu.
+// Legacy menus only know about Markdown commands. Editors that support
+// kind=skill can opt into the full catalog, including bundled skills.
+// UI-only builtins never appear in either menu.
 type packetCommandCatalog struct{}
 
-func (c *packetCommandCatalog) ListCommands(cwd string) ([]acp.CommandInfo, error) {
-	// nil skills, deliberately. A user-invocable skill is a prompt expansion
-	// an ACP client could honour, but CommandInfo.Source is a closed
-	// vocabulary ("builtin"/"user"/"project") that clients group menus by, and
-	// a builtin skill would arrive as a "builtin" entry -- the one thing this
-	// catalogue promises never to emit. Offering skills here needs that
-	// vocabulary extended on the wire first, which is a protocol change and
-	// not a side effect of the TUI gaining /<skill-name>.
-	registry := app.LoadSlashRegistry(cwd, nil)
+func (*packetCommandCatalog) ListCommands(cwd string) ([]acp.CommandInfo, error) {
+	return catalogCommands(app.LoadSlashRegistry(cwd, nil)), nil
+}
+
+func (*packetCommandCatalog) ListCommandsWithSkills(cwd string) ([]acp.CommandInfo, error) {
+	return catalogCommands(app.LoadSlashRegistry(cwd, skills.Load(cwd))), nil
+}
+
+func catalogCommands(registry *app.SlashCommandRegistry) []acp.CommandInfo {
 	commands := registry.Commands()
 	out := make([]acp.CommandInfo, 0, len(commands))
 	for _, cmd := range commands {
 		if cmd.Builtin {
 			continue
 		}
-		// Every custom command accepts arguments now: $ARGUMENTS places them
-		// if the body has the placeholder, and they are appended if it does
-		// not. Reporting a hint only for placeholder bodies told clients that
-		// most commands take none, which was true before Expand stopped
-		// dropping them and is not true now.
-		hint := "[arguments]"
-		out = append(out, acp.CommandInfo{
-			Name:         cmd.Name,
-			Description:  cmd.Description,
-			Source:       cmd.Source,
-			ArgumentHint: hint,
-			Body:         cmd.Body,
-		})
+		info := acp.CommandInfo{
+			Name: cmd.Name, Description: cmd.Description, Source: cmd.Source, Pack: cmd.Pack,
+			ArgumentHint: "[arguments]", Body: cmd.Body, Expand: cmd.Expand,
+		}
+		if cmd.Skill {
+			info.Kind = "skill"
+			info.ArgumentHint = strings.TrimSpace(strings.TrimPrefix(cmd.Usage, "/"+cmd.Name))
+		}
+		out = append(out, info)
 	}
-	return out, nil
+	return out
 }
 
 // mcpServersForSession resolves which MCP servers one ACP session runs with,

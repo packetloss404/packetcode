@@ -75,6 +75,32 @@ func Load(path string) (*Theme, error) {
 	return &t, nil
 }
 
+// ParsePack validates every inline color without mutating the live palette.
+func ParsePack(data string) (*Theme, error) {
+	var t Theme
+	md, err := toml.Decode(data, &t)
+	if err != nil || len(md.Undecoded()) > 0 {
+		return nil, errors.New("invalid theme or unsupported theme field")
+	}
+	var groups map[string]map[string]string
+	if _, err := toml.Decode(data, &groups); err != nil {
+		return nil, errors.New("invalid theme")
+	}
+	count := 0
+	for _, group := range groups {
+		for _, color := range group {
+			if !validHex.MatchString(color) {
+				return nil, errors.New("expected #RGB or #RRGGBB in pack theme")
+			}
+			count++
+		}
+	}
+	if count == 0 {
+		return nil, errors.New("empty pack theme")
+	}
+	return &t, nil
+}
+
 // Apply mutates the package-level colour vars for every non-empty
 // field, merges the provider map, and rebuilds every pre-built Style*
 // value so they pick up the new palette. Apply(nil) is a no-op.

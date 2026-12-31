@@ -349,3 +349,34 @@ func TestServerProjectFilesWithoutIndexIsMethodNotFound(t *testing.T) {
 	})
 	assert.Equal(t, json.Number("-32601"), object(t, client.receiveID(2)["error"])["code"])
 }
+
+type skillTestCatalog struct{ staticCommandCatalog }
+
+func (*skillTestCatalog) ListCommandsWithSkills(string) ([]CommandInfo, error) {
+	return []CommandInfo{{Name: "demo", Source: "builtin", Kind: "skill", Body: "private $ARGUMENTS", Expand: func(arg string) string { return "framed " + arg }}}, nil
+}
+func TestOptInSkillCommands(t *testing.T) {
+	cat := &skillTestCatalog{}
+	var server *Server
+	client := newTestClientConfigured(t, blockingFactory{}, func(s *Server) { server = s; s.SetCommandCatalog(cat) })
+	defer client.close()
+	client.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}})
+	caps := object(t, object(t, client.receiveID(1)["result"])["agentCapabilities"])
+	require.Equal(t, true, object(t, caps["_packetcode"])["commandSkills"])
+	for i, include := range []bool{false, true} {
+		client.send(map[string]any{"jsonrpc": "2.0", "id": i + 2, "method": "_packetcode/commands/list", "params": map[string]any{"includeSkills": include}})
+		reply := client.receiveID(i + 2)
+		commands, ok := object(t, reply["result"])["commands"].([]any)
+		require.True(t, ok)
+		if !include {
+			require.Empty(t, commands)
+			continue
+		}
+		require.Len(t, commands, 1)
+		item := object(t, commands[0])
+		require.Equal(t, "skill", item["kind"])
+		require.NotContains(t, item, "body")
+		require.NotContains(t, item, "Expand")
+	}
+	require.Equal(t, "framed value", server.expandSlashCommand("/demo value", ""))
+}

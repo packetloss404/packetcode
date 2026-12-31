@@ -542,5 +542,6 @@ func AddPermissionChecks(r *Report, cfg *config.Config) {
 }
 
 func hooksConfigured(cfg *config.Config) bool {
-	return len(cfg.Hooks.UserPromptSubmit)+len(cfg.Hooks.PreToolUse)+len(cfg.Hooks.PostToolUse) > 0
+	h := cfg.HookSettings()
+	return len(h.UserPromptSubmit)+len(h.PreToolUse)+len(h.PostToolUse) > 0
 }

@@ -126,6 +126,7 @@ type row struct {
 type Model struct {
 	visible      bool
 	title        string
+	mcpHealth    string
 	jobs         []Job
 	rows         []row
 	cursor       int
@@ -133,6 +134,9 @@ type Model struct {
 	width        int
 	height       int
 }
+
+// SetMCPHealth uses the existing spacer so navigation and viewport sizes stay stable.
+func (m *Model) SetMCPHealth(summary string) { m.mcpHealth = summary }
 
 // New returns an empty, hidden Agent View.
 func New() Model {
@@ -341,7 +345,8 @@ func (m Model) View() string {
 	body := m.renderRows(w - 2)
 	footer := theme.StyleDim.Render(m.footerText())
 
-	content := strings.Join([]string{header, "", body, "", footer}, "\n")
+	health := theme.StyleDim.Render(truncate(m.mcpHealth, max(0, w-2)))
+	content := strings.Join([]string{header, health, body, "", footer}, "\n")
 	return lipgloss.NewStyle().Padding(0, 1).Width(w).Render(content)
 }
 

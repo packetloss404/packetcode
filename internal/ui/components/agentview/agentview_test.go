@@ -572,3 +572,13 @@ func TestUnsavedRecordBadgeClearsAfterRetry(t *testing.T) {
 	m.SetJobs([]jobspkg.Snapshot{s})
 	assert.NotContains(t, ansi.Strip(m.View()), "UNSAVED")
 }
+func TestAgentViewMCPHealthPreservesViewport(t *testing.T) {
+	m := New()
+	m.Resize(80, 24)
+	m.Show([]Job{})
+	before := m.View()
+	m.SetMCPHealth("MCP docs exited · /mcp status docs")
+	after := m.View()
+	require.Contains(t, after, "/mcp status docs")
+	require.Equal(t, strings.Count(before, "\n"), strings.Count(after, "\n"))
+}

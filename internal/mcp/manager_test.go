@@ -230,6 +230,7 @@ func TestManager_Restart_ReplacesOnlyNamedClient(t *testing.T) {
 	report, replacement, previous, err := mgr.Restart(context.Background(), "one")
 	require.NoError(t, err)
 	require.Equal(t, "running", report.Status)
+	require.Contains(t, mgr.HealthSummary(), "one reconnected")
 	require.Same(t, one, previous)
 	require.NotSame(t, one, replacement)
 	assert.False(t, one.IsAlive())

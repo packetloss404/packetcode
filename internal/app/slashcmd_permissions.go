@@ -210,6 +210,9 @@ func (a *App) explainPermission(toolName, command string) string {
 		if rule.Command != "" {
 			reason += ", exact command"
 		}
+		if kind := rule.CommandPatternKind(); kind != "" {
+			reason += ", command " + kind
+		}
 		if len(rule.CommandPrefix) != 0 {
 			reason += ", command prefix"
 		}

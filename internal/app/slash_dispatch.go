@@ -173,6 +173,7 @@ func (a *App) startCustomCommand(custom SlashCommand, original, cmd string) (tea
 // scanned for mentions. Both pass the typed arguments through to the turn.
 func (a *App) prepareCustomCommand(custom SlashCommand, original, cmd string) turnOptions {
 	args := slashCommandArguments(original, cmd)
+	typed := args
 	opt := turnOptions{emitUser: true, invocation: original}
 	if custom.Skill {
 		opt.authored = true
@@ -189,7 +190,7 @@ func (a *App) prepareCustomCommand(custom SlashCommand, original, cmd string) tu
 		}
 		opt.display = strings.TrimSpace(original)
 	}
-	opt.text = custom.Expand(args)
+	opt.text = custom.expand(typed, args)
 	if !custom.Skill {
 		opt.display = opt.text
 	}
