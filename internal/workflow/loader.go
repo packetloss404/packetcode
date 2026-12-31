@@ -142,17 +142,18 @@ type tomlPhase struct {
 
 // tomlStep flattens the AgentSpec fields onto the step for spec ergonomics.
 type tomlStep struct {
-	Name         string      `toml:"name"`
-	Mode         string      `toml:"mode"`
-	Bind         string      `toml:"bind"`
-	FanOut       []string    `toml:"fan_out"`
-	Prompt       string      `toml:"prompt"`
-	Provider     string      `toml:"provider"`
-	Model        string      `toml:"model"`
-	SystemPrompt string      `toml:"system_prompt"`
-	AllowWrite   bool        `toml:"allow_write"`
-	Verify       *tomlVerify `toml:"verify"`
-	Retry        tomlRetry   `toml:"retry"`
+	Name           string      `toml:"name"`
+	Mode           string      `toml:"mode"`
+	Bind           string      `toml:"bind"`
+	FanOut         []string    `toml:"fan_out"`
+	Prompt         string      `toml:"prompt"`
+	Provider       string      `toml:"provider"`
+	Model          string      `toml:"model"`
+	SystemPrompt   string      `toml:"system_prompt"`
+	AllowWrite     bool        `toml:"allow_write"`
+	ReadWorktreeOf string      `toml:"read_worktree_of"`
+	Verify         *tomlVerify `toml:"verify"`
+	Retry          tomlRetry   `toml:"retry"`
 }
 
 type tomlVerify struct {
@@ -203,10 +204,11 @@ func loadTOMLWorkflow(path string) (Workflow, error) {
 				return Workflow{}, fmt.Errorf("parse %s: step %q: %w", filepath.Base(path), ts.Name, modeErr)
 			}
 			step := Step{
-				Name:   ts.Name,
-				Mode:   mode,
-				Bind:   ts.Bind,
-				FanOut: ts.FanOut,
+				Name:           ts.Name,
+				Mode:           mode,
+				Bind:           ts.Bind,
+				FanOut:         ts.FanOut,
+				ReadWorktreeOf: ts.ReadWorktreeOf,
 				Agent: AgentSpec{
 					Prompt:       ts.Prompt,
 					Provider:     ts.Provider,

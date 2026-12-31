@@ -164,9 +164,8 @@ type SpawnRequest struct {
 	//
 	// It is a job id and not a path on purpose: the Manager answers it from
 	// the worktrees it created itself, so no caller can nominate a root. It
-	// is refused outright alongside AllowWrite, and an id with no recorded
-	// worktree is not an error — the job simply keeps the ordinary root,
-	// which is where a read-only work agent ran anyway.
+	// is refused alongside AllowWrite. Workflow requests require a recorded
+	// worktree belonging to a completed direct writer of the same run.
 	VerifyWorktreeOf string
 }
 
@@ -1147,6 +1146,7 @@ func (m *Manager) spawn(req SpawnRequest, resubmitOf string) (Snapshot, *SpawnEr
 		ID:                id,
 		ownerLease:        token,
 		ResubmitOf:        resubmitOf,
+		requiresWorktree:  hasVerifyRoot,
 		SessionID:         subID,
 		ParentJobID:       req.ParentJobID,
 		summarized:        req.Summarized,

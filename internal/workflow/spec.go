@@ -81,6 +81,10 @@ type Step struct {
 	FanOut []string // items for StepParallel; each renders {{.item}}
 	Bind   string   // name to bind this step's summaries under (default: Name)
 
+	// ReadWorktreeOf names an earlier single writer's binding in this run.
+	// Only read-only steps may use its isolated files. No path is accepted.
+	ReadWorktreeOf string
+
 	// Verify is optional. A missing verifier leaves the step explicitly
 	// unverified; it is never rendered as passed. Retry applies only when a
 	// verifier is present.

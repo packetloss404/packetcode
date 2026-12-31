@@ -243,9 +243,10 @@ type Job struct {
 	// records are linked in both directions so neither pretends the old run
 	// continued. Records written before the Abandoned state existed carry
 	// Cancelled + Recovered and are still honoured on read.
-	Recovered     bool   // reconciled from a previous app exit
-	ResubmitOf    string // id of the recovered job this job was resubmitted from
-	ResubmittedAs string // id of the new job created from this recovered job
+	Recovered        bool   // reconciled from a previous app exit
+	requiresWorktree bool   // a live read-only binding cannot be reconstructed after restart
+	ResubmitOf       string // id of the recovered job this job was resubmitted from
+	ResubmittedAs    string // id of the new job created from this recovered job
 
 	// todos is the job's own todo_write list. Allocated once at spawn (or
 	// seeded from disk on reload) and never reassigned, so the worker

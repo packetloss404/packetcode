@@ -210,6 +210,8 @@ func (a *App) workflowPreview(wf workflow.Workflow) string {
 				}
 				if step.Agent.AllowWrite {
 					access = "write · isolated worktree"
+				} else if step.ReadWorktreeOf != "" {
+					access = fmt.Sprintf("read-only · worktree from %q", step.ReadWorktreeOf)
 				}
 				fmt.Fprintf(&b, "\n  %q / %q · %s · %s · %q/%q · %q", phase.Name, step.Name, access, mode,
 					cmp.Or(step.Agent.Provider, "default"), cmp.Or(step.Agent.Model, "default"), step.Agent.Prompt)

@@ -44,8 +44,8 @@ func (m *Manager) recordWorktreeRoot(j *Job, root string) {
 //     record whose directory was replaced by a symlink since it was written
 //     does not become a way out of ~/.packetcode/worktrees.
 //
-// An id with no record returns ok=false and no error: a read-only work step
-// never gets a worktree, and its verifier correctly keeps the ordinary root.
+// Workflow bindings are strict and scoped to completed writers of this run.
+// Non-workflow callers may still verify an ordinary read-only job in place.
 func (m *Manager) resolveVerifyRoot(req SpawnRequest, ws Workspace) (worktreeBinding, bool, *SpawnError) {
 	target := strings.TrimSpace(req.VerifyWorktreeOf)
 	if target == "" {
@@ -60,7 +60,13 @@ func (m *Manager) resolveVerifyRoot(req SpawnRequest, ws Workspace) (worktreeBin
 
 	m.mu.RLock()
 	binding, ok := m.worktreeRoots[target]
+	source := m.jobs[target]
+	allowed := req.Workflow == nil || (ok && source != nil && source.workflow == req.Workflow &&
+		source.State == StateCompleted && source.AllowWrite && source.ParentJobID == "" && req.ParentJobID == "")
 	m.mu.RUnlock()
+	if !allowed {
+		return worktreeBinding{}, false, &SpawnError{Code: "verify_root_denied", Reason: "missing completed writer in this workflow"}
+	}
 	if !ok {
 		return worktreeBinding{}, false, nil
 	}

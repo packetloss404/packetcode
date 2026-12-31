@@ -49,7 +49,8 @@ func (m *Manager) openRemoteBackend(ctx context.Context, ws Workspace) (computer
 // There is deliberately no fallback to the primary remote checkout.
 func (m *Manager) prepareRemoteBackend(ctx context.Context, j *Job) (computers.RuntimeBackend, error) {
 	ws := workspaceOfJob(j, m.cfg.Root)
-	if binding, ok := m.verifyRootFor(j.ID); ok && !j.AllowWrite {
+	binding, shared := m.verifyRootFor(j.ID)
+	if shared && !j.AllowWrite {
 		// Read-only verifier: open the work job's remote worktree rather than
 		// the registered checkout, which does not contain the change. Spawn
 		// already refused a binding from another computer, and the path is
@@ -61,6 +62,10 @@ func (m *Manager) prepareRemoteBackend(ctx context.Context, j *Job) (computers.R
 		return nil, err
 	}
 	if !j.AllowWrite {
+		if shared && path.Clean(backend.Root()) != path.Clean(binding.Root) {
+			_ = backend.Close()
+			return nil, fmt.Errorf("remote worktree root changed before read-only job")
+		}
 		return backend, nil
 	}
 

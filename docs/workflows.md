@@ -11,6 +11,7 @@ independent, read-only verifier and a hard retry cap. Optional
 ```text
 /workflows
 /workflows list
+/workflows receipt <run-id>
 /workflows validate <name>
 /workflows run [--computer <name>] <name> [key=value...]
 /workflows confirm <run-id> <stage-number>
@@ -49,10 +50,35 @@ For remote foreground sessions, project-scoped definitions on the server are
 not synchronously scanned over SFTP. Built-ins and local user definitions are
 available; remote project discovery is deferred to an asynchronous loader.
 
-Every write-enabled workflow agent still receives its own isolated worktree.
-Later steps receive prior summaries through template bindings, but do not
-automatically share prior filesystem edits. Keep one cohesive mutation in one
-write step; a workflow-scoped shared worktree is a later runtime feature.
+## Reading a candidate worktree
+
+Each write-enabled step works in its own isolated Git worktree. Later steps
+receive summaries by default. Set `read_worktree_of` on a read-only step to
+inspect the files from one earlier writer in this run.
+
+```toml
+[[phases.steps]]
+name = "edit"
+bind = "candidate"
+allow_write = true
+prompt = "Correct the broken README link."
+
+[[phases.steps]]
+name = "inspect"
+read_worktree_of = "candidate"
+mode = "parallel"
+fan_out = ["target exists", "link text matches"]
+prompt = "Inspect the README change for {{.item}} and cite evidence."
+```
+
+The source must be a unique earlier single writer's binding (its name if
+`bind` is omitted). Readers and their verifier see that writer's worktree.
+The manager resolves a successful job within this run. Paths, other runs,
+parallel writers and writable readers are ineligible. If the worktree is
+missing or a writer failed, inspection stops. A reader cannot be resubmitted
+after restart against the project checkout. Nothing merges the candidate
+or grants extra permissions. Use `/workflows receipt <run-id>` to inspect job
+results and any outstanding cancellation.
 
 ## Built-in review
 
