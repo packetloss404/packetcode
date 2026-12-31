@@ -95,6 +95,18 @@ func ParseSpawnOptions(args []string) (SpawnOptions, error) {
 }
 
 func parseSpawnOptions(args []string, raw string) (SpawnOptions, error) {
+	// Only the command line may select write mode or a destination.
+	// The slash dispatcher split all lines into fields, so recover the
+	// actual option boundary before interpreting any flags or values.
+	var tail string
+	if raw != "" {
+		tail = strings.TrimPrefix(strings.TrimLeftFunc(raw, unicode.IsSpace), "/spawn")
+		head := tail
+		if end := strings.IndexAny(head, "\r\n"); end >= 0 {
+			head = head[:end]
+		}
+		args = strings.Fields(head)
+	}
 	var opts SpawnOptions
 	var rest []string
 	i := 0
@@ -135,10 +147,9 @@ func parseSpawnOptions(args []string, raw string) (SpawnOptions, error) {
 		}
 	}
 	opts.Prompt = strings.TrimSpace(strings.Join(rest, " "))
-	if raw != "" && len(rest) != 0 {
+	if raw != "" {
 		// Consume only the recognized flag fields. Keep all whitespace after
 		// the first line break, including indentation on the first task line.
-		tail := strings.TrimPrefix(strings.TrimLeftFunc(raw, unicode.IsSpace), "/spawn")
 		for _, field := range args[:len(args)-len(rest)] {
 			tail = strings.TrimPrefix(strings.TrimLeftFunc(tail, unicode.IsSpace), field)
 		}
