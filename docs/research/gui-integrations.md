@@ -67,8 +67,8 @@ unverified. [Upstream ACP request](https://github.com/openchamber/openchamber/is
 
 - **Zed editor.** Under **Agent Settings → External Agents → Add Custom
   Agent**, set the command to `packetcode` or the absolute executable path and
-  its argument list to `["acp"]`. Zed documents custom ACP subprocesses. This
-  configuration has yet to be exercised end to end with Packetcode.
+  its argument list to `["acp"]`. Zed documents custom ACP subprocesses. See the
+  [disposable Zed check](#disposable-zed-check) below.
   [Zed custom-agent setup](https://zed.dev/docs/ai/external-agents#custom-agents)
 - **Delta desktop terminal.** Type `@!`, choose an attached project, and run
   `packetcode` in that checkout. Delta documents a local shell on Windows,
@@ -128,5 +128,34 @@ own workflows. There is no `web` subcommand in the current CLI.
 `go test ./cmd/packetcode -run ACP -count=1` passed. The tests cover permission
 requests, turn cancellation, saved-session replay, changed-file enumeration,
 and diff previews. The integration findings above come from the source and
-linked documentation. Live Packetcode sessions in OpenChamber, Zed, and Delta
-remain unverified.
+linked documentation. Live PacketCode sessions in OpenChamber and Delta remain unverified.
+
+### Disposable Zed check
+
+On December 31, 2026, Zed 1.33.0 on Apple silicon ran a local PacketCode
+ACP child from the v0.10.0 candidate. We used the [custom agent format](https://zed.dev/docs/ai/external-agents#custom-agents)
+and an isolated [user data directory](https://zed.dev/docs/reference/cli).
+Read [ACP input ownership](../audit/acp-stdio-2026-12-17.md) first.
+The script supplies only a disposable Git repository, PacketCode home,
+private child process and loopback model. It needs no account or provider key.
+
+```sh
+python3 scripts/zed-smoke.py /Applications/Zed.app/Contents/MacOS/zed
+```
+
+1. Open the agent panel and use **+ → PacketCode Local**. Trust only the
+   disposable demo folder. Send `SMOKE_WRITE` and select **Allow once**.
+   The editor displayed the pending write and the 16-byte file appeared.
+2. Send `SMOKE_REJECT` and select **Reject**. The reply showed the rejection.
+   The runner checked that only the approved file was created.
+3. Send `SMOKE_WAIT`. Click Stop after `SMOKE_WAITING` appears. The local
+   provider reported `SMOKE_CANCELLED`.
+4. Open the threads sidebar, start a new chat, then reopen `SMOKE_WRITE`.
+   Both tool results were visible. The saved PacketCode session contained
+   the approval result, denial and cancelled user prompt. Quit the editor
+   to check the files and remove the temporary workspace.
+
+Two display limitations were visible. The collapsed approval showed the
+tool name without the path, and Zed retained partial text from the cancelled
+turn that was absent from the saved PacketCode transcript. This exercise
+covered reopening from the sidebar in the same editor process.

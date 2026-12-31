@@ -29,6 +29,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 type wireRequest struct {
@@ -72,7 +74,20 @@ func main() {
 			http.Error(w, `{"error":{"message":"bad request"}}`, http.StatusBadRequest)
 			return
 		}
-		stream(w, plan(req))
+		reply := plan(req)
+		if reply.text == "SMOKE_WAITING" {
+			// Leave an active streamed turn for an editor to cancel.
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"SMOKE_WAITING\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				fmt.Fprintln(os.Stderr, "SMOKE_CANCELLED")
+			case <-time.After(time.Minute):
+			}
+			return
+		}
+		stream(w, reply)
 	})
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -123,12 +138,17 @@ func plan(req wireRequest) step {
 			toolResults = append(toolResults, m.Content)
 		case "user":
 			lastUser = m.Content
+			toolResults = nil // Previous turns must not swallow a new prompt.
 		}
 	}
 	if len(toolResults) > 0 {
 		return step{text: "TOOLRESULT " + strings.Join(toolResults, " | ")}
 	}
 	switch {
+	case strings.Contains(lastUser, "SMOKE_WAIT"):
+		return step{text: "SMOKE_WAITING"}
+	case strings.Contains(lastUser, "SMOKE_REJECT"):
+		return step{toolName: "write_file", toolArgs: `{"path":"rejected.txt","content":"unexpected"}`}
 	case strings.Contains(lastUser, "SMOKE_WRITE"):
 		return step{toolName: "write_file", toolArgs: `{"path":"smoke-artifact.txt","content":"written-by-smoke"}`}
 	case strings.Contains(lastUser, "SMOKE_READ_ENV"):
@@ -142,6 +162,8 @@ func plan(req wireRequest) step {
 		return step{text: "SMOKE_PLAIN_REPLY"}
 	}
 }
+
+var callID atomic.Uint64
 
 func stream(w http.ResponseWriter, s step) {
 	flusher, ok := w.(http.Flusher)
@@ -164,7 +186,7 @@ func stream(w http.ResponseWriter, s step) {
 		send(map[string]any{"choices": []any{map[string]any{
 			"index": 0,
 			"delta": map[string]any{"tool_calls": []any{map[string]any{
-				"index": 0, "id": "smoke_call_1", "type": "function",
+				"index": 0, "id": fmt.Sprintf("smoke_call_%d", callID.Add(1)), "type": "function",
 				"function": map[string]any{"name": s.toolName, "arguments": s.toolArgs},
 			}}},
 		}}})
