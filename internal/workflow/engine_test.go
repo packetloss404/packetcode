@@ -614,6 +614,7 @@ func TestEngine_VerifierFailureRetriesAndPasses(t *testing.T) {
 
 	snap := waitRun(t, e, run.ID, RunCompleted, 5*time.Second)
 	step := snap.Phases[0].Steps[0]
+	require.Contains(t, snap.FirstFailure, "attempt 1 verification failed · needs revision")
 	require.Equal(t, VerificationPassed, step.Verification)
 	require.Equal(t, 2, step.Attempts)
 	require.Len(t, step.Agents, 4, "work and verifier for both attempts")

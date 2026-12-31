@@ -956,14 +956,10 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 			}
 			if st.Err != nil {
 				ss.Err = st.Err.Error()
-				if rs.FirstFailure == "" {
-					cause := st.Err
-					if timeout, ok := errors.AsType[*unconfirmedExitError](cause); ok {
-						cause = timeout.cause
-					}
-					if cause != nil && !errors.Is(cause, context.Canceled) {
-						rs.FirstFailure = ph.Name + " / " + st.Step + " · " + cause.Error()
-					}
+			}
+			if rs.FirstFailure == "" {
+				if reason := firstStepFailure(st); reason != "" {
+					rs.FirstFailure = ph.Name + " / " + st.Step + " · " + reason
 				}
 			}
 			if len(st.Attempts) == 0 {
@@ -985,6 +981,28 @@ func (e *Engine) snapshot(run *Run) RunSnapshot {
 		rs.Phases = append(rs.Phases, ps)
 	}
 	return rs
+}
+
+// The final step state can pass after recovery. Keep the first failed
+// attempt visible even when a later attempt succeeded or failed differently.
+func firstStepFailure(st StepResult) string {
+	cause := st.Err
+	for _, attempt := range st.Attempts {
+		if attempt.Err != nil {
+			cause = attempt.Err
+			break
+		}
+		if attempt.Verdict == VerificationFailed && !errors.Is(st.Err, context.Canceled) {
+			return fmt.Sprintf("attempt %d verification failed · %s", attempt.Number, firstNonEmpty(attempt.Reason, "verifier returned fail"))
+		}
+	}
+	if timeout, ok := errors.AsType[*unconfirmedExitError](cause); ok {
+		cause = timeout.cause
+	}
+	if cause == nil || errors.Is(cause, context.Canceled) {
+		return ""
+	}
+	return cause.Error()
 }
 
 func (e *Engine) agentSnapshot(jobID, role string, attempt int) AgentSnapshot {

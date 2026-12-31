@@ -13,8 +13,8 @@ save clears the badge. A later state update or shutdown also retries the write.
 ## Workflow receipt
 
 Use `/workflows receipt <id>` for a live run in this process. The receipt shows
-the original target and root, the first failed step, and every job including
-nested agents. **Unconfirmed at deadline** is historical. **Still stopping**
+the original target and root, the first failed attempt (including recovered
+failures), and every job including nested agents. **Unconfirmed at deadline** is historical. **Still stopping**
 updates when a late worker exits. A result marked **consumed** can mean the
 workflow waited for the job. **Delivered to** identifies a saved collection
 and names the collector, which can be a grandparent. Reading the receipt
