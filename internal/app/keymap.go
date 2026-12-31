@@ -139,6 +139,7 @@ var (
 		{"/loop list", "Show active loops"},
 		{"/loop stop [id|all]", "Stop one loop or all loops"},
 		{"/workflows [run [--computer <name>] <name>|validate <name>|list|stop [id|all]|<id>]", "Run, validate, and monitor local or remote multi-agent workflows"},
+		{"/workflows discover", "Refresh the current SSH project’s workflow definitions"},
 		{"/workflows receipt <id>", "Show the workspace, first failure, outstanding stops, and result deliveries"},
 		{"/workflows confirm <id> <stage> | /workflows recover <id> <code>", "Confirm one workflow stage or retry the indicated failed step"},
 		{"/trust [on|off]", "Show or set bypass permissions outside the Shift+Tab cycle"},

@@ -11,6 +11,7 @@ independent, read-only verifier and a hard retry cap. Optional
 ```text
 /workflows
 /workflows list
+/workflows discover
 /workflows receipt <run-id>
 /workflows validate <name>
 /workflows run [--computer <name>] <name> [key=value...]
@@ -46,9 +47,22 @@ Definitions are resolved in this order, highest precedence first:
 A malformed higher-precedence file fails loudly; Packetcode never falls back
 to a lower-precedence definition with the same name.
 
-For remote foreground sessions, project-scoped definitions on the server are
-not synchronously scanned over SFTP. Built-ins and local user definitions are
-available; remote project discovery is deferred to an asynchronous loader.
+## Discover a remote project's workflows
+
+In an SSH foreground session, run `/workflows discover` to refresh a snapshot
+of `.packetcode/workflows` through the current backend. Discovery runs
+asynchronously with a ten-second timeout. It reads regular TOML files with
+simple names and allows up to 32 files, 64 KiB per file and 512 KiB total.
+Refreshing clears the previous snapshot even if discovery fails. Built-ins
+and local user workflows stay available under their ordinary names.
+
+Use `/workflows validate remote/check` to inspect the snapshot of `check.toml`
+and `/workflows run remote/check` to start the approval process. Remote
+definitions always require confirmation on the originating computer. Review
+untrusted prompts, providers and write access before approving. A definition
+without stages receives a single approval stage. Use unique phase names
+and omit `continue_on_error`. A remote file named `review.toml` leaves
+`/workflows run review` unchanged. Refresh explicitly to pick up edits.
 
 ## Reading a candidate worktree
 

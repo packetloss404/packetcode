@@ -538,6 +538,7 @@ func runWithUI(providerOverride, modelOverride, resumeID string, continueLast, t
 		Skills:            skillRegistry,
 		PermissionPolicy:  permissionPolicy,
 		WorkingDir:        root,
+		RemoteWorkflows:   runtimeBackend,
 		RemoteWorkspace:   runtimeBackend != nil,
 		ComputerID:        computerID,
 		WorkspaceIdentity: workspaceIdentity,

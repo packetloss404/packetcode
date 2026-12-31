@@ -166,6 +166,7 @@ type Deps struct {
 	Skills            *skills.Registry
 	PermissionPolicy  *permissions.Policy
 	WorkingDir        string
+	RemoteWorkflows   workflow.RemoteSource
 	RemoteWorkspace   bool   // true when workspace I/O is provided by a non-local backend
 	ComputerID        string // non-empty for a remote Packet Computer session
 	WorkspaceIdentity string // immutable endpoint/root binding for remote session resume
@@ -468,8 +469,7 @@ func New(deps Deps) (*App, error) {
 	}
 	workflowLoader := workflow.NewLoader(deps.WorkingDir)
 	if deps.RemoteWorkspace {
-		// Remote project workflow files require asynchronous backend loading;
-		// until that exists, expose only built-ins and local user definitions.
+		// Remote project discovery is opt-in and runs outside Update.
 		workflowLoader = workflow.NewRemoteLoader()
 	}
 	app := &App{
@@ -732,6 +732,8 @@ func (a *App) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a.handleJobUpdate(msg.Snap)
 
+	case workflowDiscoveryMsg:
+		return a.finishWorkflowDiscovery(msg)
 	case workflowUpdateMsg:
 		if a.workflowView.Visible() && a.workflow != nil {
 			a.workflowView.SetRuns(a.workflow.List())

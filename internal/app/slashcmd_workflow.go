@@ -38,6 +38,8 @@ func (a *App) handleWorkflowCommand(args []string) (tea.Model, tea.Cmd) {
 	}
 
 	switch strings.ToLower(args[0]) {
+	case "discover":
+		return a.discoverWorkflows()
 	case "receipt":
 		if len(args) != 2 {
 			a.conversation.AppendSystem("usage /workflows receipt <id>")
@@ -135,6 +137,10 @@ func (a *App) handleWorkflowRun(args []string) (tea.Model, tea.Cmd) {
 	if name == "" {
 		names := a.workflowLoader.List()
 		a.conversation.AppendSystem("workflows run: missing name. available: " + strings.Join(names, ", "))
+		return a, nil
+	}
+	if strings.HasPrefix(name, "remote/") && (!a.deps.RemoteWorkspace || opts.Computer != "") {
+		a.conversation.AppendSystem("Remote project workflows run only on their originating SSH workspace.")
 		return a, nil
 	}
 	wf, err := a.workflowLoader.Load(name)

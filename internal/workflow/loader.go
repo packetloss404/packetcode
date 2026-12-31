@@ -18,6 +18,7 @@ import (
 // overrides a user file foo.toml, which overrides a built-in named foo.
 type Loader struct {
 	projectDir string
+	remote     map[string][]byte
 }
 
 // NewLoader constructs a Loader rooted at workingDir for project-scoped specs.
@@ -32,13 +33,16 @@ func NewLoader(workingDir string) *Loader {
 // workflows without probing a project directory on the controller machine.
 // A remote POSIX root is not a local filesystem path, and silently loading
 // .packetcode/workflows from the directory packetcode happened to launch in
-// could apply an unrelated local override to a server. Remote project workflow
-// discovery belongs in a backend-aware asynchronous loader.
+// could apply an unrelated local override to a server. DiscoverRemote builds a fresh snapshot
+// using the remote backend on explicit request.
 func NewRemoteLoader() *Loader { return &Loader{} }
 
 // List returns every known workflow name (built-ins plus files), sorted.
 func (l *Loader) List() []string {
 	seen := map[string]bool{}
+	for name := range l.remote {
+		seen[name] = true
+	}
 	for name := range builtinWorkflows() {
 		seen[name] = true
 	}
@@ -68,6 +72,12 @@ func (l *Loader) Load(name string) (Workflow, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Workflow{}, fmt.Errorf("workflow name is empty")
+	}
+	if strings.HasPrefix(name, remotePrefix) {
+		return l.loadRemote(name)
+	}
+	if strings.ContainsAny(name, "/\\") {
+		return Workflow{}, fmt.Errorf("workflow expects a name, not a path")
 	}
 	// Project dir first, then user dir (highest precedence first).
 	for _, dir := range l.dirsByPrecedence() {
@@ -173,8 +183,12 @@ func loadTOMLWorkflow(path string) (Workflow, error) {
 	if err != nil {
 		return Workflow{}, err
 	}
+	return parseWorkflow(path, string(data))
+}
+
+func parseWorkflow(path, data string) (Workflow, error) {
 	var tw tomlWorkflow
-	metadata, err := toml.Decode(string(data), &tw)
+	metadata, err := toml.Decode(data, &tw)
 	if err != nil {
 		return Workflow{}, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
 	}
