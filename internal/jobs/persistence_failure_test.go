@@ -47,6 +47,23 @@ func TestShutdownRetryStillWaitsForWorkers(t *testing.T) {
 	require.NoError(t, m.Shutdown(time.Second))
 }
 
+func TestRecordsSavedWaitsForTerminalWrite(t *testing.T) {
+	m, _ := newTestManager(t, &scriptedProvider{})
+	id, token, lease, err := m.reserveIDLocked()
+	require.NoError(t, err)
+	t.Cleanup(lease.release)
+	// markTerminal publishes the new state just before saving it. The
+	// result is already visible and has no failure badge at this point.
+	j := &Job{ID: id, State: StateCompleted, ownerLease: token, Seq: 2}
+	m.jobs[id] = j
+	m.persistLeases[id] = lease
+	require.Zero(t, m.ActiveCount())
+	require.False(t, m.List()[0].Unsaved)
+	require.False(t, m.RecordsSaved())
+	require.NoError(t, m.saveTerminalSnapshot(toPersisted(j)))
+	require.True(t, m.RecordsSaved())
+}
+
 func TestFailedJobSnapshotsRemainPendingUntilDurable(t *testing.T) {
 	for _, immediate := range []bool{false, true} {
 		name := "debounced"
@@ -72,6 +89,7 @@ func TestFailedJobSnapshotsRemainPendingUntilDurable(t *testing.T) {
 				m.flushPendingSnapshot(p.ID)
 			}
 			assert.Zero(t, m.persistSeq[p.ID], "failed write advanced durable sequence")
+			assert.False(t, m.RecordsSaved())
 			assert.Equal(t, p, m.persistPending[p.ID])
 			require.ErrorContains(t, m.Shutdown(time.Second), "persist job unsaved")
 			require.ErrorContains(t, m.Shutdown(time.Second), "persist job unsaved", "a failed flush was forgotten")
@@ -86,6 +104,7 @@ func TestFailedJobSnapshotsRemainPendingUntilDurable(t *testing.T) {
 			assert.Equal(t, p.State, stored.State)
 			assert.Equal(t, p.LastMessage, stored.LastMessage)
 			assert.Empty(t, m.persistPending)
+			assert.True(t, m.RecordsSaved())
 			assert.Equal(t, p.Seq, m.persistSeq[p.ID])
 		})
 	}

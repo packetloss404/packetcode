@@ -435,6 +435,17 @@ func (m *Manager) ActiveCount() int {
 	return n
 }
 
+// RecordsSaved reports whether all job records are ready for a restart.
+// A job becomes terminal before its final write. Its lease stays held until
+// that write succeeds. Failed writes to older records also remain pending.
+func (m *Manager) RecordsSaved() bool {
+	if !m.persistMu.TryLock() {
+		return false
+	}
+	defer m.persistMu.Unlock()
+	return len(m.persistLeases) == 0 && len(m.persistPending) == 0
+}
+
 // Get returns a snapshot of the named job. ok=false when id is unknown.
 func (m *Manager) Get(id string) (Snapshot, bool) {
 	m.mu.RLock()

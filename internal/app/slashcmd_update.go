@@ -15,7 +15,10 @@ import (
 	"github.com/packetcode/packetcode/internal/update"
 )
 
-const updateUsage = "/update [check|notes]"
+const (
+	updateUsage = "/update [check|notes]"
+	updateBusy  = "Finish active work and resolve drafts, queued prompts, plans and attachments."
+)
 
 // Updater is optional for embedded TUIs and deterministic fixtures.
 type Updater interface {
@@ -88,6 +91,25 @@ func (a *App) updateIdle() bool {
 		a.plan.running == nil && a.input.Value() == ""
 }
 
+// Check both before installation and immediately before quitting. The
+// in-memory session can outlive its saved file in a second window.
+func (a *App) updateChat() (id, reason string) {
+	h := a.deps.Sessions.Health()
+	switch {
+	case h.ID == "":
+		return "", "No saved chat to resume. Use /sessions to choose another chat."
+	case h.Missing || h.Unreadable:
+		return "", "The saved chat is missing or unreadable. Keep this window open and use /sessions health to check storage."
+	case h.Busy || h.Changed:
+		return "", "Another window is saving this chat or has changed it. Check /sessions health before reloading."
+	case h.LocalUsage != h.SavedUsage || h.LocalCost != h.SavedCost:
+		return "", "This chat has unsaved usage. Keep this window open and check /sessions health."
+	case a.jobs != nil && !a.jobs.RecordsSaved():
+		return h.ID, "Job records are still saving or unsaved. Keep this window open. Check /jobs and use /jobs retry after fixing storage."
+	}
+	return h.ID, ""
+}
+
 func (a *App) handleUpdate(args []string) (tea.Model, tea.Cmd) {
 	reject := func(msg string) (tea.Model, tea.Cmd) { a.conversation.AppendSystem(msg); return a, nil }
 	action := "install"
@@ -107,13 +129,13 @@ func (a *App) handleUpdate(args []string) (tea.Model, tea.Cmd) {
 	var sessionID string
 	if action == "install" || action == "sudo" {
 		if !a.updateIdle() {
-			return reject("Finish active work and resolve queued prompts, plans and attachments before updating.")
+			return reject(updateBusy)
 		}
-		cur := a.deps.Sessions.Current()
-		if cur == nil {
-			return reject("No saved chat to resume. Use packetcode update from the shell.")
+		var reason string
+		sessionID, reason = a.updateChat()
+		if reason != "" {
+			return reject(reason)
 		}
-		sessionID = cur.ID
 		if action == "sudo" {
 			release := a.updates.admin
 			cmd := u.AdminCommand()
@@ -199,9 +221,20 @@ func (a *App) finishUpdate(msg updateDone) (tea.Model, tea.Cmd) {
 		a.conversation.AppendSystem(text)
 		return a, nil
 	}
-	cur := a.deps.Sessions.Current()
-	if !a.updateIdle() || cur == nil || cur.ID != msg.session {
-		a.conversation.AppendSystem(fmt.Sprintf("Installed %s. Finish your work, then restart with packetcode --resume %s", msg.release.Tag, msg.session))
+	id, reason := a.updateChat()
+	if reason == "" {
+		switch {
+		case id != msg.session:
+			reason = "The active chat changed. Check /sessions before restarting."
+		case !a.updateIdle():
+			reason = updateBusy
+		}
+	}
+	if reason != "" {
+		if id != "" && id == msg.session {
+			reason += "\nOnce all work is saved, restart manually with\npacketcode --resume " + id
+		}
+		a.conversation.AppendSystem(fmt.Sprintf("Installed %s. PacketCode stayed open. %s", msg.release.Tag, reason))
 		return a, nil
 	}
 	mode, ok := a.restartPermissionMode()

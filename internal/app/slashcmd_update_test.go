@@ -3,14 +3,23 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/require"
 
 	"github.com/packetcode/packetcode/internal/config"
+	"github.com/packetcode/packetcode/internal/jobs"
 	"github.com/packetcode/packetcode/internal/permissions"
+	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/session"
+	"github.com/packetcode/packetcode/internal/testwait"
 	"github.com/packetcode/packetcode/internal/ui/components/input"
 	"github.com/packetcode/packetcode/internal/update"
 )
@@ -45,10 +54,15 @@ func (u *testUpdater) Install(ctx context.Context, r update.Release) error {
 func updateRig(t *testing.T) (*App, *testUpdater) {
 	t.Helper()
 	a := newTestApp(t).app
+	return a, wireTestUpdater(t, a)
+}
+
+func wireTestUpdater(t *testing.T, a *App) *testUpdater {
+	t.Helper()
 	u := &testUpdater{Client: update.New("0.9.1", t.TempDir())}
 	a.deps.Updater = u
 	a.resize(95, 32)
-	return a, u
+	return u
 }
 
 func TestUpdateNoticeAndCommands(t *testing.T) {
@@ -93,6 +107,111 @@ func TestUpdateRestartsOnlySavedChat(t *testing.T) {
 	require.Equal(t, id, a.UpdateRestart().SessionID)
 	require.Equal(t, u.Executable(), a.UpdateRestart().Path)
 	require.False(t, a.UpdateRestart().InPlace)
+}
+
+func TestUpdateRechecksSavedChat(t *testing.T) {
+	for _, change := range []string{"deleted", "unreadable", "changed"} {
+		t.Run(change, func(t *testing.T) {
+			r := newTestApp(t)
+			a := r.app
+			u := wireTestUpdater(t, a)
+			id := r.sessions.Current().ID
+			dir := filepath.Join(r.tmp, "sessions")
+			other := session.NewManager(dir)
+			_, cmd := a.handleUpdate(nil)
+			require.NotNil(t, cmd)
+			msg := cmd()
+
+			switch change {
+			case "deleted":
+				require.NoError(t, other.Delete(id))
+			case "unreadable":
+				require.NoError(t, os.WriteFile(filepath.Join(dir, id+".json"), []byte("{"), 0600))
+			case "changed":
+				_, err := other.Load(id)
+				require.NoError(t, err)
+				require.NoError(t, other.Rename("elsewhere"))
+			}
+
+			_, quit := a.updateInner(msg)
+			require.Nil(t, quit)
+			require.Empty(t, a.UpdateRestart())
+			require.Equal(t, id, r.sessions.Current().ID)
+			convContains(t, a, "Installed v0.10.0")
+			convContains(t, a, "/sessions health")
+			require.NotContains(t, convText(a), "--resume")
+			_, blocked := a.handleUpdate(nil)
+			require.Nil(t, blocked)
+			require.False(t, a.updates.installing)
+			require.Equal(t, 1, u.checks)
+			if change == "deleted" {
+				require.NoFileExists(t, filepath.Join(dir, id+".json"))
+			}
+		})
+	}
+}
+
+func TestUpdateWaitsForUnsavedJob(t *testing.T) {
+	r := newTestApp(t)
+	a := r.app
+	u := wireTestUpdater(t, a)
+	m := wireJobsManagerForSlashTest(t, r)
+	timeout := testwait.Timeout(5 * time.Second)
+	t.Cleanup(func() { require.NoError(t, m.Shutdown(timeout)) })
+	r.prov.turns = [][]provider.StreamEvent{{
+		{Type: provider.EventTextDelta, TextDelta: "complete"},
+		{Type: provider.EventDone, Usage: &provider.Usage{InputTokens: 2, OutputTokens: 1}},
+	}}
+	terminal := make(chan struct{})
+	ready := sync.OnceFunc(func() { close(terminal) })
+	m.Subscribe(func(s jobs.Snapshot) {
+		if s.State.IsTerminal() {
+			ready()
+		}
+	})
+	job, issue := m.Spawn(jobs.SpawnRequest{Prompt: "check"})
+	require.Nil(t, issue)
+	select {
+	case <-terminal:
+	case <-time.After(timeout):
+		t.Fatal("job did not finish")
+	}
+	_, cmd := a.handleUpdate(nil)
+	require.NotNil(t, cmd)
+	msg := cmd()
+
+	// The completed job is still visible, but saving its new result status
+	// fails while the durable record is unavailable.
+	path := filepath.Join(r.tmp, "jobs", job.ID+".json")
+	require.NoError(t, os.Rename(path, path+".held"))
+	t.Cleanup(func() {
+		if _, err := os.Stat(path + ".held"); err == nil {
+			require.NoError(t, os.Rename(path+".held", path))
+		}
+	})
+	_, ok := m.MarkResultSeen(job.ID)
+	require.True(t, ok)
+	s, _ := m.Get(job.ID)
+	require.True(t, s.Unsaved)
+	require.Zero(t, m.ActiveCount())
+	_, quit := a.updateInner(msg)
+	require.Nil(t, quit)
+	require.Empty(t, a.UpdateRestart())
+	convContains(t, a, "Installed v0.10.0")
+	convContains(t, a, "/jobs retry")
+	convContains(t, a, "restart manually with packetcode --resume "+r.sessions.Current().ID)
+
+	_, blocked := a.handleUpdate(nil)
+	require.Nil(t, blocked)
+	require.Equal(t, 1, u.installs)
+	require.False(t, a.updates.installing)
+	require.NoError(t, os.Rename(path+".held", path))
+	a.handleJobsCommand([]string{"retry"})
+	convContains(t, a, "1 saved")
+	id, reason := a.updateChat()
+	require.Empty(t, reason)
+	require.Equal(t, r.sessions.Current().ID, id)
+	require.Equal(t, int32(1), atomic.LoadInt32(&r.prov.turnIdx))
 }
 
 // The restarted process only gets --permission-mode. It must never end up with
@@ -220,6 +339,7 @@ func TestUpdateCancellationAndFailureDoNotQuit(t *testing.T) {
 				require.Zero(t, u.installs)
 			case "typing":
 				require.Equal(t, "draft", a.input.Value())
+				convContains(t, a, "restart manually with packetcode --resume "+a.deps.Sessions.Current().ID)
 			case "permission":
 				convContains(t, a, "/update sudo")
 				_, elevate := a.handleUpdate([]string{"sudo"})
