@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -84,12 +85,12 @@ func (p *SourcePreview) CheckCitations(answer string) string {
 type sourceCandidate struct {
 	name, reason, body string
 	first, last, score int
-	partial            bool
+	partial, crlf      bool
 }
 
 // BuildSourcePreview uses the repository map exclusions even for explicit
 // paths. Pinned mode intersects that inventory with HEAD and accepts only
-// ordinary files whose actual bytes match the corresponding Git blob.
+// ordinary files matching the Git blob, allowing verified CRLF checkouts.
 func BuildSourcePreview(ctx context.Context, dir, scope, query string, pinned bool, filter *redact.Filter) (*SourcePreview, error) {
 	scope = filepath.ToSlash(filepath.Clean(scope))
 	if dir == "" || (scope != "." && !mapSafePath(scope)) || len(query) > 512 {
@@ -143,6 +144,7 @@ func BuildSourcePreview(ctx context.Context, dir, scope, query string, pinned bo
 	}
 	remaining := maxMapBytes
 	var candidates []sourceCandidate
+	var checkCRLF []string
 	stamp := sha256.New()
 	fmt.Fprintf(stamp, "%q %q %q %s\n", rootPath, scope, query, preview.Commit)
 	attempted := 0
@@ -170,15 +172,21 @@ func BuildSourcePreview(ctx context.Context, dir, scope, query string, pinned bo
 			excluded["binary, empty, oversized or unavailable"]++
 			continue
 		}
-		if pinned && !matchesBlob(data, blobs[name]) {
-			excluded["modified"]++
-			continue
+		raw := data
+		crlf := pinned && !matchesBlob(data, blobs[name])
+		if crlf {
+			data = verifiedLF(raw, blobs[name])
+			if data == nil {
+				excluded["modified"]++
+				continue
+			}
 		}
 		if bytes.Contains(data[:min(2048, len(data))], []byte("DO NOT EDIT")) {
 			excluded["generated"]++
 			continue
 		}
-		fmt.Fprintf(stamp, "%q %x\n", name, sha256.Sum256(data))
+		// Even a line-ending-only change must invalidate the user's preview.
+		fmt.Fprintf(stamp, "%q %x\n", name, sha256.Sum256(raw))
 		// Filter the entire file before taking any ranges, including secrets
 		// crossing the excerpt boundary. Preserve original source line numbers.
 		text := filter.Text(terminaltext.Clean(strings.ReplaceAll(string(data), "\r\n", "\n")))
@@ -191,7 +199,21 @@ func BuildSourcePreview(ctx context.Context, dir, scope, query string, pinned bo
 			excluded["line too long"]++
 			continue
 		}
+		if crlf {
+			c.crlf = true
+			checkCRLF = append(checkCRLF, name)
+		}
 		candidates = append(candidates, c)
+	}
+	if len(checkCRLF) != 0 {
+		allowed := sourceCRLF(ctx, rootPath, preview.Commit, checkCRLF)
+		candidates = slices.DeleteFunc(candidates, func(c sourceCandidate) bool {
+			if c.crlf && !allowed[c.name] {
+				excluded["modified"]++
+				return true
+			}
+			return false
+		})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
 	used := len(evidencePreface)
@@ -295,7 +317,109 @@ func matchesBlob(data []byte, oid string) bool {
 	return hex.EncodeToString(h.Sum(nil)) == oid
 }
 
+// Accept only a uniform text checkout whose LF form matches the entire
+// pinned blob. Reject mixed endings, bare CRs and ambiguous binary data.
+func verifiedLF(raw []byte, oid string) []byte {
+	pairs := bytes.Count(raw, []byte("\r\n"))
+	if pairs == 0 || pairs != bytes.Count(raw, []byte("\n")) {
+		return nil
+	}
+	lf := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	for _, b := range lf {
+		if b < ' ' && b != '\t' && b != '\n' || b == 127 {
+			return nil
+		}
+	}
+	if !matchesBlob(lf, oid) {
+		return nil
+	}
+	return lf
+}
+
+// check-attr reads checkout policy without running clean or smudge filters.
+// Batch only potential conversions. If Git can't verify a path, only a
+// byte-for-byte match (handled before this step) is admissible.
+func sourceCRLF(ctx context.Context, dir, commit string, names []string) map[string]bool {
+	auto, err := sourceGit(ctx, dir, "config", "--default", "false", "--get", "core.autocrlf")
+	if err != nil {
+		return nil
+	}
+	var implicit, textCRLF bool
+	switch strings.ToLower(strings.TrimSpace(string(auto))) {
+	case "true", "yes", "on", "1":
+		implicit, textCRLF = true, true
+	case "false", "no", "off", "0":
+		eol, err := sourceGit(ctx, dir, "config", "--default", "native", "--get", "core.eol")
+		if err != nil {
+			return nil
+		}
+		style := strings.ToLower(strings.TrimSpace(string(eol)))
+		textCRLF = style == "crlf" || style == "native" && runtime.GOOS == "windows"
+	case "input":
+	default:
+		return nil
+	}
+	// Compare both sets of attributes. An edit to .gitattributes must not
+	// turn a committed binary or a literal LF file into a CRLF candidate.
+	input := strings.Join(names, "\x00") + "\x00"
+	attrs := []string{"text", "eol", "crlf", "filter", "ident", "working-tree-encoding"}
+	args := []string{"check-attr", "-z", "--stdin"}
+	out, err := sourceGitInput(ctx, dir, input, append(args, attrs...)...)
+	if err != nil {
+		return nil
+	}
+	pinned, err := sourceGitInput(ctx, dir, input, append(append(args, "--source="+commit), attrs...)...)
+	if err != nil {
+		// Older Git lacks check-attr --source. Use the index only if all
+		// its attribute files still match the pinned tree.
+		if _, err := sourceGit(ctx, dir, "diff-index", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", commit, "--", ":(top,glob)**/.gitattributes"); err != nil {
+			return nil
+		}
+		pinned, err = sourceGitInput(ctx, dir, input, append(append(args, "--cached"), attrs...)...)
+	}
+	if err != nil {
+		return nil
+	}
+	// Git emits NUL-delimited (path, attribute, value) triples in order.
+	width := 3 * len(attrs)
+	count := len(names)*width + 1
+	current := strings.SplitN(string(out), "\x00", count)
+	head := strings.SplitN(string(pinned), "\x00", count)
+	if len(current) != count || len(head) != count || current[count-1] != "" || head[count-1] != "" {
+		return nil
+	}
+	allowed := make(map[string]bool)
+	values := make(map[string]string, len(attrs))
+	for i, name := range names {
+		fields := current[i*width : (i+1)*width]
+		if !slices.Equal(fields, head[i*width:(i+1)*width]) {
+			continue
+		}
+		for j, attr := range attrs {
+			if fields[j*3] != name || fields[j*3+1] != attr {
+				return nil
+			}
+			values[attr] = fields[j*3+2]
+		}
+		if values["crlf"] != "unspecified" || values["filter"] != "unspecified" ||
+			values["ident"] != "unspecified" || values["working-tree-encoding"] != "unspecified" {
+			continue
+		}
+		switch values["text"] {
+		case "set", "auto":
+			allowed[name] = values["eol"] == "crlf" || values["eol"] == "unspecified" && textCRLF
+		case "unspecified":
+			allowed[name] = values["eol"] == "crlf" || values["eol"] == "unspecified" && implicit
+		}
+	}
+	return allowed
+}
+
 func sourceGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return sourceGitInput(ctx, dir, "", args...)
+}
+
+func sourceGitInput(ctx context.Context, dir, input string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := localToolCommand(ctx, dir, "git", append([]string{"--no-pager", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull}, args...)...)
@@ -304,6 +428,10 @@ func sourceGit(ctx context.Context, dir string, args ...string) ([]byte, error) 
 		return nil, failed
 	}
 	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+		cmd.Stderr = mapGitWarnings{}
+	}
 	cmd.WaitDelay = time.Second
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
