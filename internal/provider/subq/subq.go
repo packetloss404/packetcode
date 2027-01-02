@@ -20,10 +20,13 @@ import (
 const (
 	Slug           = "subq"
 	DefaultBaseURL = "https://api.subq.ai/v1"
-	DefaultModel   = "subq-savant-1.4"
+	Savant14       = "subq-savant-1.4"
+	Savant15       = "subq-savant-1.5"
+	DefaultModel   = Savant15
 	LatestModel    = "subq-savant-latest"
+	ModelChoices   = Savant15 + ", " + Savant14 + " or " + LatestModel
 	contextWindow  = openaicompat.SavantWindow
-	// Published standard USD per million tokens. See docs/research/subq-provider.md.
+	// Non-promotional estimates per million text tokens. See docs/research/subq-provider.md.
 	inputRate  = 0.10
 	cacheRate  = 0.01
 	outputRate = 0.50
@@ -36,7 +39,8 @@ type Provider struct {
 	// catalogErr is the last discovery failure which fell back to the
 	// pinned model. It is a notice, not a hard error: the key can still
 	// work while the catalog is momentarily unavailable.
-	catalogErr error
+	catalogErr     error
+	catalogVersion uint64
 }
 
 func New(key string) *Provider { return NewWithBaseURL(DefaultBaseURL, key) }
@@ -75,13 +79,13 @@ func (*Provider) BrandColor() lipgloss.Color { return "#27B6A1" }
 
 // /models reports IDs without endpoint or tool capabilities. Only enable
 // reviewed chat models. Snap is a Decisions model, even on the same account.
-func IsChatModel(id string) bool { return id == DefaultModel || id == LatestModel }
+func IsChatModel(id string) bool { return id == Savant15 || id == Savant14 || id == LatestModel }
 
 func (*Provider) RecognizesModel(id string) bool { return IsChatModel(id) }
 func (*Provider) DefaultModelID() string         { return DefaultModel }
 func (*Provider) ValidateModel(id string) error {
 	if !IsChatModel(id) {
-		return fmt.Errorf("unsupported SubQ chat model %q; choose %s or %s", id, DefaultModel, LatestModel)
+		return fmt.Errorf("unsupported SubQ chat model %q; choose %s", id, ModelChoices)
 	}
 	return nil
 }
@@ -99,7 +103,7 @@ func (p *Provider) ModelNotices(id string) []string {
 	if err == nil {
 		return nil
 	}
-	return []string{"SubQ model list unavailable, using " + DefaultModel + ": " + provider.SanitizeDiagnostic(err.Error(), p.client.APIKey)}
+	return []string{"SubQ model list unavailable. The picker shows " + DefaultModel + " as a fallback: " + provider.SanitizeDiagnostic(err.Error(), p.client.APIKey)}
 }
 func (*Provider) ContextWindow(id string) int {
 	if IsChatModel(id) {
@@ -122,10 +126,19 @@ func (p *Provider) ValidateKey(ctx context.Context, key string) error {
 
 func model(id string) provider.Model {
 	name := "SubQ Savant 1.4"
-	if id == LatestModel {
+	switch id {
+	case Savant15:
+		name = "SubQ Savant 1.5"
+	case LatestModel:
 		name = "SubQ Savant (latest)"
 	}
 	return provider.Model{ID: id, DisplayName: name, SupportsTools: true, ContextWindow: contextWindow, InputPer1M: inputRate, OutputPer1M: outputRate}
+}
+
+func fallbackCatalog() []provider.Model {
+	m := model(DefaultModel)
+	m.Catalog.Fallback = true
+	return []provider.Model{m}
 }
 
 func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
@@ -133,8 +146,14 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 		return nil, err
 	}
 	if p.client.APIKey == "" {
-		return []provider.Model{model(DefaultModel)}, nil
+		return fallbackCatalog(), nil
 	}
+	// Match the registry's refresh ordering. A late failure must not
+	// reintroduce an obsolete warning after a successful refresh.
+	p.mu.Lock()
+	p.catalogVersion++
+	version := p.catalogVersion
+	p.mu.Unlock()
 	// Leave room to return the pinned fallback before the picker's deadline.
 	listCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -142,23 +161,27 @@ func (p *Provider) ListModels(ctx context.Context) ([]provider.Model, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	if err == nil && len(raw) == 0 {
+		err = errors.New("empty model catalog")
+	}
 	var status *openaicompat.ModelListError
-	if errors.As(err, &status) && (status.Status/100 == 3 || status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden) {
+	rejected := errors.As(err, &status) && (status.Status/100 == 3 || status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden)
+	p.mu.Lock()
+	if version == p.catalogVersion {
+		p.catalogErr = err
+		if rejected {
+			p.catalogErr = nil
+		}
+	}
+	p.mu.Unlock()
+	if rejected {
 		return nil, err
 	}
-	if err != nil || len(raw) == 0 {
-		// Keep the pinned fallback usable, but report why discovery failed
-		// instead of letting it look like the catalog only has one model.
-		p.mu.Lock()
-		p.catalogErr = err
-		p.mu.Unlock()
-		return []provider.Model{model(DefaultModel)}, nil
+	if err != nil {
+		return fallbackCatalog(), nil
 	}
-	p.mu.Lock()
-	p.catalogErr = nil
-	p.mu.Unlock()
 	var out []provider.Model
-	for _, id := range []string{DefaultModel, LatestModel} {
+	for _, id := range []string{Savant15, Savant14, LatestModel} {
 		for _, m := range raw {
 			if m.ID == id {
 				out = append(out, model(id))

@@ -38,6 +38,7 @@ type Model struct {
 // CatalogInfo is a value so a registry snapshot cannot be changed through
 // another caller's copy. Empty fields indicate absent or unknown metadata.
 type CatalogInfo struct {
+	Fallback        bool // local suggestion, not confirmed by live discovery
 	Kind            string
 	Rank            int
 	ContextReported bool

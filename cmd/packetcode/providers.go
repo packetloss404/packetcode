@@ -318,10 +318,10 @@ func offlineProviderProblems(cfg *config.Config) []string {
 			problems = append(problems, "[providers.subq] reasoning_effort must be low, high or max; using high")
 		}
 		if pc.DefaultModel != "" && !subq.IsChatModel(pc.DefaultModel) {
-			problems = append(problems, "[providers.subq] default_model must be "+subq.DefaultModel+" or "+subq.LatestModel)
+			problems = append(problems, "[providers.subq] default_model must be "+subq.ModelChoices)
 		}
 		if cfg.Default.Provider == subq.Slug && cfg.Default.Model != "" && !subq.IsChatModel(cfg.Default.Model) {
-			problems = append(problems, "[default] SubQ model must be "+subq.DefaultModel+" or "+subq.LatestModel)
+			problems = append(problems, "[default] SubQ model must be "+subq.ModelChoices)
 		}
 	}
 	return problems

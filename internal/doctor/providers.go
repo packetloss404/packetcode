@@ -213,7 +213,7 @@ func (b Builder) AddDefaultProviderChecks(r *Report, cfg *config.Config) {
 		return
 	}
 	if active == subq.Slug && !pc.IsOpenAICompatible() && !subq.IsChatModel(model) {
-		r.add("config.default_model", "config", Fail, "unsupported SubQ chat model", active, "Choose "+subq.DefaultModel+" or "+subq.LatestModel, "docs/providers.md#subq-savant")
+		r.add("config.default_model", "config", Fail, "unsupported SubQ chat model", active, "Choose "+subq.ModelChoices, "docs/providers.md#subq-savant")
 		return
 	}
 	r.add("config.default_provider", "config", OK, "default provider/model configured", active+" / "+model, "", "docs/configuration.md")

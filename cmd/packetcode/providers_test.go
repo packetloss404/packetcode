@@ -11,6 +11,8 @@ import (
 
 	"github.com/packetcode/packetcode/internal/config"
 	"github.com/packetcode/packetcode/internal/provider"
+	"github.com/packetcode/packetcode/internal/provider/subq"
+	"github.com/packetcode/packetcode/internal/session"
 )
 
 func TestProviderFactoriesFromConfig_AddsCustomOpenAICompatibleProvider(t *testing.T) {
@@ -51,6 +53,45 @@ func TestRebuiltSubQProviderUsesCurrentEffort(t *testing.T) {
 	cfg.Providers["subq"] = config.ProviderConfig{ReasoningEffort: "max"}
 	replacement := factory("test-key").(provider.ReasoningEffortController)
 	assert.Equal(t, "max", replacement.ReasoningEffort("subq-savant-1.4"))
+}
+
+func TestSubQSavantResumeAndDoctor(t *testing.T) {
+	for _, id := range []string{"subq-savant-1.4", "subq-savant-1.5"} {
+		t.Run(id, func(t *testing.T) {
+			t.Setenv("PACKETCODE_SUBQ_API_KEY", "synthetic")
+			cfg, opts := testRuntimeConfig(t)
+			if id == subq.Savant15 {
+				cfg.Providers[subq.Slug] = config.ProviderConfig{DefaultModel: subq.Savant14}
+			}
+			// A previous build may have saved this exact model before discovery.
+			sm := session.NewManager(opts.SessionsDir)
+			saved, err := sm.New(subq.Slug, id)
+			require.NoError(t, err)
+			require.NoError(t, sm.AddMessage(provider.Message{Role: provider.RoleUser, Content: "saved prompt"}))
+			opts.ResumeID = saved.ID
+			rt, err := buildPacketRuntime(t.Context(), opts)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, rt.Close()) })
+			require.True(t, rt.Resumed)
+			require.Equal(t, saved.ID, rt.SessionID)
+			p, active := rt.Registry.Active()
+			require.IsType(t, &subq.Provider{}, p)
+			require.Equal(t, id, active)
+			require.Equal(t, sm.Current().Messages, rt.CurrentSession().Messages)
+			require.Equal(t, "ollama", cfg.Default.Provider)
+
+			cfg.Providers[subq.Slug] = config.ProviderConfig{DefaultModel: id}
+			for _, selection := range []string{"", id} {
+				cfg.Default = config.DefaultConfig{Provider: subq.Slug, Model: selection}
+				require.Empty(t, configProblems(cfg))
+				report := doctorReport{}
+				doctorBuilder().AddDefaultProviderChecks(&report, cfg)
+				require.Len(t, report.Checks, 1)
+				require.Equal(t, doctorOK, report.Checks[0].Status)
+				require.Equal(t, "subq / "+id, report.Checks[0].Detail)
+			}
+		})
+	}
 }
 
 func TestProviderFactoriesFromConfig_SugarFollowsTriStateActivation(t *testing.T) {

@@ -53,14 +53,20 @@ func TestIdentityAndOfflineCatalog(t *testing.T) {
 	ms, err := p.ListModels(t.Context())
 	require.NoError(t, err)
 	require.Len(t, ms, 1)
-	assert.Equal(t, "subq-savant-1.4", ms[0].ID)
+	assert.Equal(t, "subq-savant-1.5", p.DefaultModelID())
+	assert.Equal(t, "subq-savant-1.5", ms[0].ID)
+	assert.True(t, ms[0].Catalog.Fallback)
 	assert.Equal(t, 4_000_000, ms[0].ContextWindow)
 	assert.True(t, ms[0].SupportsTools)
 	assert.Error(t, p.ValidateKey(t.Context(), "  "))
 	_, err = p.ChatCompletion(t.Context(), request())
 	assert.ErrorContains(t, err, "PACKETCODE_SUBQ_API_KEY")
-	for _, id := range []string{DefaultModel, LatestModel} {
+	for _, id := range []string{"subq-savant-1.4", "subq-savant-1.5", LatestModel} {
+		require.NoError(t, p.ValidateModel(id))
+		assert.True(t, p.RecognizesModel(id))
+		assert.True(t, p.SupportsTools(id))
 		assert.Equal(t, 4_000_000, p.ContextWindow(id))
+		assert.Equal(t, 4_000_000, p.OutputTokenLimit(id))
 		in, out := p.Pricing(id)
 		read, write := provider.CacheMultipliersFor(p, id)
 		assert.InDelta(t, 0.61, provider.EstimateCost(2_000_000, 1_000_000, 1_000_000, 0, in, out, read, write), 1e-12)
@@ -109,7 +115,7 @@ func TestDiscoveryAndValidation(t *testing.T) {
 		assert.Empty(t, r.URL.RawQuery)
 		switch r.Header.Get("Authorization") {
 		case "Bearer " + testKey:
-			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"subq-snap-1.3"},{"id":"subq-savant-latest"},{"id":"subq-savant-1.4","name":"untrusted"},{"id":"subq-savant-1.4"},{"id":"subq-preview"},{"id":"other"}]}`)
+			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"subq-snap-1.3"},{"id":"subq-savant-latest"},{"id":"subq-savant-1.5","name":"untrusted"},{"id":"subq-savant-1.4"},{"id":"subq-savant-1.5"},{"id":"subq-preview"},{"id":"other"}]}`)
 		case "Bearer candidate":
 			_, _ = io.WriteString(w, `{"data":[]}`)
 		default:
@@ -123,7 +129,22 @@ func TestDiscoveryAndValidation(t *testing.T) {
 	assert.NotContains(t, err.Error(), "\x1b")
 	ms, err := p.ListModels(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []provider.Model{model(DefaultModel), model(LatestModel)}, ms)
+	require.Equal(t, []provider.Model{model("subq-savant-1.5"), model("subq-savant-1.4"), model(LatestModel)}, ms)
+	assert.Equal(t, "SubQ Savant 1.5", ms[0].DisplayName)
+	assert.Equal(t, "SubQ Savant 1.4", ms[1].DisplayName)
+	assert.False(t, ms[0].Catalog.Fallback)
+	assert.Equal(t, 0.10, ms[0].InputPer1M)
+	assert.Equal(t, 0.50, ms[0].OutputPer1M)
+}
+
+func TestCatalogWithOnlySavant14(t *testing.T) {
+	p := mock(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[{"id":"subq-savant-1.4"}]}`)
+	})
+	ms, err := p.ListModels(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []provider.Model{model("subq-savant-1.4")}, ms)
+	require.Empty(t, p.ModelNotices(DefaultModel))
 }
 
 func TestCatalogFailures(t *testing.T) {
@@ -132,7 +153,7 @@ func TestCatalogFailures(t *testing.T) {
 		body, wantErr string
 	}{
 		{401, "unauthorized", "401"}, {403, "forbidden", "403"}, {502, "gateway", ""}, {429, "busy", ""}, {200, "{", ""},
-		{200, `{"data":[]}`, ""}, {200, `{"data":[{"id":"subq-snap-latest"}]}`, "no supported"},
+		{200, `{"data":[]}`, ""}, {200, `{}`, ""}, {200, `{"data":[{"id":"subq-snap-latest"}]}`, "no supported"},
 	} {
 		t.Run(fmt.Sprint(tt.status, tt.wantErr), func(t *testing.T) {
 			p := mock(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -143,9 +164,13 @@ func TestCatalogFailures(t *testing.T) {
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				require.Empty(t, ms)
+				assert.Empty(t, p.ModelNotices(DefaultModel))
 			} else {
 				require.NoError(t, err)
-				require.Equal(t, []provider.Model{model(DefaultModel)}, ms)
+				require.Len(t, ms, 1)
+				assert.Equal(t, DefaultModel, ms[0].ID)
+				assert.True(t, ms[0].Catalog.Fallback)
+				require.Len(t, p.ModelNotices(DefaultModel), 1)
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
@@ -158,16 +183,23 @@ func TestCatalogFailures(t *testing.T) {
 // A failed catalog request falls back to the pinned model, but the reason is
 // kept as a notice instead of looking like a one-model catalog.
 func TestCatalogFailureNotice(t *testing.T) {
-	var status atomic.Int32
-	status.Store(http.StatusBadGateway)
+	var count atomic.Int32
 	p := mock(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(int(status.Load()))
-		_, _ = io.WriteString(w, `{"error":{"message":"catalog down `+testKey+`"}}`)
+		switch count.Add(1) {
+		case 1:
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"error":{"message":"catalog down `+testKey+`"}}`)
+		case 2:
+			_, _ = io.WriteString(w, `{"data":[]}`)
+		default:
+			_, _ = io.WriteString(w, `{"data":[{"id":"subq-savant-1.5"}]}`)
+		}
 	})
 	require.Empty(t, p.ModelNotices(DefaultModel))
 	ms, err := p.ListModels(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, []provider.Model{model(DefaultModel)}, ms)
+	require.Len(t, ms, 1)
+	assert.Equal(t, DefaultModel, ms[0].ID)
 	notices := p.ModelNotices(DefaultModel)
 	require.Len(t, notices, 1)
 	assert.Contains(t, notices[0], "502")
@@ -175,11 +207,88 @@ func TestCatalogFailureNotice(t *testing.T) {
 	assert.NotContains(t, notices[0], testKey)
 	assert.Empty(t, p.ModelNotices("subq-snap-1.3"))
 
-	status.Store(http.StatusOK)
 	ms, err = p.ListModels(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, []provider.Model{model(DefaultModel)}, ms)
+	require.Len(t, ms, 1)
+	assert.Equal(t, DefaultModel, ms[0].ID)
+	notices = p.ModelNotices("subq-savant-1.4")
+	require.Len(t, notices, 1)
+	assert.Contains(t, notices[0], "empty")
+	assert.NotContains(t, notices[0], "502")
+	assert.NotContains(t, notices[0], "using "+DefaultModel)
+
+	ms, err = p.ListModels(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []provider.Model{model(Savant15)}, ms)
 	assert.Empty(t, p.ModelNotices(DefaultModel))
+	assert.Empty(t, p.ModelNotices("subq-savant-1.4"))
+}
+
+func TestLateEmptyCatalogCannotUndoRefresh(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var requests atomic.Int32
+	p := mock(t, func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"subq-savant-1.5"}]}`)
+	})
+	reg := provider.NewRegistry()
+	reg.Register(p)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := reg.RefreshModels(ctx, Slug)
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	_, err := reg.RefreshModels(ctx, Slug)
+	close(release)
+	require.NoError(t, err)
+	require.NoError(t, <-done)
+	ms, ok := reg.CachedModels(Slug)
+	require.True(t, ok)
+	require.Equal(t, []provider.Model{model(Savant15)}, ms)
+	require.Empty(t, p.ModelNotices(Savant15))
+}
+
+func TestSavant15StreamAndReceipt(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/savant.sse")
+	require.NoError(t, err)
+	p := mock(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1/chat/completions", r.URL.Path)
+		var body map[string]any
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, "subq-savant-1.5", body["model"])
+		assert.Equal(t, "max", body["reasoning_effort"])
+		assert.Equal(t, true, body["stream"])
+		assert.NotEmpty(t, body["tools"])
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write(fixture)
+	})
+	req := request()
+	req.Model = Savant15
+	req.Tools = []provider.ToolDefinition{{Name: "read_file"}}
+	require.NoError(t, p.SetReasoningEffort(req.Model, "max"))
+	events := collect(t, p, req)
+	last := events[len(events)-1]
+	require.Equal(t, provider.EventDone, last.Type)
+	require.NotNil(t, last.Usage)
+	q := provider.QuoteUsage(p, req.Model, *last.Usage)
+	require.True(t, q.Known)
+	require.InDelta(t, 0.130008, q.USD, 1e-12)
 }
 
 func TestGenerationOptionsReplay(t *testing.T) {

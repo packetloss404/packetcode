@@ -281,6 +281,9 @@ func renderSetupModels(out io.Writer, models []provider.Model, total int) {
 			continue
 		}
 		fmt.Fprintf(out, "    %d) %s", i+1, terminaltext.Clean(m.ID))
+		if m.Catalog.Fallback {
+			fmt.Fprint(out, "  (fallback · catalog unavailable)")
+		}
 		if m.ContextWindow > 0 {
 			fmt.Fprintf(out, "  (%d ctx)", m.ContextWindow)
 		}

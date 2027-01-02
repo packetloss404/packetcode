@@ -1,8 +1,8 @@
 {
-  "models": ["subq-savant-1.4", "subq-savant-latest"],
+  "models": ["subq-savant-1.5", "subq-savant-1.4", "subq-savant-latest"],
   "basis": "Synthetic, standard USD per million fresh/cached/output 0.10/0.01/0.50. Opaque prompt_cache_key checked separately. Subsets optional. No cap.",
   "request": {
-    "model": "subq-savant-1.4",
+    "model": "subq-savant-1.5",
     "stream": true,
     "stream_options": {"include_usage": true},
     "reasoning_effort": "high",

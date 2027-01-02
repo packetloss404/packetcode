@@ -31,7 +31,7 @@ func TestSubQFactoryAndRuntime(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, rt.Close()) })
 	p, id := rt.Registry.Active()
 	require.IsType(t, &subq.Provider{}, p)
-	assert.Equal(t, "subq-savant-1.4", id)
+	assert.Equal(t, "subq-savant-1.5", id)
 	assert.Equal(t, "max", p.(*subq.Provider).ReasoningEffort(id))
 	assert.Equal(t, "ollama", cfg.Default.Provider)
 	assert.Equal(t, "llama-test", cfg.Default.Model)

@@ -127,6 +127,11 @@ func modelItems(ms []provider.Model, activeID string, prov provider.Provider) []
 			pricing = fmt.Sprintf("$%g/$%g per 1M in/out", m.InputPer1M, m.OutputPer1M)
 		}
 		detail := fmt.Sprintf("%s context · %s · %s", fmtContext(m.ContextWindow), tools, pricing)
+		compactStatus := ""
+		if m.Catalog.Fallback {
+			detail = "Fallback · catalog unavailable · " + detail
+			compactStatus = "fallback"
+		}
 		if m.DisplayName != "" && m.DisplayName != m.ID {
 			detail += " · " + m.DisplayName
 		}
@@ -137,12 +142,13 @@ func modelItems(ms []provider.Model, activeID string, prov provider.Provider) []
 		}
 		color := prov.BrandColor()
 		out = append(out, picker.Item{
-			ID:     m.ID,
-			Label:  m.ID,
-			Detail: detail,
-			Marker: marker,
-			Color:  color,
-			Extra:  m,
+			ID:            m.ID,
+			Label:         m.ID,
+			Detail:        detail,
+			CompactStatus: compactStatus,
+			Marker:        marker,
+			Color:         color,
+			Extra:         m,
 		})
 	}
 	return out
