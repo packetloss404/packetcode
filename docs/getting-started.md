@@ -108,8 +108,8 @@ packetcode sugar login
 ```
 
 `--provider` requires an already-configured provider, except keyless Codex/Ollama. Use `Ctrl+P`, `/provider`, or `/provider add <slug>` to add a hosted provider key.
-The default invocation opens the TUI; `run`, `doctor`, `skills`, `acp`, and
-`sugar` are the other public command families.
+Run `packetcode` to open the TUI or `packetcode --help` to list the commands
+available in your build.
 
 `packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE]
 [--resume ID | --continue] [--json | --jsonl] <prompt...>` runs one headless turn. It does not read a

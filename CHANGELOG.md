@@ -5,6 +5,8 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ## [Unreleased]
 
+### Planned for v0.10.0
+
 - Inspect [configuration changes and provider switches](docs/p2-providers.md)
   before saving or sending, and check session usage against the cost ledger.
 - [Preview evidence and review a pinned revision](docs/manual.md#preview-evidence-or-review-a-revision).
@@ -21,8 +23,6 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 - Preserve multiline `/spawn` instructions and pending tool errors through
   `Ctrl+L`. Nested site error pages keep skip navigation on the current page.
 
-## [0.10.0] - 2026-12-31
-
 ### Upgrading to v0.10.0
 
 - From v0.9.1 or earlier, run the [installer](README.md#install) once
@@ -38,6 +38,13 @@ All notable packetcode changes are recorded here. The project is pre-1.0;
 
 ### Fixed
 
+- The updater keeps the TUI open if the chat can no longer be reopened or
+  a finished job still has an unsaved record. Use `/jobs retry` after repairing storage.
+- Repository Review accepts verified Windows CRLF checkouts of LF source
+  while excluding real edits.
+- SubQ defaults to `subq-savant-1.5` and labels the fallback when the
+  catalog is empty. Existing model pins and saved 1.4 chats keep their
+  model. Use `/model subq-savant-1.4` if your key lacks 1.5 access.
 - Concurrent edits to the same chat now report a conflict and keep the
   unsent draft. Renaming an open chat through ACP survives the next save.
 - A unique literal patch match takes precedence over a match elsewhere

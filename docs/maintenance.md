@@ -1,8 +1,8 @@
 # Maintaining Packetcode
 
-Updated 2026-12-16. This guide favors small, verifiable changes. Larger product
-work stays in [backlog.md](backlog.md); the latest hardening evidence is in
-[the September 8 review](audit/hardening-2026-09-08.md).
+Updated 2027-01-02. The [backlog](backlog.md) sets priorities.
+[Completed work](backlog-history.md) links to regression evidence,
+including the [P2 integration report](p2-progress.md).
 For implementation contracts and regression locations, use
 [the developer guide](development.md). [The maintainer handoff](maintainer-handoff.md)
 records the latest verified behavior baseline.
@@ -54,6 +54,8 @@ Useful focused tests:
 | Shell output, lifecycle and language servers | `go test ./internal/tools ./internal/procrun ./internal/toolout ./internal/computers ./internal/agent` |
 | File tools or secret-file refusal | `go test ./internal/tools` |
 | Provider protocol or context | `go test ./internal/provider/... ./internal/agent` |
+| Updates and unsaved work | `go test ./internal/update ./internal/session ./internal/jobs ./internal/app ./cmd/packetcode` |
+| Evidence, repository reviews and trials | `go test ./internal/tools ./internal/workflow ./internal/trial ./internal/app` |
 | Signing summary | `sh scripts/test-signing-config.sh` |
 | Release gates and real signatures | `python -m unittest discover -s scripts -p release_test.py` |
 | Legacy installer signature behavior | `bash scripts/test-install-verify.sh` |
@@ -69,8 +71,9 @@ On Windows without WSL, [testing](testing.md) describes a Docker route.
 
 - A job rejected with `persistence_failed` has not started. Check free disk
   space and the configured jobs directory. A shutdown persistence error means
-  a record still needs saving; restore storage and retry shutdown while the
-  process is alive. Do not delete records as a generic repair.
+  a record still needs saving. Leave the window open, restore storage and
+  use `/jobs retry`. Inspect `/sessions health` if another client changed
+  the current chat. Do not delete records as a generic repair.
 - Skill grants are temporary foreground authority. Keep user policy changes
   in the session policy, and do not copy grants into trust snapshots, queued
   turns, or background-job policies.

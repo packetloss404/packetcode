@@ -1,6 +1,6 @@
 # Developing Packetcode
 
-Updated 2026-12-16. Start with [the maintainer handoff](maintainer-handoff.md),
+Updated 2027-01-02. Start with [the maintainer handoff](maintainer-handoff.md),
 [the changelog](../CHANGELOG.md), and `git status --short --branch`. The
 [backlog](backlog.md) records remaining work; historical audits are evidence,
 not instructions to reapply old patches.
@@ -47,6 +47,11 @@ not instructions to reapply old patches.
 | Managed transfers | `internal/jobs/transfer.go`, `internal/git/transfer.go`, `internal/app/slashcmd_worktree.go` | `transfer_test.go`, `worktree_shell_test.go` |
 | Bounded workspace reads | `internal/computers`, `internal/tools` | `local_backend_read_test.go`, `local_backend_fifo_test.go`, `read_file_test.go` |
 | Windows state persistence | `internal/atomicfile` and its persistent-state readers | `share_windows_test.go`, `share_race_test.go`; the Windows release check repeats the package ten times |
+| Signed updates and chat restart | `internal/update`, `internal/app/slashcmd_update.go`, `cmd/packetcode/update.go` | `install_test.go`, `slashcmd_update_test.go`, `interactive_e2e_test.go` |
+| Session health and failed job saves | `internal/session/health.go`, `internal/jobs/manager.go`, `internal/app/session_health.go` | `session_health_test.go`, `persistence_failure_test.go` |
+| Evidence and repository review | `internal/tools/source_preview.go`, `internal/app/slashcmd_source.go`, `internal/workflow/repository_review.go` | `source_preview_test.go`, `slashcmd_source_test.go`, `internal/agent/evidence_test.go` |
+| Patch Trial | `cmd/packetcode/trial.go`, `internal/trial` | `trial_test.go`, `events_test.go` |
+| SubQ and provider selection | `internal/provider/subq`, `cmd/packetcode/providers.go`, `internal/app/provider_preview.go` | `subq_test.go`, `providers_test.go`, `provider_preview_test.go` |
 | Offline browser manual | `docs/packetcode-manual.html` | `tests/browser/manual.spec.js` |
 
 Test filenames are relative to the owning package. See
@@ -54,6 +59,15 @@ Test filenames are relative to the owning package. See
 
 ## Preserve these contracts
 
+- Check [restart eligibility](testing.md#signed-updates-and-restart) before
+  leaving a chat. Keep the window available for recovery if the saved chat
+  disappears or a job record is still unsaved. Never replay a prompt.
+- Test a named SubQ model through discovery, explicit selection and saved
+  chat resume. Preserve custom profiles with the same slug. An empty catalog
+  needs a visible fallback reason. Use loopback fixtures for ordinary tests.
+- A [repository review](manual.md#preview-evidence-or-review-a-revision)
+  must stay bound to its commit. Test clean Windows line endings alongside
+  actual edits and reject any change that cannot be verified.
 - The Bubble Tea update loop owns foreground state. Drain a cancelled turn
   before starting another. Record cancellation immediately, since provider
   success may already be buffered.

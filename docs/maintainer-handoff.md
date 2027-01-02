@@ -1,8 +1,10 @@
-# Packetcode Maintainer Handoff
+# PacketCode maintainer handoff
 
-Updated 2026-12-31
+Updated 2027-01-02. Start here for current work. The [backlog](backlog.md)
+sets the order, the [development guide](development.md) maps code to tests,
+and [audit notes](handoff.md) record results at specific commits.
 
-## December 2026 state
+## Release status
 
 **Run checks and releases locally.** The [release guide](releases.md)
 covers one-time key setup, per-platform checks, local preparation and
@@ -13,20 +15,27 @@ Linux. The website and release screenshots also have local commands.
 
 ### v0.10.0 in preparation
 
-Main contains the [P1 fixes](handoff.md#december-30-backlog-review) and the
-v0.10.0 candidate at `10a6d94`. [Native results](handoff.md#v0100-release-preparation)
-cover that commit. Signing and publication are pending. The installed Mac
-developer binary remains on the candidate. The Windows installation was deferred.
+The latest public release is [v0.9.1](#packetcode-v091). Main at `f7d9914`
+includes the [P1 fixes](backlog-history.md#p1-reliability-and-correctness)
+and all [20 P2 changes](backlog-history.md#p2-product-improvements).
+The [integration report](p2-progress.md) lists outstanding live checks.
 
-### P2 integration branch
+**A new checked commit is needed.** The [December 31 results](handoff.md#v0100-release-preparation)
+apply only to `10a6d94`, 53 commits before `f7d9914`. The
+[publisher](../scripts/release.py) requires the checked commit to equal
+remote main. Run fresh local checks on all three hosts after the final changes,
+then follow the [release checklist](backlog.md#release-v0100).
 
-The separate `codex/p2` branch implements the [20 P2 items](backlog.md#p2-product-improvements).
-Read the [peer review and validation record](p2-progress.md) before integration.
-Release checks from `10a6d94` apply only to that commit.
+The [Windows handoff](handoff.md#january-2-2027-release-review) recorded an unsigned `10a6d94` build with a local
+Savant 1.5 patch. A plain `f7d9914` build rejects chats saved with that
+model. The release candidate defaults to Savant 1.5 for built-in SubQ
+and preserves explicit 1.4 selections. Verify [model selection and resume](development.md#preserve-these-contracts)
+before replacing a patched installation. Keep developer binaries separate
+from signed release evidence.
 
 ### Unreleased work on main
 
-The [ten planned P2s](backlog.md#implemented-since-v091) landed through
+The [ten planned P2s](backlog-history.md#implemented-since-v091) landed through
 `7d73d39`. The [December 17 Savant handoff](handoff.md#december-17-savant-review-follow-up)
 adds three fixes in [`b51e824`](https://github.com/packetloss404/packetcode/commit/b51e8241ce23f59220923be114efc83b0d92ffd9).
 Failed saves no longer publish the affected session, tally or registry
@@ -69,7 +78,7 @@ and the revised test passed 10 consecutive runs using literal `/private/tmp`
 paths.
 
 The [release changelog](../CHANGELOG.md#090---2026-12-17) covers all
-19 items in the [completed v0.9.0 sequence](backlog.md#shipped-in-v090).
+19 items in the [completed v0.9.0 sequence](backlog-history.md#shipped-in-v090).
 The [Linux shell sandbox](security.md#local-shell-sandbox) defaults to off.
 [Streamable HTTP MCP](mcp.md#streamable-http) requires a complete trust
 configuration and explicit consent for remote tools.
@@ -105,18 +114,18 @@ of its generation requests was uncertain on that route. The separate
 HTTP/2 [component review](research/subq-tooling.md#completed-coverage)
 returned 52 usage receipts with zero cached input. Those results leave
 live delivery, cache hits, billed cost, quota and effective capacity near 4M
-open. [The subsequent fix](backlog.md#subq-delivery-and-multiline-input)
+open. [The subsequent fix](backlog-history.md#subq-delivery-and-multiline-input)
 negotiates HTTP/2 and HTTP/1.1 with offline no-replay coverage.
 Use offline fixtures unless a new live run is explicitly authorized.
 
 [v0.6.4](https://github.com/packetloss404/packetcode/releases/tag/v0.6.4)
 is the first locally signed release. Commit `8bd0223` passed native checks
 on macOS, Windows and Linux. Users upgrading from v0.6.3 should use the
-[current installers](../README.md#install). Anyone who saved the retiring
+[current installers](../README.md#install). Anyone who saved the old
 model can choose its replacement with `/model`.
 
-**Codex model retirement.** The Codex backend now hides `gpt-5.6-sol` and
-retires it on 2026-12-23. It was packetcode's default Codex model. On `main`:
+**Codex model retirement.** The announced retirement date for `gpt-5.6-sol`
+was 2026-12-23. It was packetcode's default Codex model. On `main`:
 
 - The default is `gpt-6.3-astra`, the first model in the Codex model list.
 - Hidden models stay in the catalog and are only left out of the picker, so
@@ -260,11 +269,10 @@ OpenAI Codex subscription authentication, permission-gated native tools,
 foreground sessions, background agents, isolated write worktrees, workflows,
 loops, MCP servers, hooks, themes, and native/custom statuslines.
 
-The executable exposes `run`, `doctor`, `skills`, `acp`, and `sugar` command
-families. `run` is the headless one-turn path for automation and benchmarks; it
-removes the requirement for a benchmark client to speak ACP and therefore
-provides a direct engine baseline without protocol lifecycle/permission round
-trips.
+The CLI on main adds `update`, `trial`, `config diff` and `plugin` to the
+v0.9.1 commands `run`, `doctor`, `skills`, `acp` and `sugar`. Use `run` for
+one headless turn to benchmark the engine without ACP setup or permission
+round trips.
 
 The current `main` branch includes the recent interaction-polish and
 hardening pass:
@@ -349,14 +357,15 @@ The August 14–31 passes materially changed the product and supersede the old
   uses the same containment primitives. SSH can verify a supervised group
   on supported POSIX hosts. See [the SSH contract](feature-packet-computers.md).
 - ACP gained saved-session, model, usage, permission, MCP, project-file, and
-  Markdown prompt-command extensions plus explicit close. Skills reach ACP
-  agents through the shared index/tool path, though user-invocable skills are
-  not yet in its command catalogue.
+  Markdown prompt-command extensions plus explicit close. When the server
+  advertises `_packetcode.commandSkills`, clients can request user-invocable
+  skills with `"includeSkills": true` in `_packetcode/commands/list`.
+  The default list contains only Markdown commands.
 - Local builds verify signed archive checksums before publication. On-disk formats have
   an executable compatibility contract; config reports unknown/newer fields;
   and session/job publication is fsync-backed.
-- `packetcode --help` now names all five command families and shares one command
-  table with dispatch. Help requests exit successfully.
+- `packetcode --help` and dispatch share a command table in
+  [usage.go](../cmd/packetcode/usage.go). Help requests exit successfully.
 - `packetcode run` executes one non-interactive turn through runtime
   construction shared with the TUI and ACP. It supports provider/model,
   permission-mode, session resume, versioned JSON and [JSONL progress](manual.md#json-lines-progress).
@@ -426,7 +435,9 @@ Inside Packetcode:
 - [docs/development.md](development.md): implementation contracts,
   regression map, validation, and documentation upkeep.
 - [docs/maintenance.md](maintenance.md): routine tests and recovery.
-- [docs/handoff.md](handoff.md): dated audit status and open trust decisions.
+- [Release sequence and open work](backlog.md), [completed batches](backlog-history.md)
+  and [remaining live checks](p2-progress.md#remaining-verification).
+- [Audit handoff](handoff.md) records dated results and open trust decisions.
 - [docs/manual.md](manual.md): progressive everyday user manual.
 - [docs/advanced-guide.md](advanced-guide.md): architecture, permissions,
   agent orchestration, context, MCP, statusline, security, and advanced
@@ -605,20 +616,18 @@ of missing rates.
 
 ## Recommended Next Work
 
-The [P1 work](backlog.md#agreed-implementation-order) is implemented.
-[ACP usage reporting](backlog.md#1-session-ownership-and-accounting),
-[workflow workspace identity](../internal/workflow/workspace_test.go),
-[first workflow failure reporting](../internal/workflow/engine_test.go),
-[bounded cancellation](../internal/workflow/cancellation_test.go),
-[nested workflow limits](../internal/workflow/nested_test.go),
-[background agent result delivery](../internal/jobs/collection_test.go),
-[review input](../internal/app/workflow_review_test.go),
-[review synthesis](../internal/app/review_synthesis_test.go),
-[attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp),
-[parser cancellation checks](backlog.md#3-provider-reliability),
-[reasoning history on provider switches](../internal/agent/reasoning_replay_test.go)
-and [MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp)
-are complete.
+Follow the [ordered backlog](backlog.md#agreed-implementation-order).
+The [five regression cases](handoff.md#offline-regression-checks) passed
+on the working branch. Collect fresh native results for the final release
+commit. After publication,
+finish the [live checks](p2-progress.md#remaining-verification), then evaluate
+[terminal usability and the browser proposal](backlog.md#p3-evaluations-and-design-decisions).
+Continue [v1 readiness](backlog.md#parallel-v1-work) in parallel.
+
+### Contracts from the completed P1 work
+
+The IDs below refer to the [original fixes](backlog-history.md#p1-reliability-and-correctness).
+
 For 6a, the [jobs adapter](../internal/jobs/spawner_adapter.go) shares
 result reservations with Agent View injection. The [parent session save](../internal/agent/collection_test.go)
 determines delivery, including for a failed child or a partial reply.
@@ -648,15 +657,6 @@ For 10, [ACP](mcp.md#mcp-in-acp-sessions-packetcode-acp) accepts local
 commands with an omitted or explicit `stdio` type. Keep one deadline for
 all [tool pages](../internal/mcp/catalog.go). The [process tests](../internal/mcp/manager_test.go)
 check that shutdown waits for the child even after stdout closes.
-
-Complete [publication checks](testing.md#publication-gate) once the release
-signer is available, then verify downloads and installers before refreshing
-the website. A changed candidate needs fresh native checks.
-
-For P2, prioritize the [live checks](p2-progress.md#remaining-verification).
-Evaluate [the browser proposal](backlog.md#p3-evaluations-and-design-decisions)
-against the [Zed findings](research/gui-integrations.md#disposable-zed-check).
-Continue [v1 readiness](backlog.md#parallel-v1-work) in parallel.
 
 Run the [workflow, transcript and stop checks](testing.md#workflow-transcript-and-stop-checks)
 and [local tool and provider checks](testing.md#local-tool-and-provider-checks)

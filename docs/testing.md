@@ -44,6 +44,22 @@ stdin subprocess check and operator ceiling tests. Run `go test -count=1
 ./internal/permissions ./internal/app` for compound commands, logged
 mode transitions, grant lifetimes and redaction.
 
+### Windows checkout and Savant regressions
+
+Use local Git repositories and loopback providers. Leave `SUBQ_LIVE` and
+`SUBQ_VERIFY_PAID` unset.
+
+```text
+go test -count=1 -run 'TestSourcePreview|TestRepositoryReviewPinnedComponents' ./internal/tools ./internal/app
+go test -count=1 -run 'TestSubQ|TestSavant15|TestCatalog|TestLateEmptyCatalog' ./internal/provider/subq ./internal/app ./cmd/packetcode
+```
+
+Review a clean Git checkout with automatic CRLF and explicit `eol=crlf`.
+Check that real edits stay excluded and a byte change invalidates the preview.
+Open a saved 1.4 chat with the new 1.5 default, then resume a saved 1.5 chat
+with 1.4 explicitly configured. Confirm the model and history survive,
+then exercise an empty catalog and refresh.
+
 ### Signed updates and restart
 
 Run these offline checks on each native host. They also run as part of
@@ -61,7 +77,9 @@ go test -count=1 -run '^TestUpdate|^TestOfflineInteractiveE2E$' ./internal/app .
   while earlier copies are still running.
 - The [TUI tests](../internal/app/slashcmd_update_test.go) withhold
   automatic restart when it would lose a session ask or deny rule.
-  A temporary bypass must never carry over.
+  A temporary bypass must never carry over. A failed job save or a chat
+  deleted by a second window must prevent automatic restart. Exercise
+  `/jobs retry` after storage recovers and check that no job runs twice.
 - The [interactive test](../cmd/packetcode/interactive_e2e_test.go) invokes
   the real restart command with the test executable as its target. Check
   the saved session ID, read-only mode, in-place flag and absence of a

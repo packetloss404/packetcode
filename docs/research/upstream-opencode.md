@@ -12,7 +12,7 @@ Reviewed: 2026-08-14, against `HEAD` (tree read at commit `4643e65`).
 **Status of this document.** This is a clean-room specification. It records
 *what opencode does and why*, in enough detail that packetcode can implement the
 same capability from this document alone, without opencode's source open. Nothing
-here is copied source. See [Licensing](#licensing) before touching upstream files.
+here is copied source. See [Licensing](#4-licensing) before touching upstream files.
 
 ---
 

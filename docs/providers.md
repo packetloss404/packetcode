@@ -216,14 +216,25 @@ environment or your private PacketCode `.env` file. You can also use
 
 ```sh
 packetcode --provider subq
-packetcode run --provider subq --model subq-savant-1.4 "Describe this project"
+packetcode run --provider subq --model subq-savant-1.5 "Describe this project"
 ```
 
 The first command selects SubQ for that launch. In the TUI, `/provider subq`
 switches and saves the selection. Use `/model` for the discovered catalog or
-`/model subq-savant-latest` for the moving alias. The default and offline
-fallback are `subq-savant-1.4`. Snap is a Decisions model and cannot run an
-agent. Use `/effort low`, `/effort high` or `/effort max`. Reset with
+`/model subq-savant-latest` for the moving alias. Snap is a Decisions model
+and cannot run an agent.
+
+Starting with v0.10.0 the built-in SubQ default and offline fallback are
+`subq-savant-1.5`. Earlier versions default to `subq-savant-1.4`.
+[Availability depends on your key](https://docs.subq.ai/using-the-api/models/).
+If your key lacks 1.5 access, choose `/model subq-savant-1.4` or pass
+`--model subq-savant-1.4`. Existing pins and saved chats keep their chosen ID
+even if discovery is unavailable. When discovery succeeds the picker lists
+only supported models returned for the key. A fallback label means discovery
+returned an empty catalog or was unavailable. Press `Ctrl+R` in the picker
+to refresh. A rejected key still raises an error.
+
+Use `/effort low`, `/effort high` or `/effort max`. Reset with
 `/effort default` to use high. Reasoning is always enabled. A change applies
 to the next foreground request. Background jobs keep the provider, model
 and effort they had when queued, including on tool follow-ups.
@@ -557,7 +568,7 @@ api_key = "sk-..."
 default_model = "deepseek-chat"
 
 [providers.subq]
-default_model = "subq-savant-1.4"
+default_model = "subq-savant-1.5"
 reasoning_effort = "high"
 
 [providers.grok]

@@ -438,7 +438,7 @@ packetcode</code></pre>
 
         <h3 id="update-release">Update PacketCode</h3>
         <p>From v0.9.1 or earlier, rerun the installer once v0.10.0 is available. Keep the same installation directory, omit the version pin and check <code>packetcode --version</code>. Restart older windows to pick up the shared file safeguards.</p>
-        <p>From v0.10.0 onward, use <code>/update check</code> or <code>/update notes</code> to inspect the latest release. After active work finishes, <code>/update</code> verifies the signed download, installs it and reopens the saved chat without repeating your prompt. PacketCode stays open if a restart would lose a draft or drop a session permission limit.</p>
+        <p>From v0.10.0 onward, use <code>/update check</code> or <code>/update notes</code> to inspect the latest release. After active work finishes, <code>/update</code> verifies the signed download, installs it and reopens the saved chat without repeating your prompt. PacketCode stays open if the saved chat disappears, a job record remains unsaved, or a restart would lose a draft or a permission limit. After repairing storage, use <code>/jobs retry</code> to save failed job records.</p>
         <p>A protected system installation may offer <code>/update sudo</code>. The shell command <code>packetcode update</code> takes effect on the next launch.</p>
         <p>Set <code>PACKETCODE_NO_UPDATE_CHECK=1</code> to disable daily release checks. The previous executable is retained with the suffix <code>.previous</code>.</p>
         <h3 id="build-source">Build from source</h3>
@@ -560,6 +560,8 @@ packetcode sugar login</code></pre>
         <p><code>/review</code> sends staged and unstaged project changes to four read-only reviewers on the active model, then runs a synthesis job. Charges may apply. The patch is limited to 28 KiB and 64 entries. Check the reported omissions. Use <code>--staged</code> for the index or <code>--include-untracked</code> to add new files. Add <code>--include-nits</code> for minor issues. Check sensitive files before sending.</p>
         <p>For both <code>/review</code> and the built-in <code>/workflows run review</code>, the fifth job receives up to 7 KiB of each final reply. Longer replies keep the beginning and end with a gap marked in the middle. The chat lists the affected job IDs. Use <code>/jobs &lt;id&gt;</code> for the full reply.</p>
 
+        <p>From v0.10.0, use <code>/repo-review plan .</code> to preview bounded excerpts from the current commit. Git line-ending conversions can qualify on Windows. Check the ranges and exclusions before <code>/repo-review run &lt;id&gt;</code> sends the selected excerpts to background reviewers. The review runs no tests.</p>
+
         <h3 id="prompt-queue">Queue prompts while work is active</h3>
         <p>Submitting during an active foreground turn or compaction queues the prompt instead of interrupting it:</p>
         <pre><code>/queue
@@ -625,7 +627,7 @@ packetcode sugar login</code></pre>
         <p>Environment variables and <code>.env</code> take precedence over keys saved in <code>config.toml</code>. Built-ins use <code>PACKETCODE_&lt;SLUG&gt;_API_KEY</code>; custom slugs normalize non-alphanumeric characters to underscores unless <code>api_key_env</code> names another variable.</p>
 
         <h3 id="subq-savant">SubQ Savant</h3>
-        <p>Set <code>PACKETCODE_SUBQ_API_KEY</code> or use <code>/provider add subq</code>, then select <code>/provider subq</code>. The default is <code>subq-savant-1.4</code>. Choose <code>low</code>, <code>high</code> or <code>max</code> with <code>/effort</code>. The default is high. Reasoning counts toward output. Cached input still occupies context.</p>
+        <p>Set <code>PACKETCODE_SUBQ_API_KEY</code> or use <code>/provider add subq</code>, then select <code>/provider subq</code>. From v0.10.0 the default is <code>subq-savant-1.5</code>. If your key lacks access, use <code>/model subq-savant-1.4</code>. Existing selections and saved chats keep their model. An empty catalog shows 1.5 as a fallback. Choose <code>low</code>, <code>high</code> or <code>max</code> with <code>/effort</code>. The default is high. Reasoning counts toward output. Cached input still occupies context.</p>
 
         <h3 id="codex-subscription">Codex subscription and <code>/effort</code></h3>
         <p>The <code>codex</code> provider rereads its OAuth file for every request. If its access token expires, packetcode exchanges the stored refresh token and atomically updates the same file while preserving unrelated fields. API-key-only Codex auth is not accepted here; use the <code>openai</code> provider for API-key billing.</p>
@@ -1071,7 +1073,7 @@ LOG_LEVEL = "warn"</code></pre>
 
         <h3 id="acp-server">ACP server</h3>
         <p>Use a trusted editor that keeps the input pipe private. Anyone who can write to the pipe can select a working directory, supply MCP programs and respond to permission requests. Disable the subcommand with <code>PACKETCODE_ACP_ENABLED=false</code> if unused.</p>
-        <p><code>packetcode acp</code> runs the same engine over local stdio. Versioned <code>_packetcode/*</code> extensions expose provider/model overrides, saved-session list/load/rename, usage, permission mode, configured MCP tools, project file search, Markdown prompt-command discovery/expansion, and explicit session close. ACP agents receive the shared skill index/tool path. User-invocable skills are not yet listed in <code>_packetcode/commands/list</code>, whose catalogue currently contains Markdown prompt commands only.</p>
+        <p><code>packetcode acp</code> runs the same engine over local stdio. Versioned <code>_packetcode/*</code> extensions expose provider/model overrides, saved-session list/load/rename, usage, permission mode, configured MCP tools, project file search, Markdown prompt-command discovery/expansion, and explicit session close. ACP agents receive the shared skill index/tool path. By default, <code>_packetcode/commands/list</code> returns Markdown prompt commands. When the server advertises <code>_packetcode.commandSkills</code>, send <code>"includeSkills": true</code> alongside <code>cwd</code> to include user-invocable skills.</p>
 
         <h3 id="hooks">Hooks</h3>
         <p>Hooks execute configured shell text in the project root: PowerShell on Windows and <code>sh -c</code> elsewhere.</p>
@@ -1232,7 +1234,7 @@ packetcode doctor --check project,state.worktrees</code></pre>
               <tr><td>Write isolation</td><td>Dedicated worktree/branch from committed <code>HEAD</code>.</td><td>Automatic apply/merge, cleanup, conflict resolution, dirty-checkout cloning.</td></tr>
               <tr><td>Workflows</td><td>Versioned schema, offline validation, sequential phases, parallel steps, <a href="#pipeline-stages">pipeline stages</a> with confirmation and recovery, verifiers, bounded retries, cancellation and budgets.</td><td>Resuming a run after restart and a broader example library.</td></tr>
               <tr><td>Terminal</td><td>Native scrollback, bounded live region, sanitized output, multiline fallbacks.</td><td>Uniform true Shift+Enter across terminals.</td></tr>
-              <tr><td>MCP</td><td>Stdio and Streamable HTTP tools, aliases, policies, manual reconnect and stdio logs.</td><td>OAuth, prompts/resources and live reload.</td></tr>
+              <tr><td>MCP</td><td>Stdio and Streamable HTTP tools, aliases, policies, manual reconnect, stdio logs and stdio resources.</td><td>OAuth, prompts, HTTP resources and live reload.</td></tr>
               <tr><td>Reasoning</td><td>Catalog-driven Codex <code>/effort</code> and status display.</td><td>Universal reasoning control for every provider/model.</td></tr>
               <tr><td>Security</td><td>Root-scoped native files, policy, worktrees, display hardening and optional Linux shell isolation.</td><td>Whole-application isolation and sandboxed hooks, statusline commands or MCP servers.</td></tr>
             </tbody>

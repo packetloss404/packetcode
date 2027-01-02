@@ -1,15 +1,50 @@
 # Audit handoff
 
-## December 31 P2 integration
+## January 2, 2027 release review
 
-The 20 [P2 items](backlog.md#p2-product-improvements) are implemented on
-`codex/p2`, based on `10a6d94`. The [integration record](p2-progress.md)
-summarizes peer findings, tests and unverified live behavior. Keep the
-P2 build separate from the v0.10.0 candidate and its release records.
+Use the [maintainer handoff](maintainer-handoff.md) for current status.
+The Windows check record and log were verified for `10a6d94` with Go 1.26.12.
+The subsequent Windows development install included an additional Savant 1.5
+patch. Its model selection was tested locally. The original native results
+do not cover that patch or later commits.
+
+The 20 [P2 changes](backlog-history.md#p2-product-improvements) reached
+main at `f7d9914`. The [integration record](p2-progress.md) separates
+fixture checks from live checks. See the [new release sequence](backlog.md#agreed-implementation-order).
+
+### Offline regression checks
+
+On `f7d9914`, local probes reproduced two unsafe restart decisions. One
+requested a restart after another window deleted the chat. The other
+requested a restart with a failed job save that still failed at shutdown.
+A clean Git checkout with `core.autocrlf=true` also lost its only file
+from the review plan. SubQ returned 1.4 silently for an empty catalog
+and rejected a saved 1.5 chat. See the [regression checks](testing.md#windows-checkout-and-savant-regressions)
+and [updater checks](testing.md#signed-updates-and-restart).
+
+After the fixes, the five original probes passed against the working
+tree on Windows. A deleted chat kept the current process open, the unsaved
+job blocked installation and the clean CRLF file qualified for review.
+Both Savant versions reopened and empty discovery showed a fallback notice.
+
+A temporary Windows build redirected the native SubQ endpoint to a
+loopback fixture. Two CLI processes started and resumed the same 1.5 chat
+with 1.4 configured as the default. The second request kept the first
+exchange, the chosen effort and the prompt cache key. The fixture received
+two requests and returned synthetic usage. Account access and billing
+remain unverified.
+
+Peer review covered all five fixes. The updater now checks for active work
+before reading chat files at install time. A working-tree attribute change
+excludes only the paths whose checkout policy no longer matches the commit.
+The full Windows Go suite passed with and without the race detector across
+65 test packages. All 14 desktop and mobile manual checks passed. These
+are development results. Collect new [native release records](testing.md#publication-gate)
+from one clean commit before publishing.
 
 ## December 30 backlog review
 
-**[P1 item 1, ACP usage](backlog.md#1-session-ownership-and-accounting) is implemented.**
+**[P1 item 1, ACP usage](backlog-history.md#1-session-ownership-and-accounting) is implemented.**
 At `d9bde2b`, a measured zero and a missing provider receipt produced identical
 ACP usage. `TestACPUsageDistinguishesMeasuredZeroFromMissingReceipt` now
 checks both cases. A three-turn macOS test of the CLI with a local provider
@@ -21,7 +56,7 @@ Open-session rename (`bd24d9e`), concurrent chat protection and shared saves
 are on main. The [signed updater](releases.md#self-updates) is implemented.
 Keep native updater checks in [release preparation](backlog.md#release-v0100).
 
-**[P1 item 8, parser cancellation](backlog.md#3-provider-reliability) is verified.**
+**[P1 item 8, parser cancellation](backlog-history.md#3-provider-reliability) is verified.**
 The old test skipped because it searched for an obsolete stack frame.
 The [new test](../internal/provider/openaicompat/cancel_leak_test.go) passed
 300 runs on macOS with `-race -count=100 -cpu=1,2,4` and no skips. Two
@@ -29,7 +64,7 @@ temporary test overlays confirmed that it fails if the parser returns too
 early or if a send ignores cancellation. The provider race suite and the
 SubQ no-replay checks passed. The production parser is unchanged.
 
-**[P1 item 4, workflow workspace identity](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+**[P1 item 4, workflow workspace identity](backlog-history.md#2-workflow-cancellation-and-child-results) is implemented.**
 At `d9bde2b`, changing a registration between stages redirected the second
 stage while the run still showed the first computer. The preview now shows
 the bound computer and root. [Offline workflow tests](../internal/workflow/workspace_test.go)
@@ -37,7 +72,7 @@ cover explicit and inherited targets, partial fan-out, retries, verifiers
 and both recovery choices. A missing or changed target stops the run
 before the next job enters the queue.
 
-**[P1 item 5a, first workflow failure](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+**[P1 item 5a, first workflow failure](backlog-history.md#2-workflow-cancellation-and-child-results) is implemented.**
 Running the [fan-out tests](../internal/workflow/engine_test.go) against
 the engine from `6b0ed48` reproduced the same error in both cases. The run
 named the first cancelled sibling. The step and run now name the middle
@@ -45,7 +80,7 @@ job and show its provider error when it fails. When the user cancels the
 last job individually, both name that job even after all three are cancelled.
 Both tests passed 30 times each on macOS with `-race -count=10 -cpu=1,2,4`.
 
-**[P1 item 5b, bounded cancellation](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+**[P1 item 5b, bounded cancellation](backlog-history.md#2-workflow-cancellation-and-child-results) is implemented.**
 At `6d90875`, two children received cancellation but held the workflow open
 past five seconds. The [virtual-time tests](../internal/workflow/cancellation_test.go)
 now check the deadline after a user stop, parent cancellation and sibling
@@ -53,7 +88,7 @@ failure. A job that exits in time is accounted for immediately. The run
 lists outstanding job IDs alongside the original error and starts no more
 work. A late result stays available in the jobs manager.
 
-**[P1 item 5c, nested budgets and cancellation](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+**[P1 item 5c, nested budgets and cancellation](backlog-history.md#2-workflow-cancellation-and-child-results) is implemented.**
 At `c1ccb9a`, the [three-generation test](../internal/workflow/nested_test.go)
 started another step after spending its 35-token budget. A separate run
 completed while a grandchild was still working. The engine now waits for
@@ -61,7 +96,7 @@ descendants without collecting their results. The run records each receipt
 before a tool can spawn another job. Cancelling the run reaches every
 generation and reports outstanding job IDs after five seconds.
 
-**[P1 item 6a, background agent result delivery](backlog.md#2-workflow-cancellation-and-child-results) is implemented.**
+**[P1 item 6a, background agent result delivery](backlog-history.md#2-workflow-cancellation-and-child-results) is implemented.**
 At `be0e030`, cancelling a collection between two child completions left
 neither report pending. Cancellation while the parent regained its worker
 slot also returned a report. The [collection tests](../internal/jobs/collection_test.go)
@@ -74,7 +109,7 @@ A temporary Go test with a scripted provider also passed three runs under
 and collected twice. Only the first reply in the saved chat contained
 the child's report.
 
-**[P1 item 6b, review input](backlog.md#built-in-review-evidence) is implemented.**
+**[P1 item 6b, review input](backlog-history.md#built-in-review-evidence) is implemented.**
 At `eaa7fff`, the default, staged and unstaged selections produced twelve
 reviewer prompts without a patch. The [workflow review tests](../internal/app/workflow_review_test.go)
 now check all twelve prompts against saved job transcripts. Each group of
@@ -86,7 +121,7 @@ A temporary test with 67 staged entries included 64 in a 10,382-byte
 patch. The coverage note identified one protected entry and two beyond
 the entry limit.
 
-**[P1 item 6c, review synthesis](backlog.md#built-in-review-evidence) is implemented.**
+**[P1 item 6c, review synthesis](backlog-history.md#built-in-review-evidence) is implemented.**
 At `dae820b`, the fifth job received all four opening lines and none of
 the findings or file citations placed after byte 280. The [offline tests](../internal/app/review_synthesis_test.go)
 now verify that each finding and citation appears once in the saved
@@ -95,7 +130,7 @@ allowance. A longer reply keeps its beginning and end, and the chat lists
 the affected job IDs. [Evidence tests](../internal/jobs/review_evidence_test.go)
 cover filtering, UTF-8 boundaries and isolation between runs.
 
-**[P1 item 7, attachment and approval enforcement](backlog.md#4-tool-boundaries-and-mcp) is implemented.**
+**[P1 item 7, attachment and approval enforcement](backlog-history.md#4-tool-boundaries-and-mcp) is implemented.**
 At `d312d68`, the [mention test](../internal/app/mentions_test.go) attached
 two aliases to protected dotenv fixtures. Only the alias to `.env.sample`
 now attaches. In the [approval test](../internal/agent/approval_hooks_test.go),
@@ -103,7 +138,7 @@ the hook saw only the proposal and the recording tool ran the blocked edit
 once. The hook now sees the edit after permission checks. A refusal leaves
 one tool result in the chat and skips execution and post-tool hooks.
 
-**[P1 item 9, reasoning history on provider switches](backlog.md#3-provider-reliability) is implemented.**
+**[P1 item 9, reasoning history on provider switches](backlog-history.md#3-provider-reliability) is implemented.**
 At `302ebb1`, the [loopback test](../internal/agent/reasoning_replay_test.go)
 found both SubQ reasoning and reasoning of unknown origin in a MiniMax
 request. Returning to MiniMax after a reload now restores only that
@@ -111,7 +146,7 @@ model's own reasoning from the same endpoint. A tool follow-up keeps
 its `<think>` block and call ID. The [wire checks](../internal/provider/openaicompat/think_test.go)
 also verify that the replay byte count matches what the adapter sends.
 
-**[P1 item 10, MCP reliability and ACP compatibility](backlog.md#4-tool-boundaries-and-mcp) is implemented.**
+**[P1 item 10, MCP reliability and ACP compatibility](backlog-history.md#4-tool-boundaries-and-mcp) is implemented.**
 At `cd5b86f`, ACP rejected a missing `type` on both session creation and
 load, stdio discovery stopped at page one and shutdown could return while
 the child was still running after closing stdout. The [offline checks](testing.md#mcp-selection-and-lm-studio)
@@ -150,10 +185,9 @@ installer to reject it and preserve the installed copy.
 
 **December 31 update.** Native release records under `dist/checks` on the
 build machine report success for Windows, Linux and macOS at `10a6d94`
-with Go 1.26.12. Main and its remote tracking branch point to this commit.
-Developer archives are available locally. The stable signing key is
-unavailable. Keep public release and installer verification pending.
-Windows developer installation was deferred. See the [release checklist](backlog.md#release-v0100).
+with Go 1.26.12. At that point main was on the candidate, the release
+signer was unavailable on the build host, and the Windows install was
+deferred. See the [January update](#january-2-2027-release-review).
 
 ## December 17 Savant review follow-up
 
@@ -180,7 +214,8 @@ receipt. The [component run](research/subq-tooling.md#savant-component-review-at
 covered 802 eligible files at `abf6285` across 46 completed component
 reviews and two syntheses. Thirty tracked paths were excluded. Keep
 revision, exclusions and test evidence with future reviews. The
-[three proposed tools](backlog.md#5-product-proposals) remain designs.
+[three proposed tools](backlog-history.md#5-product-proposals) were subsequently
+implemented in the [P2 work](p2-progress.md#scope-of-the-first-implementation).
 
 ## September 11 usability and developer update
 

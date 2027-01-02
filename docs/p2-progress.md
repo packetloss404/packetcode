@@ -1,8 +1,9 @@
 # P2 implementation and verification
 
-The [product backlog](backlog.md#p2-product-improvements) defines the acceptance
-checks. Each batch starts from the clean v0.10.0 candidate, `10a6d94`.
-Keep development separate from the staged release and its native records.
+The [20 P2 items](backlog-history.md#p2-product-improvements) were developed
+from `10a6d94` and integrated on main at `f7d9914`. These results cover the
+work described below. The [release checklist](backlog.md#release-v0100)
+requires fresh native evidence for the final commit.
 
 | Work | Approach | Verification |
 | --- | --- | --- |
@@ -17,7 +18,7 @@ Keep development separate from the staged release and its native records.
 
 The four workstreams were developed in local Git worktrees. Each used
 focused fixtures, then the combined branch went through cross-review and
-a second review of fixes. The [backlog table](backlog.md#p2-product-improvements)
+a second review of fixes. The [backlog table](backlog-history.md#p2-product-improvements)
 links each item to its implementation or operating instructions.
 
 | Review area | Correction and regression coverage |
@@ -59,16 +60,16 @@ links each item to its implementation or operating instructions.
 
 ## Remaining verification
 
-1. [SubQ](p2-providers.md#authorized-savant-verification) requires an authorized
+1. [Real terminal checks](supported-terminals.md#evidence-matrix) still need
+   OS clipboard, visual font rendering and native shortcuts, including Windows.
+2. [LM Studio](p2-providers.md#local-lm-studio-check) needs a loaded tool
+   model and a text-only instance. The checks here used fixtures.
+3. Check site-specific SSH policies and interruptions between machines.
+   The OpenSSH test used loopback inside the container.
+4. [SubQ](p2-providers.md#authorized-savant-verification) requires an authorized
    paid account and redacted billing evidence for cache and long-context checks.
    No paid generation ran. Match MiniMax wire behavior and charges against
    a live account separately.
-2. [LM Studio](p2-providers.md#local-lm-studio-check) needs a loaded tool
-   model and a text-only instance. The checks here used fixtures.
-3. [Real terminal checks](supported-terminals.md#evidence-matrix) still need
-   OS clipboard, visual font rendering and native shortcuts, including Windows.
-4. Check site-specific SSH policies and interruptions between machines.
-   The OpenSSH test used loopback inside the container.
 
 ## Scope of the first implementation
 
@@ -76,4 +77,4 @@ Patch Trial requires two commits with matching test inputs in one Go package.
 Repository Review uses bounded HEAD excerpts. Its job receipts count finished
 component jobs. They do not establish full-source or behavioral coverage.
 Cross-revision refresh and whole-source comparison remain research work.
-The installation and signing state of v0.10.0 is separate from this branch.
+See the [maintainer handoff](maintainer-handoff.md) for publication status.

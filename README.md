@@ -17,11 +17,13 @@ Codex subscription, another hosted provider, or a local model through Ollama or 
 for macOS, Windows, or Linux. Check the [release notes](CHANGELOG.md)
 for changes and upgrade instructions.
 
-**PacketCode 0.10.0** introduces [signed self-updates](#updating-packetcode)
+**Coming in PacketCode 0.10.0** — [signed self-updates](#updating-packetcode)
 and [pipeline stages](docs/workflows.md#pipeline-stages) you can review
 before work starts. The built-in `/review` gives all four reviewers the
 same local patch. If two windows change the same chat, PacketCode flags
-the conflict and keeps your unsent draft.
+the conflict and keeps your unsent draft. You can also
+[preview source excerpts and review a pinned commit](docs/manual.md#preview-evidence-or-review-a-revision)
+or [compare Go test results across commits](docs/patch-trial.md).
 
 **Local chats now start in Auto when you have no permission settings.**
 PacketCode can edit files and run shell commands without asking. Use
@@ -55,7 +57,7 @@ packetcode run --permission-mode read-only "Read the tests and list important ca
 ```
 
 **Upgrading from v0.6.3 with Codex?** The previous default, `gpt-5.6-sol`,
-retires on December 23, 2026. Version 0.6.4 defaults to `gpt-6.3-astra`.
+had a retirement date of December 23, 2026. Version 0.6.4 defaults to `gpt-6.3-astra`.
 If you saved the old model, use `/model` with Codex active to choose an
 available replacement. Background jobs now warn you when their model is
 retiring or uses a different reasoning effort than you configured.
@@ -180,8 +182,9 @@ new safeguards for shared files.
 From v0.10.0 onward, use `/update check` to look for a new version,
 `/update notes` to read the release notes, or `/update` to install a signed
 release. PacketCode resumes the saved chat without replaying your last
-prompt. If restarting would drop session permission limits, the chat stays
-open. From the shell, run `packetcode update` and restart when ready.
+prompt. The TUI stays open if the saved chat is unavailable, a job record
+still needs saving or a restart would drop session permission limits.
+From the shell, run `packetcode update` and restart when ready.
 For updates without administrator prompts, install in `$HOME/.local/bin`.
 
 The TUI checks GitHub Releases in the background at most once every 24 hours
@@ -288,7 +291,7 @@ saved configuration, credentials, registries, or sessions. PacketCode has no
 runtime dependency on PacketADE or Syndicate and remains a standalone terminal
 agent when every optional integration is disabled.
 
-The executable has five public command families in addition to the default TUI:
+Run `packetcode` to open the TUI. These commands are available in v0.9.1 and later.
 
 | Command | Purpose |
 | --- | --- |
@@ -297,6 +300,15 @@ The executable has five public command families in addition to the default TUI:
 | `packetcode skills` | List, validate, install, and remove Agent Skills. |
 | `packetcode acp` | Run the local stdio Agent Client Protocol server. |
 | `packetcode sugar` | Sign in to or manage the optional Sugar integration. |
+
+The upcoming v0.10.0 adds four commands.
+
+| Command | Purpose |
+| --- | --- |
+| `packetcode update` | Check for or install a signed release, or read release notes. |
+| `packetcode trial` | Compare named Go tests on two local commits. |
+| `packetcode config diff` | Preview changed fields in a draft configuration without showing values or saving. |
+| `packetcode plugin` | Manage local extension packs. |
 
 Run `packetcode --help` or `<command> --help` for the current flags. Headless
 execution takes the prompt as positional arguments:
@@ -380,8 +392,11 @@ an available pinned ID.
 The `codex` provider is the zero-key path for an OpenAI Codex ChatGPT subscription. Run `codex login`, choose **Sign in with ChatGPT**, then start packetcode with `--provider codex` or select Codex in the provider picker.
 
 To use SubQ in v0.8.0 or later, set `PACKETCODE_SUBQ_API_KEY` and run
-`packetcode --provider subq`. Savant defaults to `subq-savant-1.4` and
-high reasoning effort. Use `/effort low`, `/effort high` or `/effort max`.
+`packetcode --provider subq`. Starting in v0.10.0, SubQ defaults to
+`subq-savant-1.5` with high reasoning effort. Existing model selections
+and saved chats keep their model. If your key lacks 1.5 access, choose
+`/model subq-savant-1.4`. An empty catalog shows a labeled 1.5 fallback.
+Use `/effort low`, `/effort high` or `/effort max`.
 If you already use a custom OpenAI-compatible provider named `subq`, its
 configured endpoint takes precedence.
 

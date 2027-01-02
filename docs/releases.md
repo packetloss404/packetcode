@@ -48,7 +48,10 @@ regular user. For other protected locations, have the administrator update
 the installation or use the user-only install in the [getting started guide](getting-started.md).
 
 Finish background work and resolve drafts before installing from the TUI.
-It restarts with `--resume <session-id>` after shutting down the old runtime.
+For a failed job save, repair storage and use `/jobs retry`. Keep the chat
+open until the record is saved. If another window deletes the chat while
+installation runs, PacketCode stays open so you can copy the conversation.
+When safe, it restarts with `--resume <session-id>` after shutting down the old runtime.
 With automatic window placement, `--in-place` keeps the same terminal.
 The current permission mode carries over, but a temporary bypass does not.
 If the restart would loosen this session's permissions, for example by losing
@@ -136,6 +139,11 @@ directly between machines you control. A dirty run records no pass.
 Recheck all three after changing the commit.
 
 ### 2. Prepare locally
+
+Check `git ls-remote origin refs/heads/main` against `git rev-parse HEAD`
+before creating a local tag. Publication requires an exact match. If main
+has advanced, select the new final commit and repeat the three native
+checks before preparing the release.
 
 Choose an unused stable version newer than all published versions. From
 the checked Linux checkout, with your Git author identity configured, run

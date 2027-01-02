@@ -66,6 +66,9 @@ PacketCode restarts in the same terminal with the saved session ID.
 It never resends the last prompt. If you type a draft while installing,
 PacketCode keeps the draft and shows how to restart manually. It also stays
 open if a restart would drop an ask or deny rule set during the session.
+If the saved chat disappears, copy any needed text before closing. If a job
+is marked `UNSAVED`, repair storage and run `/jobs retry`. This retries the
+save without starting the job again.
 
 `packetcode update`, `packetcode update check` and `packetcode update notes`
 work in the shell. A shell update takes effect on the next launch.
@@ -144,11 +147,12 @@ packetcode sugar login
 
 `--provider` and `--model` override the saved default for this launch. Choose `--resume ID` for a specific chat or `--continue` for the latest nonempty chat in the current workspace. `--trust` starts in Bypass Permissions mode, so use it only in a project you trust.
 
-The default invocation opens the TUI. The five public command families are
-`run` (one headless agent turn), `doctor` (diagnostics), `skills` (Agent Skills
-management), `acp` (the local stdio protocol server), and `sugar` (the optional
-Sugar integration). Run `packetcode --help` or a command's `--help` for current
-flags.
+Run `packetcode` to open the TUI. The v0.9.1 release includes `run` for a
+headless turn, `doctor` for diagnostics, `skills` for Agent Skills, `acp` for
+the local stdio server and `sugar` for Sugar sign-in. The upcoming v0.10.0
+adds `update` for signed updates, `trial` for comparing Go tests, `config diff`
+for previewing configuration changes and `plugin` for local extension packs.
+Run `packetcode --help` to see the commands available in your build.
 
 ### Headless execution
 
@@ -567,9 +571,10 @@ Check the displayed source for sensitive content before sending it.
    sent. A range match alone cannot validate a claim.
 
 For a static review, use `/repo-review plan . cancellation` in a Git checkout.
-Only regular tracked files whose working bytes match the displayed HEAD commit
-qualify. The plan lists exclusions, ranges, component assignments and the job
-count. `/repo-review run <id>` starts up to four jobs grouped by directory,
+Only regular tracked files matching the displayed HEAD commit qualify.
+PacketCode accepts verified Git line-ending conversions on Windows. Edits
+and unverified conversions stay excluded. The plan lists exclusions,
+ranges, component assignments and the job count. `/repo-review run <id>` starts up to four jobs grouped by directory,
 then a synthesis job with a range manifest and up to 7 KiB per component
 reply. They have no workspace tools or submit hooks. They cannot reproduce
 failures. Check hypotheses against a test before acting. The prompts, including
@@ -855,8 +860,11 @@ chat and model, stay in memory until exit and do not affect background jobs.
 ### SubQ Savant
 
 Use `/provider add subq` or set `PACKETCODE_SUBQ_API_KEY`, then select
-`/provider subq`. The default `subq-savant-1.4` supports a shared
-4M-token window. The moving alias `subq-savant-latest` is also accepted.
+`/provider subq`. From v0.10.0 the default is `subq-savant-1.5` with a
+shared 4M-token window. If your key lacks access, use `/model subq-savant-1.4`.
+Saved chats and explicit model selections keep their model. The moving
+alias `subq-savant-latest` is also accepted. An empty catalog shows 1.5
+as a fallback.
 Run `/effort` to inspect the level or choose `low`, `high` or `max`.
 The default is high. Cached tokens count toward context and reasoning
 counts toward output. See [SubQ setup and privacy](providers.md#subq-savant).
@@ -1498,8 +1506,9 @@ and credential mode. Check the settings with `packetcode doctor --check mcp`
 before starting PacketCode. Enabling a server permits startup and discovery.
 Review each remote call's destination and arguments before approving it.
 Remembering a remote tool grants it access with any arguments for this chat.
-Revoke grants with `/permissions reset`. OAuth, prompts and resources remain
-unsupported.
+Revoke grants with `/permissions reset`. Local stdio servers can also offer
+[resources](mcp.md#local-resources). HTTP resources, OAuth and MCP prompts
+remain unsupported.
 
 Add a local stdio server to `~/.packetcode/config.toml`.
 

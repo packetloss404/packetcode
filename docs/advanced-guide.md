@@ -95,7 +95,8 @@ inspection. Changes require review again. `/instructions off` disables guidance.
 
 Supported command-line permission names are `ask`, `accept-edits`, `auto`, `read-only`, and `bypass`. `doctor --check` accepts a section or exact check ID, can be repeated, and can contain comma-separated values.
 
-The public command families are `run`, `doctor`, `skills`, `acp`, and `sugar`.
+Run `packetcode --help` to list the commands available in your build.
+
 `packetcode run [--provider NAME] [--model MODEL] [--permission-mode MODE]
 [--resume ID | --continue] [--json | --jsonl] <prompt...>` executes one non-interactive turn through
 the runtime shared with the TUI and ACP paths. The prompt is positional; stdin,
@@ -935,7 +936,7 @@ Ask agents for conclusions, evidence paths, commands run, and unresolved risksâ€
 | Write isolation | Dedicated worktree from committed `HEAD` with confirmed local apply, fast-forward and cleanup. | Automatic transfers, conflict resolution, dirty-checkout cloning. |
 | Workflows | Versioned schema, offline validation, sequential phases, parallel steps, [pipeline stages](workflows.md#pipeline-stages) with confirmation and recovery, verifiers, bounded retries, cancellation and budgets. | Resuming a run after restart and a broader example library. |
 | Terminal | Native scrollback, bounded live region, sanitized output, multiline fallbacks. | Uniform true Shift+Enter reporting across terminals. |
-| MCP | Stdio and Streamable HTTP tools, policies, stdio logs, manual restart. | OAuth, live config reload, prompts/resources. |
+| MCP | Stdio and Streamable HTTP tools, policies, stdio logs, manual restart and [stdio resources](mcp.md#local-resources). | OAuth, live config reload, prompts and HTTP resources. |
 | Reasoning | Codex catalog-driven `/effort` controls and status display. | A universal reasoning control for every provider/model. |
 | Security | Root-scoped native file tools, approvals/rules, worktrees, output hardening and optional Linux shell isolation. | Whole-process isolation, native Windows and macOS shell sandboxes. |
 

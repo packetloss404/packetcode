@@ -1,6 +1,7 @@
 # SubQ Savant provider research and PacketBench handoff
 
-Checked 2026-12-14 for PacketCode. The linked sources were consulted on that date.
+Initially checked 2026-12-14 for PacketCode. Model, pricing, streaming and
+quota details were rechecked on 2027-01-02 for Savant 1.5.
 "Documented" describes the vendor contract. "Tested" below refers to synthetic
 data over loopback HTTP. No SubQ account, production traffic, private prompts
 or billing records were used.
@@ -21,7 +22,7 @@ existing defaults alone.
 | --- | --- |
 | Provider | `subq` with `PACKETCODE_SUBQ_API_KEY` or the ordinary saved key. Send bearer authentication to `https://api.subq.ai/v1`. |
 | Catalog | `GET /models` returns a key-scoped list under `data`. The documented objects have IDs and descriptive fields. They do not promise chat or tool capability flags. |
-| Models | Pin `subq-savant-1.4`. Accept `subq-savant-latest` as a moving alias. Snap 1.3 and its alias use Decisions. The older `subq-preview` and `subq-1p2-medium` IDs retired November 25. |
+| Models | Pin `subq-savant-1.5`. Accept `subq-savant-1.4` when selected and `subq-savant-latest` as a moving alias. Snap 1.3 and its alias use Decisions. The older `subq-preview` and `subq-1p2-medium` IDs retired November 25. |
 | Chat | `POST /chat/completions` with the full message list, optional function definitions and `stream: true`. Savant also supports `POST /responses`. This adapter handles text and functions only. |
 | Context | 4,000,000 shared tokens for input, reasoning and answer. The API rejects input plus an excessive output reservation with HTTP 400 and `context_length_exceeded`. |
 | Generation | Omit temperature (fixed at 1) and the output cap. For a deliberate cap use `max_tokens`, with room for reasoning. SubQ recommends over 16,000 or omission. `max_completion_tokens` is the wrong field. |
@@ -43,9 +44,16 @@ and [coding agent guide](https://docs.subq.ai/cookbook/coding-agents/).
 | Custom | Preserve the existing `type = "openai_compatible"` or `"openai-compatible"` configuration named `subq`, including base URL, key policy, headers, custom models and prices. Never redirect its key to SubQ. |
 | OpenAI-compatible | Share bearer headers, tool serialization, stream cancellation, model parsing and cost plumbing. Native Savant owns dispatch retries, fit checks and terminal validation. Custom clients retain their existing retry and termination rules. |
 
-The live list is filtered, deduplicated and ordered with 1.4 first. An
-offline, unavailable or empty catalog falls back to the pinned version.
-An explicit authentication or authorization rejection is surfaced. A
+On 2027-01-02 the [model table](https://docs.subq.ai/using-the-api/models/)
+listed Savant 1.5 as early access with the same shared window, effort
+choices and function calling as 1.4. The [Models API](https://docs.subq.ai/endpoints/models-api/)
+reports availability by key. Filter and deduplicate the returned IDs in
+the order 1.5, 1.4, latest. Accept explicit IDs locally on startup and
+resume without requiring a live catalog. The server decides actual access.
+
+An offline, unavailable or empty catalog shows a labeled 1.5 fallback.
+A successful refresh clears the notice. Discovery leaves the active model
+unchanged. An explicit authentication or authorization rejection is surfaced. A
 nonempty list containing only incompatible IDs does not establish access
 to Savant. An alias can move to a model with different capabilities or rates.
 Review the catalog before extending the allowlist.
@@ -56,10 +64,13 @@ Review the catalog before extending the allowlist.
   finish reason or usage arrived, a missing `[DONE]` is an error. Do not run
   tools or commit an assistant reply from a truncated turn. A successful
   HTTP status alone cannot establish success.
-- The reference identifies `delta.reasoning` separately from `delta.content`.
-  Keep it separate, accept an absent reasoning delta, and never require it
-  for accounting. PacketCode's normal local transcript persistence can include
-  separately recorded reasoning. Do not put private reasoning in a benchmark log.
+- The [Chat Completions reference](https://docs.subq.ai/endpoints/chat-completions-api/)
+  checked 2027-01-02 describes `delta.reasoning` as an opaque encrypted
+  `rt1.` value. Keep it out of answer text and benchmark logs. Count
+  reasoning from usage. PacketCode currently omits reasoning on Savant
+  follow-ups. Before supporting the vendor's optional continuity mechanism,
+  verify opaque handling, original model and endpoint binding, and input
+  accounting. The string length does not measure its token cost.
 - Use nested function definitions. Tool choice defaults to auto. The other
   supported choice is none. A required call or forced function is unsupported.
   Strict schemas require additional constraints. The existing tools use the
@@ -76,7 +87,7 @@ Review the catalog before extending the allowlist.
 - Accept one choice (zero, implicit when omitted), one matching `stop`
   or `tool_calls` finish, and a nonblank answer or complete calls. Permit
   usage-only records after finish. Require `[DONE]`. Local limits are
-  one data line per SSE event, under 1 MiB per line, 1,024 calls and
+  one data line per SSE event, under 8 MiB per line, 1,024 calls and
   4 MiB combined name, ID and argument fragments. Reject multiline data.
   A key echoed in a call invalidates the batch. Never execute rewritten input.
 - PacketCode requests `stream_options.include_usage` using its existing
@@ -93,13 +104,13 @@ and [Chat Completions](https://docs.subq.ai/endpoints/chat-completions-api/).
 
 ## Pricing, caching and context accounting
 
-The [standard rate card](https://subq.ai/) and the November 11
-[release entry](https://docs.subq.ai/using-the-api/release-notes/) give USD
-per million tokens of $0.10 fresh input, $0.01 cached input and $0.50 output.
-The [promotion](https://subq.ai/contextmax) named December 13 as its end
-date, while the catalog still displayed free rates when checked. Treat the
-standard prices as estimates and confirm the account's actual invoice.
-Do not bake a promotion into the provider. No length surcharge is documented.
+On 2027-01-02 the [standard rate card](https://subq.ai/) showed $0.10 fresh
+text input, $0.01 cached input and $0.50 output per million tokens. The
+[model table](https://docs.subq.ai/using-the-api/models/) showed the same
+discounted rates for 1.4 and 1.5. Its December 27 promotion date differed
+from the January 3 date on the rate card. Use standard estimates for both
+versions and verify discounts against actual invoices. No length surcharge
+is documented.
 
 Use a stable, opaque `prompt_cache_key` for one session. PacketCode hashes
 its local session ID with a provider-specific prefix. The body key takes
@@ -140,13 +151,13 @@ does no further truncation. See the [large-input measurements](../testing.md#sub
 
 ## Operations, latency and privacy
 
-The [rate limit table](https://docs.subq.ai/using-the-api/rate-limits/) lists
-organization-level defaults for the versioned model of 250 requests per
-minute, 5.5M combined tokens per minute, 5M input and 500K output per minute,
-10 concurrent requests and 5M concurrent input tokens. Admission uses estimates.
-The versioned model has its own pool. Aliases may use the shared pool.
-Check console overrides. Both quota pressure and backend load can return 429
-without retry headers. Retry only unsent dial failures and explicit 429 or
+The [rate limit table](https://docs.subq.ai/using-the-api/rate-limits/)
+checked 2027-01-02 pools Savant versions and keys across an organization.
+The Start tier lists 500 requests, 10M input and 1M output tokens per minute,
+with 20 concurrent requests and 10M concurrent input tokens. Admission
+uses estimates. Check your tier in the console. Both quota pressure and
+backend load can return 429. A single oversized request can exceed its tier
+without a `Retry-After` header. Retry only unsent dial failures and explicit 429 or
 529 rejections without quota or billing exhaustion. Use cancellable jittered
 backoff and cap retry hints at the smaller of the configured maximum and
 eight seconds. The configured attempt limit, capped at three, includes

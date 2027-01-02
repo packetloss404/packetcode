@@ -44,7 +44,7 @@ default_model = "deepseek-chat"
 
 # Optional. Set PACKETCODE_SUBQ_API_KEY separately.
 [providers.subq]
-default_model = "subq-savant-1.4"
+default_model = "subq-savant-1.5" # v0.10.0 default. Use "subq-savant-1.4" if your key lacks 1.5 access.
 reasoning_effort = "high" # low, high or max
 
 [providers.grok]

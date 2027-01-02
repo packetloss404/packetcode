@@ -544,7 +544,7 @@ go test -count=1 -timeout 120s -skip Live ./internal/session ./internal/cost ./i
 
 ### Remaining plans and fixes
 
-**Handoff update, December 17.** The [current backlog](../backlog.md#savant-review-follow-up)
+**Handoff update, December 17.** The [review record](../backlog-history.md#savant-review-follow-up)
 tracks these recommendations and their acceptance checks. The [audit handoff](../handoff.md#december-17-savant-review-follow-up)
 records the verification at `b51e824`. The review results above refer to
 their pinned revisions.
